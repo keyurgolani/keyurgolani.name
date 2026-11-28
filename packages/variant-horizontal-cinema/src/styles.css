@@ -1506,7 +1506,14 @@
 [data-variant='horizontal-cinema'] .hc-timeline-figure__bars {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--space-3xs);
+  /*
+   * Stacked bars stand a focused bar's ring apart, and a pixel more: closer, the ring's outer edge
+   * ran into the next bar (Letterpress's 2px ring at a 3px offset in a 4.9 px gap at 1024).
+   */
+  row-gap: max(
+    var(--space-3xs),
+    calc(var(--ui-focus-width) + max(0px, var(--ui-focus-offset)) + 1px)
+  );
   margin: 0;
   padding: 0;
   list-style: none;
