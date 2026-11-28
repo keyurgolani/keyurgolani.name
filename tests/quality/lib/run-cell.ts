@@ -532,13 +532,18 @@ const CELL_TIMEOUT_MS = 240_000;
 /**
  * The default row does the most: it reloads under every condition, the keyboard walk's included.
  * CI Linux ran its slowest cells to 252 s (inventory sample run 43621049594, at the release's two
- * workers), so it has 360 s, 1.25 times that with room.
+ * workers), so it has 360 s, 1.25 times that with room. A row that walks the page by keyboard,
+ * ringing each stop as the focus check reads it, does nearly as much: v1.0.1-rc.2's shard 547 ran
+ * Editorial Evidence's 390x844 contrast-more cell 246 s (its default row 264 s) and timed it out
+ * at 240 s, so every walking row has this budget.
  */
 const DEFAULT_ROW_TIMEOUT_MS = 360_000;
 
-/** A cell test's own budget: the default row's for a plain cell's default row, else the cell's. */
+/** A cell test's own budget: the default row's for a plain cell in a row that walks by keyboard, else the cell's. */
 const cellTimeoutMs = (cell: Cell, row: PreferenceRow) =>
-  !cell.sweep && row.id === 'default' ? DEFAULT_ROW_TIMEOUT_MS : CELL_TIMEOUT_MS;
+  !cell.sweep && requiredChecks(row.id, '', false).includes('keyboard')
+    ? DEFAULT_ROW_TIMEOUT_MS
+    : CELL_TIMEOUT_MS;
 
 /** Where a swept page's init script keeps what localStorage held as the document began. */
 const STORAGE_AT_START = '__qualityStorageAtStart';
