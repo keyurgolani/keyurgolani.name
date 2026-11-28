@@ -370,19 +370,24 @@ test("a cell test's timeout is its own budget plus the time it waited for the is
 const SAMPLE_SLOWEST_DEFAULT_MS = 252_000;
 const INVENTORY_SLOWEST_DEFAULT_MS = 258_000;
 
-test("a default-row cell's own budget is at least 1.25 times the slowest default cell CI Linux ran (252 s, so 315 s) and more than the inventory's slowest (258 s), and every other row keeps 240 s", async () => {
+// A row that walks the page by keyboard, ringing each stop as the focus check reads it, does nearly
+// what the default row does: v1.0.1-rc.2's shard 547/640 ran Editorial Evidence's 390x844
+// contrast-more cell 246 s, with its default row at 264 s, and timed it out at 240 s.
+const RC2_SLOWEST_WALK_MS = 246_000;
+
+test("a default-row cell's own budget is at least 1.25 times the slowest default cell CI Linux ran (252 s, so 315 s) and more than the inventory's slowest (258 s); every other row that walks by keyboard has the same budget, over rc.2's slowest walk (246 s); and a row with no walk keeps 240 s", async () => {
   const plan = planCells({ meta: twoPacks(), registrations, mode: 'pr', changes: CHANGES });
-  const plain = plan.cells.find((each) => !each.sweep)!;
   const budget = async (rowId: string) => {
-    const own = plan.tests.find((each) => each.cell === plain && each.row.id === rowId)!;
-    assert.ok(own, `a ${rowId} test of ${plain.id}`);
+    // A plain cell's test in the row: the PR plan reads some rows on other cells than the first.
+    const own = plan.tests.find((each) => !each.cell.sweep && each.row.id === rowId)!;
+    assert.ok(own, `a plain ${rowId} test`);
     const { dir, testInfo, expect, page } = stubRun(null);
     const set: number[] = [];
     testInfo.setTimeout = (ms: number) => void set.push(ms);
     await runCell(
       {
         page: page as never,
-        cell: plain,
+        cell: own.cell,
         viewport: own.viewport,
         row: own.row,
         conditions: own.conditions,
@@ -412,10 +417,24 @@ test("a default-row cell's own budget is at least 1.25 times the slowest default
     [],
     "the default row's budget",
   );
+  const walks = new Set(['forced-colors', 'contrast-more', 'high-contrast', 'no-javascript']);
+  let walked = 0;
   for (const row of PREFERENCE_ROWS.filter((each) => each.id !== 'default')) {
-    if (!plan.tests.some((each) => each.cell === plain && each.row.id === row.id)) continue;
-    assert.equal(await budget(row.id), 240_000, row.id);
+    if (!plan.tests.some((each) => !each.cell.sweep && each.row.id === row.id)) continue;
+    const own = await budget(row.id);
+    if (walks.has(row.id)) {
+      walked += 1;
+      assert.equal(
+        own,
+        defaultRow,
+        `${row.id} walks by keyboard, so it has the default row's budget`,
+      );
+      assert.ok(own > RC2_SLOWEST_WALK_MS, `${row.id}: ${own} ms is over rc.2's slowest walk`);
+    } else {
+      assert.equal(own, 240_000, `${row.id} doesn't walk, so it keeps 240 s`);
+    }
   }
+  assert.ok(walked >= 3, `the plan's walking rows besides the default (${walked})`);
 });
 
 /** A stand-in for a Playwright run of one cell test: its output in a temp dir, its soft expectations kept. */
