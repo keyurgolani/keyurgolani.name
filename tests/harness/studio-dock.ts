@@ -175,3 +175,14 @@ export function standsOff(edge: Edge, ground: string): number {
   const line = edge.width >= 1 ? contrastOn(edge.line, ground) : 1;
   return Math.max(fill, line);
 }
+
+/** The Content drawer (Studio v1.1, §5.4.1). */
+export const contentDrawer = (page: Page): Locator =>
+  page.getByRole('complementary', { name: 'Content' });
+
+/** Opens the drawer entry named `name` (You, Works, or a section) from Content's list. */
+export async function openEntry(page: Page, name: string): Promise<void> {
+  const drawer = contentDrawer(page);
+  await drawer.getByRole('button', { name: new RegExp(`^${name}\\b`) }).click();
+  await expect(drawer.getByRole('heading', { name, exact: true })).toBeVisible();
+}

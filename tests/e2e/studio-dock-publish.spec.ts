@@ -67,7 +67,7 @@ test(
 );
 
 test(
-  'See all checks and More › Checks open the same list; Fix goes to the field in Content',
+  'See all checks and More › Checks open the same list; Fix opens the entry that holds the finding and focuses its field',
   { annotation: [STUDIO] },
   async ({ page, app }) => {
     await seedDraft(app, '', SITE);
@@ -89,10 +89,12 @@ test(
     await expect(checks(page).getByRole('listitem')).toHaveCount(seen);
     // Each line is one finding in plain words, its details closed until asked.
     await expect(checks(page).locator('details[open]')).toHaveCount(0);
-    // Fix: to Content, its findings shown.
+    // Fix: to the entry in Content that holds it, on its field (the blank name: You's Name).
     await checks(page).getByRole('button', { name: /^Fix/ }).first().click();
     await expect(currentSection(page)).toHaveText('Content');
-    await expect(page.locator('details.studio-findings')).toHaveAttribute('open', '');
+    const drawer = page.getByRole('complementary', { name: 'Content' });
+    await expect(drawer.getByRole('heading', { name: 'You', exact: true })).toBeVisible();
+    await expect(drawer.getByLabel(/^Name\b/)).toBeFocused();
   },
 );
 

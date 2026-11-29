@@ -55,7 +55,8 @@ import { appearanceOf, type AppearanceCatalog, type SiteEdit } from '~/lib/studi
 import { foldAppearance } from '~/lib/studio/fold-appearance';
 import type { SaveResult } from '~/lib/studio/autosave';
 import type { DocumentName } from '~/lib/studio/documents';
-import type { FindingsLineHandle } from '../fields/findings-line';
+import type { DrawerHandle } from '../dock/content-drawer';
+import type { FindingView } from '~/lib/studio/findings';
 import { SIGN_OUT_IDLE, type SignOutState } from './sign-out';
 import type { PreviewSetup } from './use-look-state';
 import { STUDIO_LOAD_TIMEOUT_MS } from '../load/late-alert';
@@ -92,7 +93,7 @@ function taskFromHash(tasks: readonly StudioTask[]): TaskId {
     window.location.hash.slice(1) ||
     (new URLSearchParams(window.location.search).get('task') ?? '');
   // Studio v1.1's Look is the Appearance task's; Content and History keep their task names.
-  const named = raw === 'look' ? 'appearance' : raw;
+  const named = raw === 'look' ? 'appearance' : raw.split('/')[0]!;
   const own = tabStorage();
   let kept: string | null = null;
   try {
@@ -216,10 +217,11 @@ export function useOwnerStudio({
   // Settles once this tab holds its id's lock, which a load waits for.
   const claimed = useRef<Promise<void>>(Promise.resolve());
   const editedAt = useRef<number | null>(null);
-  // Content's findings line, which a blocked preview's Show the problems opens.
-  const findings = useRef<FindingsLineHandle | null>(null);
-  // Appearance's Show the problems in Content: once the task is Content, its findings show.
-  const showOnContent = useRef(false);
+  // Content's drawer, which a blocked preview's Show the problems and a check's Fix open.
+  const drawer = useRef<DrawerHandle | null>(null);
+  // What Look's Show the problems in Content, or a check's Fix, asked for: once the task is
+  // Content, the drawer shows it, or Checks does when no entry holds it.
+  const showOnContent = useRef<'problems' | FindingView | null>(null);
   // Before any other effect reads it: the session this render shows.
   useLayoutEffect(() => {
     latest.current = session;
@@ -493,12 +495,19 @@ export function useOwnerStudio({
   }, [stuck]);
 
   const active = tasks.find((each) => each.id === task) ?? tasks[0];
-  // Appearance asked for the problems: now that the task is Content, its findings line shows them.
+  // Look or Checks asked for a finding: now that the task is Content, the drawer shows it.
   const activeId = active?.id;
   useEffect(() => {
-    if (activeId !== 'content' || !showOnContent.current) return;
-    showOnContent.current = false;
-    findings.current?.show();
+    const asked = showOnContent.current;
+    if (activeId !== 'content' || !asked) return;
+    showOnContent.current = null;
+    const handle = drawer.current;
+    const shown = handle
+      ? asked === 'problems'
+        ? handle.showProblems()
+        : handle.reveal(asked)
+      : false;
+    if (!shown) window.location.hash = 'validation';
   }, [activeId]);
 
   // Appearance with no draft yet works over the live revision (owner direction,
@@ -866,10 +875,15 @@ export function useOwnerStudio({
     editedAt.current = Date.now();
     dispatch({ type: 'edited', name, sourceText });
   };
-  /** Appearance's Show the problems in Content: Content opens, and its findings line shows them. */
+  /** Look's Show the problems in Content: Content opens on the entry that holds a finding. */
   const showProblemsInContent = () => {
-    showOnContent.current = true;
-    // The task links' own switch, so Back returns to Appearance.
+    showOnContent.current = 'problems';
+    // The sections' own switch, so Back returns to Look.
+    window.location.hash = 'content';
+  };
+  /** A check's Fix: Content opens on the entry that holds `view`, on its field. */
+  const fixInContent = (view: FindingView) => {
+    showOnContent.current = view;
     window.location.hash = 'content';
   };
   /** Try again, after the store couldn't read the draft. */
@@ -899,8 +913,9 @@ export function useOwnerStudio({
     publishing,
     setPublishing,
     host,
-    findings,
+    drawer,
     showProblemsInContent,
+    fixInContent,
     canWrite,
     live,
     loadFailed,

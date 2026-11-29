@@ -1,13 +1,14 @@
 import type { Frame, Page, Request } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
-import { seedDraft, signIn } from '../harness/preview-grants';
+import { portfolioNamed, seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
 import {
   currentSection,
   inFrame,
   markFrame,
   openDockStudio,
+  openEntry,
   openSection,
   openTray,
   pickInTray,
@@ -327,6 +328,8 @@ test(
     await openSection(page, 'Content');
     const drawer = page.getByRole('complementary', { name: 'Content' });
     await expect(drawer).toBeVisible();
+    // The first section's entry: the default portfolio's lede, which has no title.
+    await openEntry(page, 'Lede');
     expect(await same()).toBe(true);
     expect(mints).toEqual([]);
     // A field of the portfolio's first section outlines that section in the frame.
@@ -344,34 +347,39 @@ const showProblems = (page: Page, inContent = false) =>
     name: inContent ? /^Show the problems? in Content$/ : /^Show the problems?$/,
   });
 
-/** The Content drawer's findings, and their first item. */
+/** The default portfolio with its lede's body blank: a finding in it blocks the preview. */
+const BLANK_BODY = (name: string) => portfolioNamed(name).replace(/body: .*\n$/, 'body: ""\n');
+
+/** The open entry's findings, first in the drawer, and the first of them. */
 function findingsOf(page: Page) {
-  const findings = page.locator('.studio-drawer details.studio-findings');
-  return { findings, first: findings.locator('.studio-findings__list > li').first() };
+  const findings = page.locator('.studio-drawer .studio-drawer__findings');
+  return { findings, first: findings.locator('li').first() };
 }
 
+/** The entry that holds the blank body's finding, as its fragment names it. */
+const HOLDING = /#content\/section%3Aabout$/;
+
 test(
-  "Content's blocked preview says what to do next: Show the problems opens the findings and puts focus on the first, by key, at 1440 and 390; from Look it goes to Content and does the same",
+  "Content's blocked preview says what to do next: Show the problems opens the entry that holds the finding and puts focus on it, by key, at 1440 and 390; from Look it goes to Content and does the same",
   { annotation: [STUDIO] },
   async ({ page, app }) => {
-    await seedDraft(app, 'Rowan Blocked', BLOCKED);
+    await seedDraft(app, 'Rowan Blocked', SITE, BLANK_BODY('Rowan Blocked'));
     await signIn(page, app, secret.password);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/studio#content');
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
     ] as const) {
       await page.setViewportSize({ width, height });
-      // A reload starts the findings closed, and the tab keeps Content.
+      // A load on the list: no entry open, so no findings list yet.
+      await page.goto('/studio#content');
       await page.reload();
       await expect(page.getByRole('complementary', { name: 'Content' })).toBeVisible();
       await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
       const { findings, first } = findingsOf(page);
-      await expect(findings).not.toHaveAttribute('open', '');
+      await expect(findings).toHaveCount(0);
       await showProblems(page).focus();
       await page.keyboard.press('Enter');
-      await expect(findings).toHaveAttribute('open', '');
+      await expect(page).toHaveURL(HOLDING);
       await expect(first).toBeFocused();
       await expect(first).toBeInViewport();
       expect(await first.evaluate((item) => item.matches(':focus-visible')), `${width}`).toBe(true);
@@ -380,7 +388,7 @@ test(
       await page.keyboard.press('Shift+Tab');
       await expect(first).not.toHaveAttribute('tabindex');
     }
-    // From Look, the step goes to Content and shows the findings there.
+    // From Look, the step goes to Content and shows the finding there.
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
@@ -390,9 +398,8 @@ test(
       await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
       await showProblems(page, true).focus();
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/#content$/);
-      const { findings, first } = findingsOf(page);
-      await expect(findings).toHaveAttribute('open', '');
+      await expect(page).toHaveURL(HOLDING);
+      const { first } = findingsOf(page);
       await expect(first).toBeFocused();
       await expect(first).toBeInViewport();
       expect(await first.evaluate((node) => node.matches(':focus-visible')), `${width}`).toBe(true);
@@ -401,19 +408,18 @@ test(
 );
 
 test(
-  "Look's Show the problems in Content is the sections' own switch: Back returns to Look, Forward to Content without replaying the ask, and nothing is sent",
+  "Look's Show the problems in Content is the sections' own switch: Back returns to Look, Forward to the entry without replaying the ask, and nothing is sent",
   { annotation: [STUDIO] },
   async ({ page, app }) => {
-    await seedDraft(app, 'Rowan Back', BLOCKED);
+    await seedDraft(app, 'Rowan Back', SITE, BLANK_BODY('Rowan Back'));
     await signIn(page, app, secret.password);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/studio#look');
     await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
     const { writes, mints } = record(page);
     await showProblems(page, true).click();
-    await expect(page).toHaveURL(/\/studio#content$/);
-    const { findings, first } = findingsOf(page);
-    await expect(findings).toHaveAttribute('open', '');
+    await expect(page).toHaveURL(HOLDING);
+    const { first } = findingsOf(page);
     await expect(first).toBeFocused();
     const minted = mints.length;
     const sent: string[] = [];
@@ -429,13 +435,26 @@ test(
     await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
     await expect(showProblems(page, true)).toBeVisible();
     await page.goForward();
-    await expect(page).toHaveURL(/\/studio#content$/);
+    await expect(page).toHaveURL(HOLDING);
     await expect(page.getByRole('complementary', { name: 'Content' })).toBeVisible();
-    await expect(findings).not.toHaveAttribute('open', '');
     await expect(first).not.toBeFocused();
     expect(sent).toEqual([]);
     expect(mints).toHaveLength(minted);
     expect(writes).toEqual([]);
+  },
+);
+
+test(
+  "a blocking finding no entry holds, the site document's, opens Checks",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Site Finding', BLOCKED);
+    await signIn(page, app, secret.password);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/studio#content');
+    await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
+    await showProblems(page).click();
+    await expect(page.getByRole('region', { name: 'Checks' })).toBeVisible();
   },
 );
 
@@ -460,7 +479,7 @@ test(
   'a window switch leaves focus where it was, on the finding Show the problems moved it to or on a Content field',
   { annotation: [STUDIO] },
   async ({ page, app }) => {
-    await seedDraft(app, 'Rowan Away', BLOCKED);
+    await seedDraft(app, 'Rowan Away', SITE, BLANK_BODY('Rowan Away'));
     await signIn(page, app, secret.password);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/studio#content');
@@ -475,6 +494,7 @@ test(
     await page.keyboard.press('Shift+Tab');
     await expect(first).not.toBeFocused();
     await expect(first).not.toHaveAttribute('tabindex');
+    // A field of the entry Show the problems opened keeps focus across a switch too.
     const field = page
       .locator('.studio-drawer [data-pointer^="/sections/0/"] :is(input, textarea)')
       .first();

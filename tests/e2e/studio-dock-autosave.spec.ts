@@ -8,6 +8,7 @@ import {
   inFrame,
   markFrame,
   openDockStudio,
+  openEntry,
   openSection,
   openTray,
   optionsInTray,
@@ -247,6 +248,7 @@ test(
   async ({ page, app }) => {
     const draft = await open(page, app, 'Rowan Text');
     await openSection(page, 'Content');
+    await openEntry(page, 'You');
     await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
     const tagline = page.getByLabel('Tagline', { exact: true });
     await tagline.fill('Draws calmer maps.');
@@ -266,6 +268,7 @@ test(
     const draft = await open(page, app, 'Rowan Together');
     const { writes } = record(page);
     await openSection(page, 'Content');
+    await openEntry(page, 'You');
     await page.getByLabel('Tagline', { exact: true }).fill('Draws maps together.');
     // To Look at once: leaving the field saves the text (its blur), then the pick saves.
     await openSection(page, 'Look');
@@ -304,7 +307,7 @@ async function tab(
 ) {
   const context = await browser.newContext({ baseURL: origin, storageState: state });
   const page = await context.newPage();
-  await page.goto('/studio#content');
+  await page.goto('/studio#content/you');
   await expect(page.getByLabel('Tagline', { exact: true })).toBeVisible();
   return { context, page };
 }
@@ -589,6 +592,7 @@ test(
     const draft = await open(page, app, 'Rowan Journal');
     await page.route('**/api/studio/draft.save', (route) => route.abort('failed'));
     await openSection(page, 'Content');
+    await openEntry(page, 'You');
     await page.getByLabel('Tagline', { exact: true }).fill('Kept by this browser.');
     await expect(saveState(page)).toContainText('Not saved');
     await page.unroute('**/api/studio/draft.save');
@@ -642,6 +646,7 @@ test(
   async ({ page, app }) => {
     const draft = await open(page, app, 'Rowan Request');
     await openSection(page, 'Content');
+    await openEntry(page, 'You');
     const save = page.waitForRequest((request) => request.url().endsWith('/api/studio/draft.save'));
     await page.getByLabel('Tagline', { exact: true }).fill('Sent in the body.');
     await page.getByLabel('Pronouns', { exact: true }).focus();
@@ -669,6 +674,7 @@ test(
       hold ? route.abort('failed') : route.continue(),
     );
     await openSection(page, 'Content');
+    await openEntry(page, 'You');
     await page.getByLabel('Tagline', { exact: true }).fill('Folded with the look.');
     await page.getByLabel('Pronouns', { exact: true }).focus();
     await expect(saveState(page)).toContainText('Not saved');

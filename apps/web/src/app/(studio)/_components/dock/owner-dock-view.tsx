@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from 'react';
 import type { CatalogAxis, SiteEdit } from '~/lib/studio/appearance';
 import {
   createAutosave,
@@ -11,14 +11,14 @@ import {
   type SaveState,
 } from '~/lib/studio/autosave';
 import { isOwnerBackend } from '~/lib/studio/backend';
-import { fileNameOf, namesIn } from '~/lib/studio/documents';
+import { fileNameOf } from '~/lib/studio/documents';
 import { blockingCount, draftFindings } from '~/lib/studio/publication';
 import { readLocks, writeLocks } from '~/lib/studio/locks';
 import { rollLook, rolledLine } from '~/lib/studio/roll';
+import { contentFragment, contentRoute } from '~/lib/studio/drawer';
 import { sectionFor } from '~/lib/studio/sections';
 import { siteName } from '~/lib/studio/site-name';
 import type { FramePage } from '~/lib/studio/pages';
-import { ContentEditor } from '../fields/content-editor';
 import { ConflictPanel, OrphanPanel } from '../shell/conflict-panel';
 import { LookStage } from '../shell/look-stage';
 import { PublishDialog } from '../shell/publish-dialog';
@@ -33,6 +33,8 @@ import {
   useMatchesMedia,
 } from '../split/studio-split';
 import { ChecksPanel } from './checks-panel';
+import { ContentDrawer } from './content-drawer';
+import { goToFragment, useHash } from './use-hash-route';
 import { Dock, type DockOpen } from './dock';
 import { LooksTray } from './looks-tray';
 import { MoreMenu, type MoreItem } from './more-menu';
@@ -101,7 +103,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     publishing,
     setPublishing,
     host,
-    findings,
+    drawer: drawerHandle,
     canWrite,
     live,
     loadFailed,
@@ -121,6 +123,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     edit,
     retryLoad,
     showProblemsInContent,
+    fixInContent,
     saveLook,
     ownSave,
   } = studio;
@@ -152,6 +155,14 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     ownSave,
   });
   const shown = look.pending ? null : look;
+  // Content's route lives in the fragment: the list, an entry open, or Edit as file.
+  const hash = useHash();
+  // The drawer's open entry outlines its section in the frame; a field's focus refines it.
+  const lookSetFieldSection = shown?.setFieldSection;
+  const setFieldSection = useCallback(
+    (anchor: string | null) => lookSetFieldSection?.(anchor),
+    [lookSetFieldSection],
+  );
   // A phone's bar (§5.1): the mark, the sections, Publish and More, the rest moved into More.
   const phone = useMatchesMedia(PHONE_STUDIO);
   // Autosave (§5.4.4): every committed change saves the draft, the Look's picks and the text in
@@ -395,7 +406,12 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             preview={preview}
             showProblems={
               section === 'content'
-                ? { run: () => findings.current?.show() }
+                ? {
+                    // The entry that holds a finding, else Checks, where every finding is.
+                    run: () => {
+                      if (!drawerHandle.current?.showProblems()) openChecks();
+                    },
+                  }
                 : session.draft
                   ? { run: showProblemsInContent, in: 'Content' }
                   : undefined
@@ -430,10 +446,9 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
           onFocus={onFieldFocus}
           onBlur={() => void autosave.current?.flush()}
         >
-          <ContentEditor
+          <ContentDrawer
             documents={session.local}
             draft={session.draft}
-            names={namesIn(session.local)}
             fileName={fileName}
             readOnly={!editable}
             dirty={dirty}
@@ -442,9 +457,10 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
               edit(name, sourceText);
               autosave.current?.schedule('text');
             }}
-            onSave={() => void autosave.current?.flush()}
-            saveInBar
-            findings={findings}
+            route={contentRoute(hash) ?? { kind: 'list' }}
+            onRoute={(next, replace) => goToFragment(contentFragment(next), replace)}
+            onFieldSection={setFieldSection}
+            handle={drawerHandle}
           />
         </div>
       ) : (
@@ -473,7 +489,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     <ChecksPanel
       draft={session.draft}
       fileName={fileName}
-      onFix={() => showProblemsInContent()}
+      onFix={(view) => fixInContent(view)}
       onClose={closeChecks}
     />
   ) : section === 'history' ? (
