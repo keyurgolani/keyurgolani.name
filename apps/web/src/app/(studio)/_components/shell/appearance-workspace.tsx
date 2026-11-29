@@ -1,46 +1,16 @@
 'use client';
 
+import { useId, type FocusEvent, type FormEvent, type ReactNode } from 'react';
 import {
-  createElement,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type FocusEvent,
-  type FormEvent,
-  type ReactNode,
-} from 'react';
-import type { AppearanceSelection } from '@portfolio/schema';
-import {
-  appearanceEdits,
-  appearanceFindings,
-  appearanceOf,
-  appearanceOfSite,
-  canonicalState,
-  inPlaceAppearance,
-  needsLoad,
-  optionNote,
   type AppearanceCatalog,
-  type AppearanceState,
   type CatalogAxis,
   type SiteEdit,
   type VisitorControl,
 } from '~/lib/studio/appearance';
 import type { RevisionDetail } from '~/lib/studio/backend';
-import { caseStudySlug, pageOfRoute, pageRoute, type FramePage } from '~/lib/studio/pages';
+import { type FramePage } from '~/lib/studio/pages';
 import type { StudioDraft } from '~/lib/studio/documents';
-import { commit, historyOf, redo, undo, undoShortcut, type History } from '~/lib/studio/history';
-import {
-  changeLine,
-  defaultMode,
-  type CompareMode,
-  type CompareSelection,
-  type VaryAxis,
-} from '~/lib/studio/compare';
 import type { StateChip } from '~/lib/studio/state-model';
-import type { PreviewChoice, StudioPreviewProps } from '../preview/studio-preview';
-import { CompareBar, CompareFlip, CompareGrid, CompareSide, CompareWipe } from '../split/compare';
 import { Icon } from '../split/icons';
 import {
   AXIS_LINES,
@@ -58,80 +28,20 @@ import {
   MenuButton,
   MenuStageTools,
   OpenFullPage,
-  PHONE_STUDIO,
   ScaleBadge,
   Segmented,
   StudioSplit,
-  useMatchesMedia,
-  usePlatform,
-  useSettled,
   type SplitSection,
 } from '../split/studio-split';
-
+import { LookStage } from './look-stage';
 import {
-  REDUCED_MOTION,
-  VIEWPORTS,
-  type AppearanceOptions,
-  type Viewport,
-} from '~/lib/preview-frame';
-
-type PreviewModule = typeof import('../preview/studio-preview');
-
-/**
- * #7's preview, which loads with the Appearance task and never with the rest
- * of /studio. While its part loads it says so; if the part doesn't arrive, an
- * alert says so, and Try again, which takes focus, asks for it again.
- */
-function LazyPreview(props: StudioPreviewProps) {
-  const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{
-    readonly attempt: number;
-    readonly module: PreviewModule | null;
-  } | null>(null);
-  const retry = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    let live = true;
-    import('../preview/studio-preview').then(
-      (module) => {
-        if (live) setLoaded({ attempt, module });
-      },
-      () => {
-        if (live) setLoaded({ attempt, module: null });
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
-  const failed = loaded !== null && loaded.attempt === attempt && loaded.module === null;
-  useEffect(() => {
-    if (failed) retry.current?.focus();
-  }, [failed]);
-  if (loaded?.module) return createElement(loaded.module.StudioPreview, props);
-  if (failed) {
-    return (
-      <div className="studio-alert" role="alert">
-        <p>
-          The preview couldn&apos;t load: part of Studio didn&apos;t arrive. Check your connection,
-          then try again.
-        </p>
-        <button
-          ref={retry}
-          type="button"
-          className="studio-button"
-          onClick={() => setAttempt((count) => count + 1)}
-        >
-          Try again
-        </button>
-      </div>
-    );
-  }
-  return (
-    <p className="studio-source__note" aria-busy="true">
-      Loading the preview…
-    </p>
-  );
-}
+  RAIL_AXES,
+  sectionsOf,
+  sectionsOfModel,
+  useLookState,
+  type PreviewSection,
+  type PreviewSetup,
+} from './use-look-state';
 
 // The Appearance workspace (#8, Slice 5 items 1, 3, and 8): five
 // independent axes over the saved draft's site document, the composition,
@@ -163,53 +73,6 @@ function LazyPreview(props: StudioPreviewProps) {
 // through draft.create, and applies the edits over that version, as one
 // action in the shell.
 
-/** What the page decided for the preview, which the shell passes on. */
-export interface PreviewSetup {
-  readonly sandbox: string;
-  readonly previewOrigin: string | null;
-  readonly appearanceOptions: AppearanceOptions;
-  readonly signIn: string;
-}
-
-/** A section of the draft's portfolio a preview can show: its id and its title. */
-export interface PreviewSection {
-  readonly id: string;
-  readonly title: string;
-}
-
-/** The saved draft's sections, by their ids, from the model the store parsed. */
-export function sectionsOf(draft: StudioDraft | null): PreviewSection[] {
-  return sectionsOfModel(draft?.documents.portfolio.model);
-}
-
-/** A portfolio model's sections, by their ids: a draft's, or the live revision's. */
-export function sectionsOfModel(portfolio: unknown): PreviewSection[] {
-  const model = portfolio as { sections?: unknown } | null | undefined;
-  if (!model || !Array.isArray(model.sections)) return [];
-  return model.sections.flatMap((section: unknown) => {
-    const { id, title, kind } = (section ?? {}) as Record<string, unknown>;
-    if (typeof id !== 'string') return [];
-    return [{ id, title: typeof title === 'string' && title !== '' ? title : String(kind ?? id) }];
-  });
-}
-
-/** The rail's axes, heaviest first, as the dossier orders them. */
-export const RAIL_AXES: readonly CatalogAxis[] = Object.freeze([
-  'variant',
-  'colorScheme',
-  'typography',
-  'designLanguage',
-  'displayMode',
-]);
-
-const parse = (key: string) => JSON.parse(key) as Record<CatalogAxis, string>;
-
-/** How long a pointer rests on an option before the frame previews it. */
-const INTENT_MS = 50;
-
-/** When a pick came, for coalescing a run of them; read only in event handlers. */
-const clock = () => Date.now();
-
 /** What the shell gives the workspace's bars: Studio's name, the task links, Sign out, and the state. */
 export interface WorkspaceChrome {
   /** The top bar's rail zone: Studio's name. */
@@ -240,6 +103,8 @@ export interface WorkspaceChrome {
     readonly open?: () => void;
   };
 }
+
+export { RAIL_AXES, sectionsOf, sectionsOfModel, type PreviewSection, type PreviewSetup };
 
 const NO_PUBLISH: WorkspaceChrome['publish'] = { allowed: false, blocker: null, blocking: 0 };
 
@@ -338,198 +203,60 @@ export function AppearanceWorkspace({
   showProblemsInContent?: () => void;
 }) {
   const ids = useId();
-  // A retired id reads as its survivor (LANG-1): checked in the picker, with no edit pending, so
-  // the stored value stays as it is until the owner saves a change on that axis.
-  const saved = useMemo(
-    () =>
-      canonicalState(
-        catalog,
-        draft ? appearanceOf(draft) : live ? appearanceOfSite(live.documents.site.model) : null,
-      ),
-    [catalog, draft, live],
-  );
-  // What the choices start from: the draft's version, or the live revision before there's a draft.
-  const from = draft ? `draft:${draft.version}` : live ? `revision:${live.revisionId}` : '';
-  // The workspace's own choices, with undo and redo, from the saved draft until the owner changes one.
-  const [chosen, setChosen] = useState<{ from: string; history: History<AppearanceState> } | null>(
-    null,
-  );
-  const history = chosen && from !== '' && chosen.from === from ? chosen.history : null;
-  const state = history ? history.present : saved;
-  const caseSlug = caseStudySlug((draft ?? live)?.documents.portfolio.model);
-  const [section, setSection] = useState('');
-  // The portfolio section of the Content field that has focus, which the frame outlines.
-  const [fieldSection, setFieldSection] = useState<string | null>(null);
-  // The page the frame shows (the Studio mockup's page switch): Home, its Work section, or
-  // the portfolio's case study, over the same selection.
-  const [pageKind, setPageKind] = useState<FramePage['kind']>('home');
-  const shortcut = undoShortcut(usePlatform());
-  // The bar over the frame: the device width, motion, and the frame's scale.
-  const phone = useMatchesMedia(PHONE_STUDIO);
-  const systemReduces = useMatchesMedia(REDUCED_MOTION);
-  const [pickedViewport, setViewportId] = useState<Viewport['id'] | null>(null);
-  const viewportId: Viewport['id'] = pickedViewport ?? (phone ? 'mobile' : 'desktop');
-  const viewport = VIEWPORTS.find(({ id }) => id === viewportId) ?? VIEWPORTS[0]!;
-  const [motion, setMotion] = useState<'system' | 'reduce'>('system');
-  const [scale, setScale] = useState(1);
-  const notice = useSettled(chrome?.notice ?? '', 500);
-  // Compare (OWN-2, Demo Studio's own, shared): A pinned as it was when Compare started, B the
-  // rail's pending picks. Each side and each Grid of 4 plate is a frame of its own, under a
-  // grant of its own, minted and revoked as the single frame's is.
-  const [compare, setCompare] = useState<CompareState | null>(null);
-
-  // What the frame's grant renders: the saved selection, or the pending one
-  // the last composition change loaded it with. Every other change goes in place.
-  const selectionKey = state ? JSON.stringify(state.selection) : '';
-  // Settled with what it started from, so a selection a reload dropped, still settling
-  // from before a conflict, never mints for the version that replaced it.
-  const settled = useSettled(JSON.stringify([from, selectionKey]));
-  const [settledFrom, settledSelection] = JSON.parse(settled) as [string, string];
-  const settledKey = settledFrom === from ? settledSelection : '';
-  const [minted, setMinted] = useState<{ from: string; key: string }>({ from, key: '' });
-  const mintedKey = minted.from === from ? minted.key : '';
-  if (saved && settledKey !== '') {
-    const next = parse(settledKey);
-    const base = mintedKey === '' ? saved.selection : parse(mintedKey);
-    const complete = Object.values(next).every((value) => value !== '');
-    if (complete && needsLoad(catalog, next, base)) {
-      const same = JSON.stringify(next) === JSON.stringify(saved.selection);
-      const key = same ? '' : settledKey;
-      if (key !== mintedKey || minted.from !== from) setMinted({ from, key });
-    }
-  }
-  const override = useMemo(
-    () => (mintedKey === '' ? null : (JSON.parse(mintedKey) as AppearanceSelection)),
-    [mintedKey],
-  );
-  // Preview on intent (the dossier's ST4): what a mouse points at shows in the frame, in
-  // place, after a 50ms settle, and goes the moment it leaves or on Escape. It's never
-  // chosen, written, or announced, and an axis the frame can't take in place has none.
-  const [intent, setIntent] = useState<{ axis: CatalogAxis; value: string } | null>(null);
-  const settle = useRef<number | null>(null);
-  const point = (axis: CatalogAxis) => (value: string | null) => {
-    if (settle.current !== null) window.clearTimeout(settle.current);
-    settle.current = null;
-    if (value === null) {
-      setIntent(null);
-      return;
-    }
-    settle.current = window.setTimeout(() => setIntent({ axis, value }), INTENT_MS);
-  };
-  useEffect(() => {
-    if (!intent) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIntent(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [intent]);
-  useEffect(
-    () => () => {
-      if (settle.current !== null) window.clearTimeout(settle.current);
-    },
-    [],
-  );
-  const intentKey = intent ? `${intent.axis}=${intent.value}` : '';
-  const inPlace = useMemo(() => {
-    if (selectionKey === '') return null;
-    const chosen = parse(selectionKey);
-    const [axis, value] = intentKey === '' ? [] : intentKey.split('=');
-    if (axis && value) {
-      const shown = inPlaceAppearance(catalog, { ...chosen, [axis]: value });
-      if (shown) return shown;
-    }
-    return inPlaceAppearance(catalog, chosen);
-  }, [catalog, selectionKey, intentKey]);
-
-  if (!draft && live === undefined) {
+  const look = useLookState({
+    draft,
+    dirty,
+    saving,
+    canWrite,
+    catalog,
+    preview,
+    live,
+    announce: chrome?.announce,
+    notice: chrome?.notice,
+    inContent: Boolean(content),
+  });
+  if (look.pending) {
     return (
-      <p className="studio-task__pending" aria-busy="true">
-        Loading the live revision…
+      <p className="studio-task__pending" aria-busy={look.pending.busy ? true : undefined}>
+        {look.pending.message}
       </p>
     );
   }
-  if (!draft && !live) {
-    return (
-      <p className="studio-task__pending">
-        There&apos;s no draft and no live revision yet, so there&apos;s no appearance to start from.
-        Start a draft in Content.
-      </p>
-    );
-  }
-  if (!saved || !state) {
-    return (
-      <p className="studio-task__pending">
-        {draft
-          ? "The saved draft's site document doesn't read, so there's no appearance to show. Fix it in the content source."
-          : "The live revision's site document selects no appearance. Start a draft in Content to set one."}
-      </p>
-    );
-  }
-  const edits = appearanceEdits(saved, state);
-  const findings = draft ? appearanceFindings(draft) : [];
-  // Save draft saves whatever is unsaved, from either task, in one write (OWN-5).
-  const blocked = !canWrite || saving || (edits.length === 0 && !(dirty && draft));
-  const change = (next: AppearanceState, group: string | null = null) =>
-    setChosen({
-      from,
-      history: commit(history ?? historyOf(saved), next, { group, now: clock() }),
-    });
-  const move = (direction: 'undo' | 'redo') => {
-    if (!history) return;
-    setChosen({ from, history: direction === 'undo' ? undo(history) : redo(history) });
-  };
-  const choice: PreviewChoice = {
-    id: draft ? 'draft' : 'live',
-    label: draft ? `Draft, version ${draft.version}` : 'Live revision',
-    kind: draft ? 'draft' : 'revision',
-    subject: draft
-      ? { draft: draft.draftId, version: draft.version }
-      : { revision: live!.revisionId },
-    // An unoffered composition previews as what renders in its place, the catalog's own fallback.
-    variant: optionNote(catalog, 'variant', saved.selection.variant).option
-      ? saved.selection.variant
-      : (catalog.axes.find(({ axis }) => axis === 'variant')?.fallback ?? saved.selection.variant),
-    appearance: saved.selection as unknown as AppearanceSelection,
-  };
-
-  const labelOf = (axis: CatalogAxis) =>
-    catalog.axes.find((entry) => entry.axis === axis)?.label ?? axis;
-  const nameOf = (axis: CatalogAxis, value: string) =>
-    optionNote(catalog, axis, value).option?.name ?? value;
-  const axes = RAIL_AXES.filter((axis) => catalog.axes.some((entry) => entry.axis === axis));
-  const changedAxes = axes.filter(
-    (axis) =>
-      state.selection[axis] !== saved.selection[axis] ||
-      state.controls[axis] !== saved.controls[axis],
-  );
-  // Compare (OWN-2): offered where the owner can change B, in Appearance, beside a preview.
-  const canCompare = canWrite && preview !== null && !content;
-  const comparing = canCompare && compare !== null ? compare : null;
-  const say = (text: string) => chrome?.announce?.(text);
-  const undoHint = `Undo with ${shortcut}.`;
-  /** B takes `next` whole, as one pending pick: Undo takes it back, and nothing is written until Save draft. */
-  const pickAll = (next: CompareSelection) =>
-    change({ ...state, selection: { ...state.selection, ...next } }, null);
-  const startCompare = (mode: CompareMode | null = null, vary: VaryAxis = 'variant') => {
-    setCompare({ a: state.selection, mode, vary, wipe: 50, side: 'b' });
-    say(
-      mode === 'grid'
-        ? 'Comparing: your look is pinned as A, beside its neighbours.'
-        : "Comparing: your look is pinned as A. You're editing B.",
-    );
-  };
-  const stopCompare = () => {
-    setCompare(null);
-    say('Stopped comparing.');
-  };
-  const swapCompare = () => {
-    if (!comparing) return;
-    const was = state.selection;
-    pickAll(comparing.a);
-    setCompare({ ...comparing, a: was });
-    say(`Swapped A and B. You're editing what was A. ${undoHint}`);
-  };
+  const {
+    saved,
+    state,
+    history,
+    caseSlug,
+    section,
+    setSection,
+    setFieldSection,
+    pageKind,
+    setPageKind,
+    shortcut,
+    systemReduces,
+    viewportId,
+    setViewportId,
+    viewport,
+    motion,
+    setMotion,
+    scale,
+    settledNotice: notice,
+    intent,
+    point,
+    edits,
+    findings,
+    blocked,
+    change,
+    move,
+    labelOf,
+    nameOf,
+    axes,
+    changedAxes,
+    canCompare,
+    comparing,
+    startCompare,
+    stopCompare,
+  } = look;
   const sections: SplitSection[] = axes.map((axis) => {
     const label = labelOf(axis);
     const noun = label.toLowerCase();
@@ -757,128 +484,6 @@ export function AppearanceWorkspace({
       </div>
     );
   }
-  // The frame's page, focus, and motion, the single frame's and every compared frame's alike.
-  const route = pageKind === 'case' && caseSlug ? pageRoute({ kind: 'case', slug: caseSlug }) : '/';
-  const onRoute = (to: string) =>
-    setPageKind((now) => (pageOfRoute(to) === 'case' ? 'case' : now === 'case' ? 'home' : now));
-  const focusAnchor =
-    pageKind === 'work' ? 'work' : content ? fieldSection : section === '' ? null : section;
-  const frameMotion = systemReduces ? 'reduce' : motion;
-  /**
-   * A frame on the stage. With no `shown`, the rail's own: B, the pending picks, with the
-   * single frame's override and in-place appearance, its scale, and its route. With one, a
-   * compared frame of its own (A, or a Grid of 4 plate) under its own grant: its override only
-   * when its composition needs a load, and every other axis in place over its channel, as the
-   * single frame takes a pick. `still` holds its motion reduced, a plate without the heavy slot.
-   */
-  const stageFrame = (
-    fit: 'contain' | 'fill',
-    {
-      shown = null,
-      lead,
-      still = false,
-    }: { shown?: CompareSelection | null; lead?: string; still?: boolean } = {},
-  ) => (
-    <LazyPreview
-      csrfToken={csrfToken}
-      choices={[choice]}
-      sandbox={preview.sandbox}
-      previewOrigin={preview.previewOrigin}
-      signIn={preview.signIn}
-      appearanceOptions={preview.appearanceOptions}
-      focusAnchor={shown ? null : focusAnchor}
-      layout="split"
-      override={
-        shown
-          ? needsLoad(catalog, shown, saved.selection)
-            ? (shown as unknown as AppearanceSelection)
-            : null
-          : override
-      }
-      inPlace={shown ? inPlaceAppearance(catalog, shown) : inPlace}
-      {...(lead ? { lead } : {})}
-      view={{
-        viewportId,
-        motion: still ? 'reduce' : frameMotion,
-        fit,
-        onScale: shown ? ignoreScale : setScale,
-        route,
-        ...(shown ? {} : { onRoute }),
-        ...(shown
-          ? {}
-          : content?.showProblems
-            ? { onShowProblems: content.showProblems }
-            : !content && showProblemsInContent
-              ? { onShowProblems: showProblemsInContent, problemsIn: 'Content' }
-              : {}),
-      }}
-    />
-  );
-  const compareMode: CompareMode | null = comparing
-    ? (comparing.mode ?? defaultMode(comparing.a, state.selection))
-    : null;
-  const compareStage =
-    comparing && compareMode ? (
-      <div className="studio-compare__room">
-        <CompareBar
-          catalog={catalog}
-          a={comparing.a}
-          b={state.selection}
-          mode={compareMode}
-          onMode={(mode) => setCompare({ ...comparing, mode })}
-          readable={viewportId === 'tablet'}
-          onReadable={() => setViewportId(viewportId === 'tablet' ? 'desktop' : 'tablet')}
-          onSwap={swapCompare}
-          onStop={stopCompare}
-          compact={phone}
-          vary={comparing.vary}
-        />
-        {phone ? (
-          <CompareFlip
-            side={comparing.side}
-            onSide={(side) => setCompare({ ...comparing, side })}
-            frameA={stageFrame('fill', { shown: comparing.a, lead: 'A, pinned' })}
-            frameB={stageFrame('fill', { lead: 'B, editing' })}
-          />
-        ) : compareMode === 'grid' ? (
-          <CompareGrid
-            catalog={catalog}
-            a={comparing.a}
-            b={state.selection}
-            vary={comparing.vary}
-            onVary={(vary) => setCompare({ ...comparing, vary })}
-            onUse={(next) => {
-              pickAll(next);
-              // B takes the plate's whole selection, so the notice names every axis that moves (M2).
-              say(
-                `B is now ${changeLine(catalog, state.selection, next) ?? nameOf(comparing.vary, next[comparing.vary])}. Nothing is saved until Save draft. ${undoHint}`,
-              );
-            }}
-            onPin={(next) => {
-              setCompare({ ...comparing, a: next });
-              say(`Pinned ${nameOf(comparing.vary, next[comparing.vary])} as A.`);
-            }}
-            live={(shown, heavy, name) => stageFrame('fill', { shown, lead: name, still: !heavy })}
-          />
-        ) : compareMode === 'wipe' ? (
-          <CompareWipe
-            frameA={stageFrame('contain', { shown: comparing.a, lead: 'A, pinned' })}
-            frameB={stageFrame('contain', { lead: 'B, editing' })}
-            at={comparing.wipe}
-            onAt={(wipe) => setCompare({ ...comparing, wipe })}
-          />
-        ) : (
-          <CompareSide
-            frameA={stageFrame('fill', { shown: comparing.a, lead: 'A, pinned' })}
-            frameB={stageFrame('fill', { lead: 'B, editing' })}
-            onBackToA={() => {
-              pickAll(comparing.a);
-              say(`B is back to A's look. ${undoHint}`);
-            }}
-          />
-        )}
-      </div>
-    ) : null;
   const compareButton = canCompare ? (
     <button
       type="button"
@@ -1176,24 +781,24 @@ export function AppearanceWorkspace({
               Previewing <b>{nameOf(intent.axis, intent.value)}</b>. Click to keep it, or press Esc.
             </p>
           ) : null}
-          {compareStage ?? stageFrame(phone ? 'fill' : 'contain')}
+          <LookStage
+            look={look}
+            catalog={catalog}
+            csrfToken={csrfToken}
+            preview={preview}
+            showProblems={
+              content?.showProblems
+                ? { run: content.showProblems }
+                : !content && showProblemsInContent
+                  ? { run: showProblemsInContent, in: 'Content' }
+                  : undefined
+            }
+          />
         </>
       }
     />
   );
 }
-
-/** Compare's state: A, the layout picked (or null, the default), the grid's axis, the wipe, the phone's side. */
-interface CompareState {
-  readonly a: CompareSelection;
-  readonly mode: CompareMode | null;
-  readonly vary: VaryAxis;
-  readonly wipe: number;
-  readonly side: 'a' | 'b';
-}
-
-/** A compared frame's scale, which the toolbar's badge never shows: the badge is B's. */
-const ignoreScale = () => {};
 
 function PreviewSections({
   sections,
