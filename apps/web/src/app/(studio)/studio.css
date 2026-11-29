@@ -6929,24 +6929,31 @@ select.studio-list__add {
     padding: 0 0.5rem 0.5rem;
   }
 
+  /* One column that may shrink to the screen: its rows never set its width (WCAG 1.4.10). */
   .studio-dock__bar {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     inline-size: 100%;
     gap: 0.375rem;
     padding: 0.375rem;
   }
 
+  /* Roll and Looks side by side while both fit, stacked when large text makes them too wide,
+     as at 320 with 200% text (WCAG 1.4.4): never past the screen's edge, never cut. */
   .studio-dock__whole {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
 
   .studio-dock__roll,
   .studio-dock__looks {
     min-block-size: 2.75rem;
+    min-inline-size: 0;
+    white-space: normal;
   }
 
   .studio-dock__settings {
+    min-inline-size: 0;
     flex-wrap: nowrap;
     justify-content: flex-start;
     overflow-x: auto;

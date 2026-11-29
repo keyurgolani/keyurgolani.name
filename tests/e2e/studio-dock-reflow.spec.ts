@@ -191,3 +191,31 @@ test(
     expect(cut).toEqual([]);
   },
 );
+
+/** Roll's and Looks' own edges and text: each inside the viewport, its words not cut. */
+const wholeDockButtons = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.studio-dock__roll, .studio-dock__looks')]
+      .filter((button) => {
+        const box = button.getBoundingClientRect();
+        return (
+          box.left < -1 || box.right > innerWidth + 1 || button.scrollWidth > button.clientWidth + 1
+        );
+      })
+      .map((button) => button.textContent?.trim() ?? button.className),
+  );
+
+test(
+  "at 320 with the root text at 200%, the phone dock's Roll and Looks wrap rather than overflow: every dock control in reach, none cut, nothing scrolling sideways",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Text 320', { width: 320, height: 640 });
+    await rootText(page, 2);
+    await page.waitForTimeout(400);
+    expect(await outOfReach(page)).toEqual([]);
+    expect(await wholeDockButtons(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+  },
+);

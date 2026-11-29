@@ -148,3 +148,30 @@ test(
     }
   },
 );
+
+test(
+  "at 320 with 200% text, Demo's dock wraps Roll and Looks rather than overflow: every control in reach, none cut, nothing scrolling sideways",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page, { width: 320, height: 640 });
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty('font-size', '200%', 'important'),
+    );
+    await page.waitForTimeout(300);
+    expect(await outOfReach(page)).toEqual([]);
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.studio-dock__roll, .studio-dock__looks')]
+        .filter((button) => {
+          const box = button.getBoundingClientRect();
+          return (
+            box.left < -1 ||
+            box.right > innerWidth + 1 ||
+            button.scrollWidth > button.clientWidth + 1
+          );
+        })
+        .map((button) => button.textContent?.trim() ?? ''),
+    );
+    expect(cut).toEqual([]);
+    expect(await sideways(page)).toBe(false);
+  },
+);
