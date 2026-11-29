@@ -1,0 +1,144 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from '../harness/fixtures';
+import { demoSections, openDemoDock, openMore, SAMPLE_HOSTS } from '../harness/demo-dock';
+import { DEMO_APP } from '../harness/profile-matrix';
+import { openTray } from '../harness/studio-dock';
+
+// Demo in the dock shell on a phone (Studio v1.1, §5.1, §5.7, G7): the bar is the mark, Look and
+// Content, and More; More holds Undo, Redo, the widths and the demo's own items; the dock is a
+// sheet, a tray has its search, the frame waits until asked; and at 200% text and at 320 every
+// control stays reachable with nothing scrolling sideways (WCAG 1.4.4, 1.4.10).
+
+const DEMO = { type: 'profile', description: 'demo' };
+const STUDIO = { type: 'route', description: '/studio' };
+
+test.use({ appOptions: DEMO_APP, blockedHosts: SAMPLE_HOSTS });
+
+const bar = (page: Page) => page.locator('header.studio-topbar');
+
+async function open(page: Page, size = { width: 390, height: 844 }, rest = '') {
+  await page.setViewportSize(size);
+  await openDemoDock(page, rest);
+}
+
+const sideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+
+/** Every top-bar, dock and drawer control that sits outside the viewport across. */
+const outOfReach = (page: Page) =>
+  page.evaluate(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '.studio-topbar :is(button, a, summary), .studio-dock button, .studio-drawer :is(button, a, input, select)',
+      ),
+    ]
+      .filter((element) => element.getClientRects().length > 0)
+      .filter((element) => element.matches('summary') || !element.closest('details:not([open])'))
+      .filter((element) => {
+        const scroller = element.closest('.studio-dock__settings');
+        const box = (scroller ?? element).getBoundingClientRect();
+        return box.left < -1 || box.right > innerWidth + 1;
+      })
+      .map(
+        (element) =>
+          element.getAttribute('aria-label') ?? element.textContent?.trim() ?? element.tagName,
+      ),
+  );
+
+test(
+  'the phone bar is the mark, Look Content and More; More holds Undo, Redo, the widths, Share, Export setup, Reset demo and the source',
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page);
+    await expect(bar(page).locator('[data-slot]')).toHaveCount(3);
+    await expect(demoSections(page).getByRole('link')).toHaveText(['Look', 'Content']);
+    await expect(bar(page).getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+    expect(await sideways(page)).toBe(false);
+    const menu = await openMore(page);
+    for (const name of ['Undo', 'Redo', 'Share', 'Export setup', 'Reset demo'])
+      await expect(menu.getByRole('button', { name, exact: true }), name).toBeVisible();
+    await expect(menu.getByRole('radiogroup', { name: 'Device width' })).toBeVisible();
+    await expect(menu.getByRole('group', { name: 'Content source' })).toBeVisible();
+  },
+);
+
+test(
+  'at 844x390 the frame keeps the top and the dock is a sheet below it',
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page, { width: 844, height: 390 });
+    const stage = page.locator('.studio-dock-shell__stage');
+    await expect(stage).toBeVisible();
+    const dock = page.locator('.studio-dock');
+    await expect(dock).toBeVisible();
+    const [stageBox, dockBox] = await Promise.all([stage.boundingBox(), dock.boundingBox()]);
+    expect(stageBox!.y).toBeLessThan(dockBox!.y);
+    const layout = await openTray(page, 'Layout');
+    const whole = await layout.locator('label[data-option]').evaluateAll((labels) =>
+      labels.some((label) => {
+        const box = label.getBoundingClientRect();
+        return (
+          box.height > 0 &&
+          box.top >= 0 &&
+          box.bottom <= innerHeight + 1 &&
+          box.left >= 0 &&
+          box.right <= innerWidth + 1
+        );
+      }),
+    );
+    expect(whole).toBe(true);
+  },
+);
+
+test(
+  'a tray on a phone has its search, as on a desktop',
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page);
+    for (const name of ['Layout', 'Colors', 'Fonts', 'Style'] as const) {
+      const tray = await openTray(page, name);
+      const search = tray.getByRole('searchbox');
+      await expect(search, name).toBeVisible();
+      const box = (await search.boundingBox())!;
+      expect(box.width, name).toBeGreaterThan(200);
+      await page.keyboard.press('Escape');
+    }
+  },
+);
+
+test(
+  'the frame waits until asked on a phone, as today',
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page);
+    await expect(page.locator('.demo-frame__poster')).toBeVisible();
+    await expect(page.locator('iframe')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show preview' }).click();
+    await expect(page.locator('iframe').first()).toBeAttached();
+  },
+);
+
+test(
+  'at 200% text and at 320, every Demo control stays reachable and nothing scrolls sideways (WCAG 1.4.4, 1.4.10)',
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    // As the owner's reflow spec has it: 200% text at a phone's 390, and 320 wide at 100%.
+    for (const [width, text] of [
+      [390, 2],
+      [320, 1],
+    ] as const) {
+      for (const rest of ['#appearance', '#content']) {
+        await open(page, { width, height: 844 }, rest);
+        await page.evaluate(
+          (at) =>
+            document.documentElement.style.setProperty('font-size', `${at * 100}%`, 'important'),
+          text,
+        );
+        await page.waitForTimeout(300);
+        const where = `${rest} at ${width}, text ${text * 100}%`;
+        expect(await outOfReach(page), where).toEqual([]);
+        expect(await sideways(page), where).toBe(false);
+      }
+    }
+  },
+);

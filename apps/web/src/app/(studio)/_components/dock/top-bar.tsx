@@ -88,13 +88,16 @@ export function TopBar({
           {save}
         </div>
       )}
-      <div className="studio-topbar__slot" data-slot="publish">
-        {publish}
-      </div>
+      {/* Demo has no Publish, nor Sign out: no empty slot holds their place (§5.7). */}
+      {publish === null ? null : (
+        <div className="studio-topbar__slot" data-slot="publish">
+          {publish}
+        </div>
+      )}
       <div className="studio-topbar__slot" data-slot="more">
         {more}
       </div>
-      {compact ? null : (
+      {compact || signOut === null ? null : (
         <div className="studio-topbar__slot" data-slot="sign-out">
           {signOut}
         </div>
