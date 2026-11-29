@@ -1,8 +1,14 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
-import type { CatalogAxis } from '~/lib/studio/appearance';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CatalogAxis, SiteEdit } from '~/lib/studio/appearance';
+import {
+  createAutosave,
+  saveStateWords,
+  type Autosave,
+  type SaveState,
+} from '~/lib/studio/autosave';
 import { isOwnerBackend } from '~/lib/studio/backend';
 import { fileNameOf, namesIn } from '~/lib/studio/documents';
 import { blockingCount, draftFindings } from '~/lib/studio/publication';
@@ -21,6 +27,7 @@ import { ChecksPanel } from './checks-panel';
 import { Dock, type DockOpen } from './dock';
 import { MoreMenu, type MoreItem } from './more-menu';
 import { PublishButton } from './publish-button';
+import { SaveStateIndicator } from './save-state';
 import { StudioLayout } from './studio-layout';
 import { TopBar } from './top-bar';
 import { Tray } from './tray';
@@ -94,6 +101,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     edit,
     retryLoad,
     showProblemsInContent,
+    saveLook,
+    ownSave,
   } = studio;
   // The section follows the task: #validation, Validation's from before, is Look with Checks open.
   const { section, open } = sectionFor(task, null);
@@ -116,8 +125,52 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     announce: setNotice,
     notice,
     inContent: section === 'content',
+    ownSave,
   });
   const shown = look.pending ? null : look;
+  // Autosave (§5.4.4): every committed change saves the draft, the Look's picks and the text in
+  // one write, coalesced, one at a time. Its run reads the newest edits and save when it starts.
+  const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
+  const [alert, setAlert] = useState('');
+  const latestEdits = useRef<SiteEdit[]>([]);
+  const latestSave = useRef(saveLook);
+  useLayoutEffect(() => {
+    latestEdits.current = shown ? [...shown.edits] : [];
+    latestSave.current = saveLook;
+  });
+  // Made once the page runs, so only events and effects reach it, never a render.
+  const autosave = useRef<Autosave | null>(null);
+  useEffect(() => {
+    const created = createAutosave({
+      run: () => latestSave.current(latestEdits.current),
+      onState: (next) => {
+        setSaveState(next);
+        // Each save said once, politely; a failure assertively, until the next save.
+        if (next.kind === 'saving' || next.kind === 'pending') return;
+        const words = saveStateWords(next);
+        if (words.assertive) setAlert(words.announce ?? '');
+        else {
+          setAlert('');
+          if (words.announce) setNotice(words.announce);
+        }
+      },
+    });
+    autosave.current = created;
+    return () => {
+      created.cancel();
+      autosave.current = null;
+    };
+  }, [setNotice]);
+  // A Look change, from a tray, Roll, Looks, Undo or Visitors, schedules a save.
+  const editsKey = shown && shown.edits.length > 0 ? JSON.stringify(shown.edits) : '';
+  useEffect(() => {
+    if (editsKey !== '' && editable) autosave.current?.schedule('pick');
+  }, [editsKey, editable]);
+  const shownSave: SaveState =
+    saveState.kind === 'idle' && session.draft
+      ? { kind: 'saved', version: session.draft.version }
+      : saveState;
+
   // The dock's open tray, one at a time, and the settings Roll and Looks keep.
   const [tray, setTray] = useState<DockOpen>(null);
   const [locks, setLocks] = useState<ReadonlySet<CatalogAxis>>(() => new Set());
@@ -153,7 +206,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     <SignOut
       canSignOut={canSignOut}
       state={signOutState}
-      onSignOut={requestSignOut}
+      onSignOut={() => void (autosave.current?.flush() ?? Promise.resolve()).then(requestSignOut)}
       onChoose={(keep) => void go(keep)}
       onCancel={cancelSignOut}
     />
@@ -259,19 +312,25 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   const drawer =
     ready && section === 'content' ? (
       session.draft && session.local ? (
-        <ContentEditor
-          documents={session.local}
-          draft={session.draft}
-          names={namesIn(session.local)}
-          fileName={fileName}
-          readOnly={!editable}
-          dirty={dirty}
-          saving={session.saving}
-          onEdit={edit}
-          onSave={() => {}}
-          saveInBar
-          findings={findings}
-        />
+        // A field's blur saves at once (§5.4.4).
+        <div className="studio-drawer__fields" onBlur={() => void autosave.current?.flush()}>
+          <ContentEditor
+            documents={session.local}
+            draft={session.draft}
+            names={namesIn(session.local)}
+            fileName={fileName}
+            readOnly={!editable}
+            dirty={dirty}
+            saving={session.saving}
+            onEdit={(name, sourceText) => {
+              edit(name, sourceText);
+              autosave.current?.schedule('text');
+            }}
+            onSave={() => void autosave.current?.flush()}
+            saveInBar
+            findings={findings}
+          />
+        </div>
       ) : (
         <div className="studio-task__empty">
           <p>
@@ -454,13 +513,17 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
                 <DeviceWidths value={shown.viewportId} onChange={shown.setViewportId} />
               ) : null
             }
-            save={null}
+            save={
+              session.draft || saveState.kind !== 'idle' ? (
+                <SaveStateIndicator state={shownSave} onRetry={() => autosave.current?.retry()} />
+              ) : null
+            }
             publish={publish}
             more={<MoreMenu items={moreItems} />}
             signOut={signOut}
           />
         }
-        status={{ polite: notice, assertive: '' }}
+        status={{ polite: notice, assertive: alert }}
         noScript={NO_SCRIPT}
         notices={notices}
         panel={panel}

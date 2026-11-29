@@ -48,7 +48,9 @@ function clock() {
 }
 
 /** A run the test resolves by hand, and every state the autosave reported. */
-function harness(result: () => { ok: true; version: number } | { ok: false; reason: string }) {
+function harness(
+  result: () => { ok: true; version: number } | { ok: false; reason: string } | null,
+) {
   const time = clock();
   const states: SaveState[] = [];
   const held: (() => void)[] = [];
@@ -108,7 +110,7 @@ test('picks coalesce over 400 ms and text over 1500 ms into one run', async () =
   assert.equal(text.runs(), 2);
 });
 
-test('a schedule during a run queues exactly one follow-up run, after it settles', async () => {
+test('a schedule during a run queues exactly one follow-up run, a pause after it settles', async () => {
   const h = harness(() => ({ ok: true, version: 5 }));
   h.holdRuns(true);
   h.autosave.schedule('pick');
@@ -122,7 +124,9 @@ test('a schedule during a run queues exactly one follow-up run, after it settles
   assert.equal(h.runs(), 1, 'never two writes at once');
   h.holdRuns(false);
   await h.release();
-  await h.time.advance(0);
+  await h.time.advance(399);
+  assert.equal(h.runs(), 1, 'the follow-up waits a pick pause, so the page takes in the first');
+  await h.time.advance(1);
   assert.equal(h.runs(), 2, 'one follow-up for the three');
   await h.time.advance(5000);
   assert.equal(h.runs(), 2);
@@ -188,4 +192,13 @@ test('the save state reads Saving…, Draft saved, Not saved · Retry, and annou
   assert.equal(saveStateWords({ kind: 'pending' }).text, 'Saving…');
   assert.equal(saveStateWords({ kind: 'pending' }).announce, null);
   assert.equal(saveStateWords({ kind: 'idle' }).text, '');
+});
+
+test('a run with nothing to write goes back to idle and announces nothing', async () => {
+  const h = harness(() => null);
+  h.autosave.schedule('pick');
+  await h.time.advance(400);
+  assert.equal(h.runs(), 1);
+  assert.deepEqual(h.states.at(-1), { kind: 'idle' });
+  assert.equal(saveStateWords({ kind: 'idle' }).announce, null);
 });

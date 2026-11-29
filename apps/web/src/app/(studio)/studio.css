@@ -6381,3 +6381,22 @@ details[open] > summary .studio-info__chevron {
 .studio-tray .studio-scheme-grid {
   grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
 }
+
+/* The save state (§5.1): quiet text in the top bar, Retry a link-like button when a save fails. */
+.studio-save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--st-ink-2);
+  font-size: var(--st-t-s);
+  white-space: nowrap;
+}
+
+.studio-save-state[data-state='failed'] {
+  color: var(--st-attn);
+  font-weight: 600;
+}
+
+.studio-save-state__retry {
+  font-weight: 650;
+}

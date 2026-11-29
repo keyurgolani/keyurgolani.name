@@ -53,6 +53,7 @@ import { AUTH_REQUIRED, onSignedOut, SIGNED_OUT_LOCATION, studioFetch } from '~/
 import { signedOutLocation, signOutWith } from '~/lib/studio/sign-out';
 import { appearanceOf, type AppearanceCatalog, type SiteEdit } from '~/lib/studio/appearance';
 import { foldAppearance } from '~/lib/studio/fold-appearance';
+import type { SaveResult } from '~/lib/studio/autosave';
 import type { DocumentName } from '~/lib/studio/documents';
 import type { FindingsLineHandle } from '../fields/findings-line';
 import { SIGN_OUT_IDLE, type SignOutState } from './sign-out';
@@ -134,6 +135,11 @@ function tabStorage(): Storage | null {
 
 const noChange = () => () => {};
 
+/** How a save says what it did: autosave's are quiet, since its save state says it (Studio v1.1). */
+interface SaveOptions {
+  readonly quiet?: boolean;
+}
+
 export interface StudioShellProps {
   csrfToken: string;
   policy: StudioPolicy;
@@ -192,6 +198,9 @@ export function useOwnerStudio({
   );
   // Whether the workspace's publish confirmation is open (P1-9).
   const [publishing, setPublishing] = useState(false);
+  // The draft versions this tab's own saves made, by `draftId:version`: the look alone, or text
+  // too (Studio v1.1's autosave carries the Look's history and the frame over them).
+  const [ownSaves, setOwnSaves] = useState<ReadonlyMap<string, 'look' | 'text'>>(() => new Map());
   // The site Studio edits, as the workspace's top bar tags its name: empty on the server.
   const host = useSyncExternalStore(
     noChange,
@@ -523,11 +532,20 @@ export function useOwnerStudio({
       session.phase === 'expired' || !active ? NEUTRAL_TITLE : `${active.label}, ${NEUTRAL_TITLE}`;
   }, [active, session.phase]);
 
-  async function save(over?: number, documents?: DraftSession['local'], what = 'the draft') {
+  /**
+   * Saves the editor's text as a new draft version. `quiet`, as autosave asks (Studio v1.1,
+   * §5.4.4), says nothing in the notice: autosave's own save state says what happened.
+   */
+  async function save(
+    over?: number,
+    documents?: DraftSession['local'],
+    what = 'the draft',
+    { quiet = false }: SaveOptions = {},
+  ): Promise<SaveResult | null> {
     const current = latest.current;
     const version = over ?? expectedVersion(current);
     const sent = documents ?? current.local;
-    if (!backend || !current.draft || !sent || version === null || current.saving) return;
+    if (!backend || !current.draft || !sent || version === null || current.saving) return null;
     dispatch({ type: 'save-started' });
     const result = await backend.saveDraft({
       draftId: current.draft.draftId,
@@ -536,29 +554,36 @@ export function useOwnerStudio({
     });
     switch (result.kind) {
       case 'saved':
+        setOwnSaves((now) =>
+          new Map(now).set(`${result.draft.draftId}:${result.draft.version}`, 'text'),
+        );
         dispatch({ type: 'saved', draft: result.draft });
-        setNotice(`Saved ${what} as version ${result.draft.version}.`);
-        break;
+        if (!quiet) setNotice(`Saved ${what} as version ${result.draft.version}.`);
+        return { ok: true, version: result.draft.version };
       case 'conflict':
         dispatch({ type: 'conflicted', theirs: result.theirs });
-        setNotice(
-          `Not saved: version ${result.theirs.version} was saved first. Your changes are kept.`,
-        );
-        break;
+        if (!quiet)
+          setNotice(
+            `Not saved: version ${result.theirs.version} was saved first. Your changes are kept.`,
+          );
+        return { ok: false, reason: `version ${result.theirs.version} was saved first` };
       case 'failed':
         dispatch({ type: 'failed', error: result.message });
-        setNotice(`Not saved. ${result.message}`);
-        break;
+        if (!quiet) setNotice(`Not saved. ${result.message}`);
+        return { ok: false, reason: result.message };
       case 'signed-out':
-        break;
+        return { ok: false, reason: 'the session ended' };
     }
   }
 
   /** Applies the Appearance workspace's edits as a new draft version, through #4's applyEdits. */
-  async function applyAppearance(edits: SiteEdit[]) {
+  async function applyAppearance(
+    edits: SiteEdit[],
+    { quiet = false }: SaveOptions = {},
+  ): Promise<SaveResult | null> {
     const current = latest.current;
     if (!backend || !current.draft || current.saving || isDirty(current) || edits.length === 0)
-      return;
+      return null;
     dispatch({ type: 'save-started' });
     const result = await backend.applyEdits({
       draftId: current.draft.draftId,
@@ -568,27 +593,39 @@ export function useOwnerStudio({
     if (result.kind === 'saved') {
       // Text typed in the meantime stays, and meets the applied version as a conflict.
       const typed = isDirty(latest.current);
-      dispatch({ type: 'applied', draft: result.draft });
-      setNotice(
-        typed
-          ? `Applied the appearance as draft version ${result.draft.version}. Your changes since are kept.`
-          : `Applied the appearance as draft version ${result.draft.version}.`,
+      setOwnSaves((now) =>
+        new Map(now).set(`${result.draft.draftId}:${result.draft.version}`, 'look'),
       );
-    } else if (result.kind === 'conflict') {
+      dispatch({ type: 'applied', draft: result.draft });
+      if (!quiet)
+        setNotice(
+          typed
+            ? `Applied the appearance as draft version ${result.draft.version}. Your changes since are kept.`
+            : `Applied the appearance as draft version ${result.draft.version}.`,
+        );
+      return { ok: true, version: result.draft.version };
+    }
+    if (result.kind === 'conflict') {
       if (isDirty(latest.current)) {
         // Text typed in the meantime stays, against the newer version, as a stale save's does.
         dispatch({ type: 'conflicted', theirs: result.theirs });
-        setNotice(
-          `Not applied: version ${result.theirs.version} was saved first. Your changes are kept.`,
-        );
-        return;
+        if (!quiet)
+          setNotice(
+            `Not applied: version ${result.theirs.version} was saved first. Your changes are kept.`,
+          );
+        return { ok: false, reason: `version ${result.theirs.version} was saved first` };
       }
-      setNotice(`Not applied: version ${result.theirs.version} was saved first. It shows now.`);
+      if (!quiet)
+        setNotice(`Not applied: version ${result.theirs.version} was saved first. It shows now.`);
       await load(backend);
-    } else if (result.kind === 'failed') {
-      dispatch({ type: 'failed', error: result.message });
-      setNotice(`Not applied. ${result.message}`);
+      return { ok: false, reason: `version ${result.theirs.version} was saved first` };
     }
+    if (result.kind === 'failed') {
+      dispatch({ type: 'failed', error: result.message });
+      if (!quiet) setNotice(`Not applied. ${result.message}`);
+      return { ok: false, reason: result.message };
+    }
+    return { ok: false, reason: 'the session ended' };
   }
 
   /**
@@ -598,25 +635,22 @@ export function useOwnerStudio({
    * as the editor's own change, so a conflict keeps them with the text, and draft.save sends
    * every document with the version read: one write, one version check.
    */
-  async function saveTogether(edits: SiteEdit[]) {
+  async function saveTogether(
+    edits: SiteEdit[],
+    options: SaveOptions = {},
+  ): Promise<SaveResult | null> {
     const current = latest.current;
-    if (!backend || !current.draft || !current.local || current.saving) return;
-    if (!isDirty(current)) {
-      await applyAppearance(edits);
-      return;
-    }
+    if (!backend || !current.draft || !current.local || current.saving) return null;
+    if (!isDirty(current)) return applyAppearance(edits, options);
     const folded = foldAppearance(current.local, edits);
     if (!folded.ok) {
-      setNotice(`Not saved. ${folded.message}`);
-      return;
+      if (!options.quiet) setNotice(`Not saved. ${folded.message}`);
+      return { ok: false, reason: folded.message };
     }
-    if (edits.length === 0) {
-      await save();
-      return;
-    }
+    if (edits.length === 0) return save(undefined, undefined, 'the draft', options);
     editedAt.current = Date.now();
     dispatch({ type: 'edited', name: 'site', sourceText: folded.documents.site.sourceText });
-    await save(undefined, folded.documents, 'your changes and the appearance');
+    return save(undefined, folded.documents, 'your changes and the appearance', options);
   }
 
   /**
@@ -624,43 +658,78 @@ export function useOwnerStudio({
    * live revision through draft.create, then applies `edits` over the
    * version it started at, as one action. Opening the task wrote nothing.
    */
-  async function startAndApply(edits: SiteEdit[]) {
+  async function startAndApply(
+    edits: SiteEdit[],
+    { quiet = false }: SaveOptions = {},
+  ): Promise<SaveResult | null> {
     const current = latest.current;
-    if (!backend || current.draft || current.saving || edits.length === 0) return;
+    if (!backend || current.draft || current.saving || edits.length === 0) return null;
     dispatch({ type: 'save-started' });
     const started = await backend.startDraft();
     if (started.kind === 'conflict') {
       // Another tab started one first: it shows now, and the choices go with this view.
-      setNotice('Not applied: a draft was started in another tab first. It shows now.');
+      if (!quiet) setNotice('Not applied: a draft was started in another tab first. It shows now.');
       await load(backend);
-      return;
+      return { ok: false, reason: 'a draft was started in another tab first' };
     }
     if (started.kind === 'failed') {
       dispatch({ type: 'failed', error: started.message });
-      setNotice(`Not applied. ${started.message}`);
-      return;
+      if (!quiet) setNotice(`Not applied. ${started.message}`);
+      return { ok: false, reason: started.message };
     }
-    if (started.kind !== 'saved') return;
+    if (started.kind !== 'saved') return { ok: false, reason: 'the session ended' };
     const result = await backend.applyEdits({
       draftId: started.draft.draftId,
       expectedVersion: started.draft.version,
       edits,
     });
     if (result.kind === 'saved') {
+      setOwnSaves((now) =>
+        new Map(now).set(`${result.draft.draftId}:${result.draft.version}`, 'look'),
+      );
       dispatch({ type: 'applied', draft: result.draft });
-      setNotice(`Started the draft and applied the appearance as version ${result.draft.version}.`);
-    } else if (result.kind === 'conflict') {
-      setNotice(
-        `Started the draft, but not applied: version ${result.theirs.version} was saved first. It shows now.`,
-      );
-      await load(backend);
-    } else if (result.kind === 'failed') {
-      dispatch({ type: 'saved', draft: started.draft });
-      setNotice(
-        `Started the draft as version ${started.draft.version}, but the appearance wasn't applied. ${result.message}`,
-      );
+      if (!quiet)
+        setNotice(
+          `Started the draft and applied the appearance as version ${result.draft.version}.`,
+        );
+      return { ok: true, version: result.draft.version };
     }
+    if (result.kind === 'conflict') {
+      if (!quiet)
+        setNotice(
+          `Started the draft, but not applied: version ${result.theirs.version} was saved first. It shows now.`,
+        );
+      await load(backend);
+      return { ok: false, reason: `version ${result.theirs.version} was saved first` };
+    }
+    if (result.kind === 'failed') {
+      dispatch({ type: 'saved', draft: started.draft });
+      if (!quiet)
+        setNotice(
+          `Started the draft as version ${started.draft.version}, but the appearance wasn't applied. ${result.message}`,
+        );
+      return { ok: false, reason: result.message };
+    }
+    return { ok: false, reason: 'the session ended' };
   }
+
+  /**
+   * Autosave's one write (Studio v1.1, §5.4.4): the Look's edits and any unsaved text, over the
+   * draft in one write, or the draft started from the live revision with them; null when there's
+   * nothing to write. Quiet: autosave's save state says what happened.
+   */
+  async function saveLook(edits: SiteEdit[]): Promise<SaveResult | null> {
+    return latest.current.draft
+      ? saveTogether(edits, { quiet: true })
+      : startAndApply(edits, { quiet: true });
+  }
+
+  /** Which of this tab's own saves made a draft version: its look alone, or its text too; null for another's. */
+  const ownSave = useCallback(
+    (made: { readonly draftId: string; readonly version: number }): 'look' | 'text' | null =>
+      ownSaves.get(`${made.draftId}:${made.version}`) ?? null,
+    [ownSaves],
+  );
 
   async function start() {
     if (!backend || session.saving) return;
@@ -841,6 +910,8 @@ export function useOwnerStudio({
     save,
     saveTogether,
     startAndApply,
+    saveLook,
+    ownSave,
     start,
     keepMine,
     go,

@@ -42,7 +42,8 @@ const SYSTEM_TIMERS: Timers = {
 const PAUSE = { pick: PICK_PAUSE_MS, text: TEXT_PAUSE_MS } as const;
 
 export function createAutosave(options: {
-  run: () => Promise<SaveResult>;
+  /** Writes the draft: what it saved as, why not, or null when there was nothing to write. */
+  run: () => Promise<SaveResult | null>;
   onState: (state: SaveState) => void;
   timers?: Timers;
 }): Autosave {
@@ -68,24 +69,39 @@ export function createAutosave(options: {
     waiting.clear();
     options.onState({ kind: 'saving' });
     running = (async () => {
-      let result: SaveResult;
+      let result: SaveResult | null;
       try {
         result = await options.run();
       } catch (error) {
         result = { ok: false, reason: error instanceof Error ? error.message : String(error) };
       }
       options.onState(
-        result.ok
-          ? { kind: 'saved', version: result.version }
-          : { kind: 'failed', reason: result.reason },
+        result === null
+          ? { kind: 'idle' }
+          : result.ok
+            ? { kind: 'saved', version: result.version }
+            : { kind: 'failed', reason: result.reason },
       );
       running = null;
       if (again) {
+        // A change made while it ran: one more run, after a pause, so the page has taken in what
+        // this one saved before the next reads it.
         again = false;
-        await start();
+        arm();
       }
     })();
     return running;
+  };
+
+  /** Starts the pause, the shortest of the waiting kinds', that ends in a run. */
+  const arm = () => {
+    stopTimer();
+    const kinds = waiting.size > 0 ? [...waiting] : (['pick'] as const);
+    const pause = Math.min(...kinds.map((each) => PAUSE[each]));
+    timer = timers.set(() => {
+      timer = null;
+      void start();
+    }, pause);
   };
 
   return {
@@ -97,18 +113,16 @@ export function createAutosave(options: {
         return;
       }
       options.onState({ kind: 'pending' });
-      stopTimer();
       // The shorter pause wins while both kinds wait.
-      const pause = Math.min(...[...waiting].map((each) => PAUSE[each]));
-      timer = timers.set(() => {
-        timer = null;
-        void start();
-      }, pause);
+      arm();
     },
     async flush() {
-      if (waiting.size > 0 || timer !== null) await start();
-      else if (running) await running;
-      // A follow-up the run in flight queued is part of what flush waits for.
+      if (running) await running;
+      if (waiting.size > 0 || timer !== null || again) {
+        again = false;
+        await start();
+      }
+      // A follow-up queued meanwhile is part of what flush waits for.
       while (running) await running;
     },
     cancel() {

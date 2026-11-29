@@ -76,6 +76,9 @@ export const RAIL_AXES: readonly CatalogAxis[] = Object.freeze([
 
 const parse = (key: string) => JSON.parse(key) as Record<CatalogAxis, string>;
 
+/** How long after the last of this tab's own saves a kept frame catches up with the draft. */
+const FRAME_CATCH_UP_MS = 12_000;
+
 /** How long a pointer rests on an option before the frame previews it. */
 const INTENT_MS = 50;
 
@@ -110,6 +113,53 @@ export interface LookInput {
   readonly notice?: string | undefined;
   /** Whether Content's fields are beside the stage, which offers no Compare and outlines a field's section. */
   readonly inContent: boolean;
+  /**
+   * Which of this tab's own saves made a draft version (Studio v1.1's autosave): its look alone,
+   * or text too; null for another's. The Look's history carries over a version this tab made,
+   * and the frame keeps its document over one that changed the look alone.
+   */
+  readonly ownSave?:
+    | ((made: { readonly draftId: string; readonly version: number }) => 'look' | 'text' | null)
+    | undefined;
+}
+
+/** What a frame's grant pins: the version it was minted for, and how the frame shows it. */
+interface Framed {
+  readonly from: string;
+  readonly draftId: string | null;
+  readonly selection: Record<CatalogAxis, string> | null;
+  readonly choice: PreviewChoice | null;
+}
+
+/** The frame the saved draft, or the live revision before there's one, would have now. */
+function frameOf(
+  catalog: AppearanceCatalog,
+  draft: StudioDraft | null,
+  live: RevisionDetail | null | undefined,
+  saved: AppearanceState | null,
+): Framed {
+  const from = draft ? `draft:${draft.version}` : live ? `revision:${live.revisionId}` : '';
+  const draftId = draft?.draftId ?? null;
+  if (!saved || (!draft && !live)) return { from, draftId, selection: null, choice: null };
+  return {
+    from,
+    draftId,
+    selection: saved.selection,
+    choice: {
+      id: draft ? 'draft' : 'live',
+      label: draft ? `Draft, version ${draft.version}` : 'Live revision',
+      kind: draft ? 'draft' : 'revision',
+      subject: draft
+        ? { draft: draft.draftId, version: draft.version }
+        : { revision: live!.revisionId },
+      // An unoffered composition previews as what renders in its place, the catalog's own fallback.
+      variant: optionNote(catalog, 'variant', saved.selection.variant).option
+        ? saved.selection.variant
+        : (catalog.axes.find(({ axis }) => axis === 'variant')?.fallback ??
+          saved.selection.variant),
+      appearance: saved.selection as unknown as AppearanceSelection,
+    },
+  };
 }
 
 /** The Look's state and actions, under the names the Appearance workspace gave them. */
@@ -124,6 +174,7 @@ export function useLookState({
   announce,
   notice,
   inContent,
+  ownSave,
 }: LookInput) {
   // A retired id reads as its survivor (LANG-1): checked in the picker, with no edit pending, so
   // the stored value stays as it is until the owner saves a change on that axis.
@@ -141,7 +192,12 @@ export function useLookState({
   const [chosen, setChosen] = useState<{ from: string; history: History<AppearanceState> } | null>(
     null,
   );
-  const history = chosen && from !== '' && chosen.from === from ? chosen.history : null;
+  // A version this tab's own save made carries the history over (Studio v1.1's autosave), so Undo
+  // keeps stepping back through this tab's picks; any other version starts it afresh.
+  const carried =
+    chosen !== null && chosen.from !== from && draft !== null && ownSave?.(draft) != null;
+  const history =
+    chosen && from !== '' && (chosen.from === from || carried) ? chosen.history : null;
   const state = history ? history.present : saved;
   const caseSlug = caseStudySlug((draft ?? live)?.documents.portfolio.model);
   const [section, setSection] = useState('');
@@ -165,26 +221,67 @@ export function useLookState({
   // grant of its own, minted and revoked as the single frame's is.
   const [compare, setCompare] = useState<CompareState | null>(null);
 
+  // The frame's grant (Studio v1.1, §5.4.4): the version it was minted for, kept while this tab's
+  // own look-only saves move the draft on, since the frame already shows those picks over it, so
+  // a pick saved never reloads the frame. Text saved, another tab's version, or a reload moves it.
+  // Grants pin the documents they were minted for (server/owner/preview.ts), so the kept one
+  // still renders. Without ownSave, as the classic workspace has it, it follows the draft.
+  const current = useMemo(
+    () => frameOf(catalog, draft, live, saved),
+    [catalog, draft, live, saved],
+  );
+  const [framed, setFramed] = useState<Framed>(current);
+  let frame = framed;
+  if (framed.from !== current.from || (framed.choice === null && current.choice !== null)) {
+    const keep =
+      framed.choice !== null &&
+      draft !== null &&
+      ownSave?.(draft) === 'look' &&
+      (framed.draftId === null || framed.draftId === draft.draftId);
+    if (!keep) {
+      frame = current;
+      setFramed(current);
+    }
+  }
+
   // What the frame's grant renders: the saved selection, or the pending one
   // the last composition change loaded it with. Every other change goes in place.
   const selectionKey = state ? JSON.stringify(state.selection) : '';
   // Settled with what it started from, so a selection a reload dropped, still settling
   // from before a conflict, never mints for the version that replaced it.
-  const settled = useSettled(JSON.stringify([from, selectionKey]));
+  const settled = useSettled(JSON.stringify([frame.from, selectionKey]));
   const [settledFrom, settledSelection] = JSON.parse(settled) as [string, string];
-  const settledKey = settledFrom === from ? settledSelection : '';
+  const settledKey = settledFrom === frame.from ? settledSelection : '';
   const [minted, setMinted] = useState<{ from: string; key: string }>({ from, key: '' });
-  const mintedKey = minted.from === from ? minted.key : '';
-  if (saved && settledKey !== '') {
+  const mintedKey = minted.from === frame.from ? minted.key : '';
+  if (frame.selection && settledKey !== '') {
     const next = parse(settledKey);
-    const base = mintedKey === '' ? saved.selection : parse(mintedKey);
+    const base = mintedKey === '' ? frame.selection : parse(mintedKey);
     const complete = Object.values(next).every((value) => value !== '');
     if (complete && needsLoad(catalog, next, base)) {
-      const same = JSON.stringify(next) === JSON.stringify(saved.selection);
-      const key = same ? '' : settledKey;
-      if (key !== mintedKey || minted.from !== from) setMinted({ from, key });
+      if (frame.from !== current.from) {
+        // A load needs a new grant, and the store mints one only for the draft's newest
+        // version (server/owner/preview.ts, version_conflict): the kept frame moves onto it.
+        frame = current;
+        setFramed(current);
+        // With its override at once, so the frame loads once, not once bare and once again.
+        if (current.selection && needsLoad(catalog, next, current.selection))
+          setMinted({ from: current.from, key: settledKey });
+      } else {
+        const same = JSON.stringify(next) === JSON.stringify(frame.selection);
+        const key = same ? '' : settledKey;
+        if (key !== mintedKey || minted.from !== frame.from) setMinted({ from: frame.from, key });
+      }
     }
   }
+  // A kept frame catches up with the saved draft once the picks pause, a reload that shows what
+  // it showed already, so its grant is always one the store can mint again if it must.
+  const kept = frame.from !== current.from;
+  useEffect(() => {
+    if (!kept) return;
+    const timer = window.setTimeout(() => setFramed(current), FRAME_CATCH_UP_MS);
+    return () => window.clearTimeout(timer);
+  }, [kept, current, selectionKey]);
   const override = useMemo(
     () => (mintedKey === '' ? null : (JSON.parse(mintedKey) as AppearanceSelection)),
     [mintedKey],
@@ -264,19 +361,7 @@ export function useLookState({
     if (!history) return;
     setChosen({ from, history: direction === 'undo' ? undo(history) : redo(history) });
   };
-  const choice: PreviewChoice = {
-    id: draft ? 'draft' : 'live',
-    label: draft ? `Draft, version ${draft.version}` : 'Live revision',
-    kind: draft ? 'draft' : 'revision',
-    subject: draft
-      ? { draft: draft.draftId, version: draft.version }
-      : { revision: live!.revisionId },
-    // An unoffered composition previews as what renders in its place, the catalog's own fallback.
-    variant: optionNote(catalog, 'variant', saved.selection.variant).option
-      ? saved.selection.variant
-      : (catalog.axes.find(({ axis }) => axis === 'variant')?.fallback ?? saved.selection.variant),
-    appearance: saved.selection as unknown as AppearanceSelection,
-  };
+  const choice: PreviewChoice = frame.choice ?? frameOf(catalog, draft, live, saved).choice!;
 
   const labelOf = (axis: CatalogAxis) =>
     catalog.axes.find((entry) => entry.axis === axis)?.label ?? axis;
