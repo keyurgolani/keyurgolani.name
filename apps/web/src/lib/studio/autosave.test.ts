@@ -260,3 +260,18 @@ test('the save state shown follows what is unsaved, not only the last run', () =
     { kind: 'saving' },
   );
 });
+
+test('a failed save says its reason with one full stop, never two', () => {
+  const words = saveStateWords({
+    kind: 'failed',
+    reason: "Couldn't reach the server. Your changes are kept in this browser.",
+  });
+  assert.equal(
+    words.announce,
+    "Not saved: Couldn't reach the server. Your changes are kept in this browser.",
+  );
+  assert.equal(
+    words.label,
+    "Not saved: Couldn't reach the server. Your changes are kept in this browser. Retry",
+  );
+});

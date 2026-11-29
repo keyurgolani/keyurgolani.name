@@ -235,6 +235,8 @@ export async function startDraft(page: Page): Promise<void> {
 export async function toggleReducedMotionByKeyboard(page: Page): Promise<void> {
   const summary = page.locator('details.studio-more > summary');
   const item = page.getByRole('button', { name: 'Reduced motion', exact: true });
+  // More holds Reduced motion once the Look's state is ready, which a slow page shows after the shell.
+  await expect(page.locator('details.studio-more [data-item="motion"] button')).toBeAttached();
   for (const pressed of ['true', 'false'] as const) {
     await summary.focus();
     await page.keyboard.press('Enter');

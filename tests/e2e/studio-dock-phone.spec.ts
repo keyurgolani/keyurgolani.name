@@ -234,6 +234,16 @@ test(
     const slot = bar(page).locator('[data-slot="save"]');
     await expect(slot).toContainText('Not saved', { timeout: 15_000 });
     await expect(slot.getByRole('button', { name: /Retry/ })).toBeVisible();
+    // Shown once: the alert box, with no toast over it saying it again (the status region still
+    // announces it, for a reader alone), and one full stop.
+    await expect(
+      page.locator('.studio-alert').filter({ hasText: "Couldn't reach the server" }),
+    ).toBeVisible();
+    const toast = page.locator('.studio-status-region__line--alert > span');
+    await expect(toast).toContainText(/^Not saved: Couldn't reach the server\./);
+    expect((await toast.boundingBox())!.width).toBeLessThanOrEqual(1);
+    expect(await page.locator('body').innerText()).not.toContain('browser..');
+    expect(await toast.textContent()).not.toContain('..');
     for (const at of saves) await page.unroute(at);
     await slot.getByRole('button', { name: /Retry/ }).click();
     // Saved, the state goes back under More, and the bar to its four slots.

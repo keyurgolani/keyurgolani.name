@@ -411,6 +411,7 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
             // What the worker refused, marked as the owner's draft's findings are (I6).
             draft={refusedDraft}
             pending={pending}
+            publishes={false}
             fileName={fileName}
             // The reference is read-only: nothing here changes its site.
             readOnly={showing === 'reference'}

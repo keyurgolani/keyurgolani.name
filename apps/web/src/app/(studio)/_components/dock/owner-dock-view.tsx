@@ -807,7 +807,9 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
           signOut={signOut}
         />
       }
-      status={{ polite: notice, assertive: alertShown }}
+      // Shown once: while the notices hold the failure's own alert box, the status region still
+      // announces Not saved, for a reader alone, and draws no toast over the box saying it again.
+      status={{ polite: notice, assertive: alertShown, quiet: Boolean(session.error) }}
       noScript={NO_SCRIPT}
       notices={notices}
       panel={panel}

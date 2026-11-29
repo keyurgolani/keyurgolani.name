@@ -138,3 +138,26 @@ test("a finding whose item is gone from the working text shows on You, where the
   );
   assert.match(html, /You<\/span>.*?class="studio-drawer__mark"[^>]*>1</s);
 });
+
+test("in Demo, which publishes nothing, a finding never says what it blocks; the owner's does", async () => {
+  const { ContentDrawer } = await loaded;
+  const drawn = (publishes: boolean) =>
+    renderToStaticMarkup(
+      <ContentDrawer
+        content={NO_CONTENT}
+        documents={sourceOf(saved)}
+        draft={saved}
+        fileName={fileName}
+        readOnly={false}
+        onEdit={() => {}}
+        route={{ kind: 'entry', key: 'section:about' }}
+        onRoute={() => {}}
+        onFieldSection={() => {}}
+        publishes={publishes}
+      />,
+    );
+  assert.match(drawn(true), /Blocks preview and publishing/);
+  const demo = drawn(false);
+  assert.match(demo, /The body is blank/);
+  assert.doesNotMatch(demo, /Blocks|publishing/);
+});

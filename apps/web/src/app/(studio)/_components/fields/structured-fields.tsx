@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { DocumentName, SourceDocuments, StudioDraft } from '~/lib/studio/documents';
 import {
   editField,
@@ -150,6 +150,12 @@ export function StructuredFields({
   );
 }
 
+/**
+ * Whether the Studio a finding shows in publishes (the owner's), so its severity reads as what it
+ * blocks; Demo's doesn't, and its notes say what's wrong alone.
+ */
+export const PublishesContext = createContext(true);
+
 /** A finding's text beside its field or item: what, why, and what next. */
 function FindingNote({
   view,
@@ -164,17 +170,22 @@ function FindingNote({
   /** Whether to name the item: a note whose item is gone shows on the document. */
   named?: boolean;
 }) {
+  const publishes = useContext(PublishesContext);
   return (
     <div className="studio-fields__finding" data-severity={view.finding.severity}>
       <p>
-        <strong>{SEVERITY_LABEL[view.finding.severity] ?? view.finding.severity}:</strong>{' '}
+        {publishes ? (
+          <>
+            <strong>{SEVERITY_LABEL[view.finding.severity] ?? view.finding.severity}:</strong>{' '}
+          </>
+        ) : null}
         {named ? `${plain.where}. ` : ''}
         <CodeWords text={plain.what} />
       </p>
       <p className="studio-fields__next">{plain.next}</p>
       {changed ? (
         <p className="studio-fields__stale">
-          You changed this after that check. Save to check it again.
+          You changed this after that check. It&apos;s checked again when it saves.
         </p>
       ) : null}
     </div>

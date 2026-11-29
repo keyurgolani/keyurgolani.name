@@ -5,7 +5,16 @@
 // fades: only its look fades, so the text stays in each region for assistive technology and for
 // the surface contract's announcements, and the next message replaces it.
 
-export function StatusRegion({ polite, assertive }: { polite: string; assertive: string }) {
+export function StatusRegion({
+  polite,
+  assertive,
+  quiet = false,
+}: {
+  polite: string;
+  assertive: string;
+  /** Whether the assertive line is for a reader alone: the page shows the same alert already. */
+  quiet?: boolean;
+}) {
   return (
     <div className="studio-status-region">
       <p className="studio-status-region__line" role="status">
@@ -17,7 +26,10 @@ export function StatusRegion({ polite, assertive }: { polite: string; assertive:
       </p>
       <p className="studio-status-region__line studio-status-region__line--alert" role="alert">
         {assertive ? (
-          <span key={assertive} className="studio-status-region__text">
+          <span
+            key={assertive}
+            className={quiet ? 'studio-visually-hidden' : 'studio-status-region__text'}
+          >
             {assertive}
           </span>
         ) : null}

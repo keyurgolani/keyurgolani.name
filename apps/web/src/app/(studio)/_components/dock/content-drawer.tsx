@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type Ref,
+  type ReactNode,
 } from 'react';
 import {
   drawerEntries,
@@ -29,7 +30,7 @@ import {
   type FindingView,
 } from '~/lib/studio/findings';
 import { CodeWords } from '../fields/code-words';
-import { StructuredFields } from '../fields/structured-fields';
+import { PublishesContext, StructuredFields } from '../fields/structured-fields';
 import { EntryLists, ListRowsContext, type ListRows } from './list-editor';
 import '../fields/fields.css';
 
@@ -95,6 +96,7 @@ export function ContentDrawer({
   handle,
   onSource = () => {},
   pending = null,
+  publishes = true,
 }: {
   /** The content schema as Studio reads it, which the list editors draw each list from. */
   content: ContentShape;
@@ -115,6 +117,8 @@ export function ContentDrawer({
   onSource?: () => void;
   /** A line that stays at the drawer's top until it's null: Demo's text its copy hasn't taken. */
   pending?: string | null;
+  /** Whether this Studio publishes: Demo's doesn't, so a finding never says what it blocks. */
+  publishes?: boolean;
 }) {
   const ids = useId();
   const root = useRef<HTMLDivElement | null>(null);
@@ -188,6 +192,10 @@ export function ContentDrawer({
     }
     return counts;
   }, [open, entries, read]);
+  // What a finding blocks is the owner's to read; Demo publishes nothing.
+  const provide = (node: ReactNode) => (
+    <PublishesContext.Provider value={publishes}>{node}</PublishesContext.Provider>
+  );
   const pendingLine = pending ? (
     <p className="studio-alert studio-drawer__pending" role="status">
       {pending}
@@ -303,7 +311,7 @@ export function ContentDrawer({
   );
 
   if (!open) {
-    return (
+    return provide(
       <div ref={root} className="studio-drawer__list">
         {pendingLine}
         <div className="studio-search studio-drawer__find">
@@ -388,12 +396,12 @@ export function ContentDrawer({
             ))}
           </ul>
         )}
-      </div>
+      </div>,
     );
   }
 
   const heading = `${ids}-entry`;
-  return (
+  return provide(
     <section ref={root} className="studio-drawer__entry-view" aria-labelledby={heading}>
       {pendingLine}
       <a className="studio-drawer__back" href="#content">
@@ -422,7 +430,9 @@ export function ContentDrawer({
               >
                 <p>
                   <strong>{plain.where}</strong>
-                  {` (${SEVERITY_LABEL[view.finding.severity] ?? view.finding.severity})`}
+                  {publishes
+                    ? ` (${SEVERITY_LABEL[view.finding.severity] ?? view.finding.severity})`
+                    : ''}
                 </p>
                 <p>
                   <CodeWords text={plain.what} />
@@ -457,6 +467,6 @@ export function ContentDrawer({
           ) : null
         }
       />
-    </section>
+    </section>,
   );
 }

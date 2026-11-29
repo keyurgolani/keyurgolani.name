@@ -113,7 +113,11 @@ test(
     const was = await name.inputValue();
     await name.fill('');
     await name.press('Tab');
-    await expect(status(page)).toContainText("weren't saved");
+    // Said once, in plain words, in the drawer's line: no notice repeats it as jargon.
+    await expect(contentDrawer(page).locator('.studio-drawer__pending')).toContainText(
+      'Not kept in your copy yet',
+    );
+    await expect(status(page)).not.toContainText("weren't saved");
     // The copy, where there is one, still holds the name.
     const copy = await workingCopy(page);
     if (copy !== null) expect(copy).toContain(was);
@@ -192,6 +196,10 @@ test(
     // The blank title is refused: the line says it, and the row carries the finding.
     const pending = contentDrawer(page).locator('.studio-drawer__pending');
     await expect(pending).toContainText('Not kept in your copy yet', { timeout: 10_000 });
+    await expect(status(page)).not.toContainText("weren't saved");
+    // Demo publishes nothing: a finding never says what it blocks.
+    await expect(contentDrawer(page)).not.toContainText('publishing');
+    await expect(contentDrawer(page)).not.toContainText('goes under extensions');
     await expect(fresh.locator(':scope > [data-control="open"]')).toHaveAccessibleName(/finding/);
     await fresh.getByLabel(/^Title\b/).fill('Delta Works');
     await fresh.getByLabel(/^Title\b/).press('Tab');

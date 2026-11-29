@@ -19,7 +19,11 @@ export interface StudioLayoutProps {
   /** The stage stays mounted but out of sight, as History has it. */
   readonly stageHidden?: boolean;
   readonly notices?: ReactNode;
-  readonly status: { readonly polite: string; readonly assertive: string };
+  readonly status: {
+    readonly polite: string;
+    readonly assertive: string;
+    readonly quiet?: boolean;
+  };
   /** What the shell says without JavaScript, which Studio needs by design. */
   readonly noScript: ReactNode;
   /**
@@ -52,7 +56,11 @@ export function StudioLayout({
       data-panel={panel ? '' : undefined}
     >
       {topBar}
-      <StatusRegion polite={status.polite} assertive={status.assertive} />
+      <StatusRegion
+        polite={status.polite}
+        assertive={status.assertive}
+        quiet={status.quiet ?? false}
+      />
       <main className="studio-dock-shell__main" id="studio-main" tabIndex={-1}>
         {/* Each section link's fragment names an element, with or without the shell's script. */}
         <span className="studio-dock-shell__anchors">

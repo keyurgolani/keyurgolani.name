@@ -36,7 +36,7 @@ export interface FindingView {
   readonly cause: string;
   /** What to do, and where. */
   readonly next: string;
-  /** Where to do it alone: `Change it in source mode, portfolio.yml, line 815.` */
+  /** Where to do it alone: `Change it in Edit as file, portfolio.yml, line 815.` */
   readonly where: string;
   /**
    * What it's about in the fields, by what the item is rather than where it
@@ -45,6 +45,8 @@ export interface FindingView {
    * itself. Null when no field shows it: source mode only.
    */
   readonly at: { readonly group: string; readonly field: string | null } | null;
+  /** Whether the field it's about is required, where a field shows it; unknown otherwise. */
+  readonly required?: boolean;
 }
 
 /** A finding where the fields show it now, in the working text. */
@@ -193,6 +195,7 @@ export function describeFindings(
           : name === 'portfolio' && finding.stableId
             ? { group: `section:${finding.stableId}`, field: null }
             : null,
+        ...(place?.field ? { required: place.field.spec.required === true } : {}),
       };
     });
 }
@@ -262,7 +265,7 @@ export interface PlainFinding {
   readonly what: string;
   /**
    * The one thing to do, and where: the validator's remediation only where it says something
-   * `what` doesn't, and never by its pointer, then the place. `Change it in source mode,
+   * `what` doesn't, and never by its pointer, then the place. `Change it in Edit as file,
    * portfolio.yml, line 815.`
    */
   readonly next: string;
@@ -294,6 +297,38 @@ function fixLine(remediation: string, what: string, where: string): string {
     .filter((sentence) => !repeats(sentence, what));
   return [kept[0], where].filter(Boolean).join(' ');
 }
+
+/**
+ * What a field belongs to, said with it ("Give this work a title"): by the list its item is in,
+ * else the part of the document it's under.
+ */
+const OWNER_WORDS: Readonly<Record<string, string>> = {
+  works: 'this work',
+  evidence: 'this piece of evidence',
+  chronology: 'this entry',
+  sections: 'this section',
+  links: 'this link',
+  ctas: 'this call to action',
+  decisions: 'this decision',
+  tracks: 'this track',
+  identity: 'the portfolio',
+  meta: 'the page',
+  contact: 'the contact section',
+};
+
+/** Who a field at `path` belongs to: its innermost list's item, else its top part, else "it". */
+function ownerOf(path: readonly string[]): string {
+  for (let at = path.length - 2; at >= 0; at -= 1) {
+    if (/^\d+$/.test(path[at]!) && at > 0) return OWNER_WORDS[path[at - 1]!] ?? 'it';
+  }
+  return OWNER_WORDS[path[0] ?? ''] ?? 'it';
+}
+
+/** `noun` with its article: "a title", "an organization". */
+const withArticle = (noun: string) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
+
+/** Whether a remediation is the schema's generic one for any invalid value (schema.invalid's). */
+const GENERIC = /goes under extensions/i;
 
 /** Words a key's parts read as, where its own word isn't what the owner calls it. */
 const KEY_WORDS: Readonly<Record<string, string>> = {
@@ -370,16 +405,40 @@ export function plainWords(view: FindingView, data: unknown): PlainFinding {
   // into the sentence ("The key `no such key` isn't a field here").
   const unknownKey = path.length > 0 && pointer !== undefined && /^isn't a field here\b/.test(rest);
   const subject = unknownKey ? `The key \`${path.at(-1)!}\`` : field === '' ? 'It' : `The ${field}`;
+  // A blank or missing field, with the schema's generic remediation for any invalid value, says
+  // what to do: "Give this work a title.", never the extensions sentence, never "Leave it out"
+  // for a field that can't be left out. The extensions line stays for an unknown key alone.
+  const key = path.at(-1);
+  const named = key !== undefined && !/^\d+$/.test(key) ? keyWords(key) : null;
+  const plain =
+    view.finding.code === 'schema.invalid' &&
+    GENERIC.test(view.finding.remediation) &&
+    !unknownKey &&
+    pointer !== undefined;
+  const blank = plain && /^is blank\b/.test(rest);
+  const missing = plain && /^is required\b/.test(rest);
   const what =
     view.finding.code === 'origin.sample'
       ? `${subject} still points at a sample address.`
-      : pointer
-        ? `${subject} ${rest}`
-        : rest;
+      : blank
+        ? `${subject} is blank.`
+        : missing
+          ? `${subject} is missing.`
+          : pointer
+            ? `${subject} ${rest}`
+            : rest;
+  const give =
+    (blank || missing) && named
+      ? `Give ${ownerOf(path)} ${withArticle(named)}${view.required === false ? ', or leave it out' : ''}.`
+      : null;
   return {
     where: whereOf(view, path, data),
     what: capital(what),
-    next: fixLine(view.finding.remediation, what, view.where),
+    next: give
+      ? `${give} ${view.where}`
+      : plain
+        ? view.where
+        : fixLine(view.finding.remediation, what, view.where),
   };
 }
 

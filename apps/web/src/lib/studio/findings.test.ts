@@ -356,3 +356,41 @@ test('the findings line counts what they are: sample links by name, else what bl
     'One finding to look at before you publish.',
   );
 });
+
+test("a blank or missing field under the schema's generic remediation says what to do and where, with no extensions sentence and no Leave it out", () => {
+  const GENERIC =
+    "Change the value at this pointer to what the schema expects. Data the schema doesn't define goes under extensions, keyed by an npm package name.";
+  const text = PORTFOLIO.replace('    title: Fixture Garden\n', '    title: ""\n');
+  const saved = draft(4, text, {
+    diagnostics: [
+      finding('/works/0/title', 'blocks-preview', 'portfolio', {
+        message: '/works/0/title is blank, so nothing would show. Leave it out instead.',
+        remediation: GENERIC,
+      }),
+      finding('/works/0/medium', 'blocks-preview', 'portfolio', {
+        message: '/works/0/medium is required.',
+        remediation: GENERIC,
+      }),
+      finding('/links/0/url', 'blocks-preview', 'portfolio', {
+        message: '/links/0/url should be an absolute https URL.',
+        remediation: GENERIC,
+      }),
+    ],
+  });
+  const data = readDocument(saved.documents.portfolio);
+  const words = describeDraft(saved, fileName).map((view) =>
+    plainWords(view, data.ok ? data.data : undefined),
+  );
+  const title = words.find(({ what }) => what.startsWith('The title'))!;
+  assert.equal(title.what, 'The title is blank.');
+  assert.match(title.next, /^Give this work a title\. Change it in the Title field of /);
+  const medium = words.find(({ what }) => what.startsWith('The medium'))!;
+  assert.equal(medium.what, 'The medium is missing.');
+  assert.match(medium.next, /^Give this work a medium\. /);
+  // Any other invalid value says where alone; none says the extensions sentence or Leave it out.
+  const link = words.find(({ what }) => what.startsWith('The link'))!;
+  assert.equal(link.next, 'Change it in Edit as file, portfolio.yml.');
+  for (const { what, next } of words) {
+    assert.doesNotMatch(`${what} ${next}`, /extensions|Leave it out/);
+  }
+});

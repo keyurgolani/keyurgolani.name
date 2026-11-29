@@ -586,9 +586,12 @@ export function useDemoStudio({
         textAgain.current = true;
       } else if (result.kind === 'failed') {
         // The worker's validator refused it: the copy stays as it was, and the text stays to fix,
-        // its findings marked in the drawer as the owner's draft's are (the review's I6).
-        setNotice(result.message);
-        if (result.findings) setRefused({ documents: wanted, findings: result.findings });
+        // its findings marked in the drawer as the owner's draft's are (the review's I6). The
+        // drawer's line says so, in plain words, so no notice says it again; a refusal with no
+        // finding to mark still says why.
+        if (result.findings && result.findings.length > 0)
+          setRefused({ documents: wanted, findings: result.findings });
+        else setNotice(result.message);
       }
     })();
     savingText.current = run;

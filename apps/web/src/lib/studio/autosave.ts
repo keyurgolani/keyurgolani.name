@@ -186,12 +186,15 @@ export function saveStateWords(state: SaveState): {
         announce: `Draft saved, version ${state.version}.`,
         assertive: false,
       };
-    case 'failed':
+    case 'failed': {
+      // A reason that ends its own sentence keeps one full stop, never two.
+      const reason = state.reason.trim().replace(/[.!?]+$/, '');
       return {
         text: 'Not saved · Retry',
-        label: `Not saved: ${state.reason}. Retry`,
-        announce: `Not saved: ${state.reason}.`,
+        label: `Not saved: ${reason}. Retry`,
+        announce: `Not saved: ${reason}.`,
         assertive: true,
       };
+    }
   }
 }
