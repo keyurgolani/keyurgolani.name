@@ -10,9 +10,11 @@ import { readFileSync } from 'node:fs';
 const css = readFileSync(new URL('./(studio)/studio.css', import.meta.url), 'utf8');
 
 /** The body of the first rule whose selector line is `selector`, inside `within` if given. */
-function body(selector: string, within?: string): string {
+function body(selector: string, within?: string, nth = 0): string {
   const scope = within ? css.slice(css.indexOf(`${within} {`)) : css;
-  const at = scope.indexOf(`\n${selector} {`);
+  let at = scope.indexOf(`\n${selector} {`);
+  for (let skip = 0; skip < nth && at >= 0; skip += 1)
+    at = scope.indexOf(`\n${selector} {`, at + 1);
   assert.ok(at >= 0, `${selector}${within ? ` in ${within}` : ''}`);
   return scope.slice(at, scope.indexOf('\n}', at));
 }
@@ -118,7 +120,8 @@ test("Studio's page and workspace draw their controls, carets, selection and scr
   assert.match(page, /caret-color: var\(--studio-ink\);/);
   assert.match(page, /scrollbar-color: var\(--studio-thumb\) transparent;/);
   assert.match(body('  .studio', '@media (prefers-color-scheme: dark)'), /color-scheme: dark;/);
-  const workspace = body('.studio-shell--workspace');
+  // The tokens' rule (.studio, .studio-shell--workspace) comes first; the workspace's own is next.
+  const workspace = body('.studio-shell--workspace', undefined, 1);
   assert.match(workspace, /accent-color: var\(--st-focus\);/);
   assert.match(workspace, /caret-color: var\(--st-ink\);/);
   assert.match(workspace, /scrollbar-color: var\(--st-thumb\) transparent;/);
@@ -131,4 +134,15 @@ test('under forced colors Studio leaves its scrollbars to the system', () => {
     css,
     /@media \(forced-colors: active\) \{\n {2}\.studio,\n {2}\.studio \* \{\n {4}scrollbar-color: auto;/,
   );
+});
+
+test("sign-in and Studio's own pages, its error and not-found, wear the dock shell's tokens, its ground and its focus ring (Studio v1.1, §5.8)", () => {
+  // The tokens are every Studio page's, light and dark.
+  assert.match(css, /\n\.studio,\n\.studio-shell--workspace \{\n {2}--st-bg: /);
+  assert.match(css, /\n {2}\.studio,\n {2}\.studio-shell--workspace \{\n {4}--st-bg: /);
+  const ground = body('.studio:has(.studio-sign-in, .studio-chrome)');
+  assert.match(ground, /background: var\(--st-bg\);/);
+  assert.match(ground, /color: var\(--st-ink\);/);
+  const ring = body('.studio-chrome :focus-visible');
+  assert.match(ring, /outline: 2px solid var\(--st-focus\);/);
 });

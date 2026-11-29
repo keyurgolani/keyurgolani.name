@@ -6,6 +6,7 @@ import { announcesSignOut, safeReturnTo, signInStateOf } from '~/server/return-t
 import { AnnounceSignOut } from '../../_components/announce-sign-out';
 import { PruneJournal } from '../../_components/prune-journal';
 import { SignInForm } from '../../_components/sign-in-form';
+import { StudioMark } from '../../_components/split/studio-split';
 
 // /studio/sign-in (#2), outside the Studio shell, under owner only: the
 // route table gives it auth.session, which only owner has, so demo and
@@ -33,7 +34,10 @@ async function SignIn({ searchParams }: { searchParams: Query }) {
   const state = signInStateOf(one(query.state));
   return (
     <main className="studio-sign-in">
-      <h1 className="studio-sign-in__title">Portfolio Studio</h1>
+      {/* Studio's mark, its name the page's heading (Studio v1.1, §5.8). */}
+      <div className="studio-sign-in__title">
+        <StudioMark />
+      </div>
       <p className="studio-sign-in__lede">Sign in with the owner password.</p>
       <SignInForm
         state={state}

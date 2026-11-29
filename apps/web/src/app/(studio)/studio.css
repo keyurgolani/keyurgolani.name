@@ -77,7 +77,7 @@
 .studio-sign-in__title {
   margin: 0;
   padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--studio-rule);
+  border-bottom: 1px solid var(--st-rule);
   font-size: 1.25rem;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -85,7 +85,7 @@
 
 .studio-sign-in__lede {
   margin: 1rem 0 1.5rem;
-  color: var(--studio-muted);
+  color: var(--st-ink-2);
 }
 
 .studio-sign-in__form {
@@ -956,13 +956,43 @@ body:has(> studio-load-late) .studio-load {
 
 .studio-chrome__reference {
   font-size: 0.875rem;
-  color: var(--studio-muted);
+  color: var(--st-ink-2);
 }
 
 /* Their focus ring (#11, WCAG 2.4.7 and 1.4.11): Chromium's own is a 1px
    orange ring on phones. */
+/* Sign-in and Studio's own pages in the dock shell's look (Studio v1.1, §5.8): its ground and
+   ink, Studio's mark, a filled primary button, and its focus ring, 3:1 on the ground. */
+.studio:has(.studio-sign-in, .studio-chrome) {
+  background: var(--st-bg);
+  color: var(--st-ink);
+}
+
+.studio-sign-in .studio-input {
+  border-color: var(--st-edge-strong);
+  border-radius: var(--st-r-control);
+  background: var(--st-raise);
+}
+
+.studio-sign-in .studio-button {
+  min-block-size: 2.5rem;
+  border-color: var(--st-ink);
+  border-radius: var(--st-r-control);
+  background: var(--st-ink);
+  color: var(--st-on-ink);
+  font-weight: 600;
+}
+
+.studio-sign-in .studio-button--quiet {
+  border-color: var(--st-edge-strong);
+  background: transparent;
+  color: var(--st-ink);
+  font-weight: 500;
+}
+
+.studio-sign-in :focus-visible,
 .studio-chrome :focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--st-focus);
   outline-offset: 2px;
 }
 
@@ -975,6 +1005,9 @@ body:has(> studio-load-late) .studio-load {
    bottom bar, the bars subgrids of the rail line. One system sans on a fixed
    scale (12, 13, 14, 15px, in rem so it follows the reader's text size), one
    curve, 150ms for feedback and 200ms for overlays. */
+/* The dock shell's tokens (Studio v1.1): on every Studio page, so sign-in and Studio's own
+   pages wear them too (§5.8). */
+.studio,
 .studio-shell--workspace {
   --st-bg: #fafafa;
   --st-raise: #ffffff;
@@ -1008,6 +1041,9 @@ body:has(> studio-load-late) .studio-load {
   --st-t-s: 0.8125rem;
   --st-t-m: 0.875rem;
   --st-t-l: 0.9375rem;
+}
+
+.studio-shell--workspace {
   --studio-accent: var(--st-focus);
   --studio-rail-ground: var(--st-bg);
   accent-color: var(--st-focus);
@@ -1025,7 +1061,6 @@ body:has(> studio-load-late) .studio-load {
     sans-serif;
   font-size: var(--st-t-m);
   line-height: 1.43;
-  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1033,6 +1068,7 @@ body:has(> studio-load-late) .studio-load {
     filter: invert(0.9294);
   }
 
+  .studio,
   .studio-shell--workspace {
     --st-bg: #1b1b1b;
     --st-raise: #262626;
@@ -3559,6 +3595,7 @@ details[open] > summary .studio-info__chevron {
 
 /* More contrast: the quieter inks and edges darken to 7:1 and the edges to 3:1. */
 @media (prefers-contrast: more) {
+  .studio,
   .studio-shell--workspace {
     --st-ink-2: #333333;
     --st-ink-3: #3d3d3d;
@@ -3571,6 +3608,7 @@ details[open] > summary .studio-info__chevron {
 }
 
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  .studio,
   .studio-shell--workspace {
     --st-ink-2: #dedede;
     --st-ink-3: #d4d4d4;
