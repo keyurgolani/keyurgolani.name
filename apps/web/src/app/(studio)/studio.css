@@ -6400,3 +6400,71 @@ details[open] > summary .studio-info__chevron {
 .studio-save-state__retry {
   font-weight: 650;
 }
+
+/* Looks (§5.3.5): a gallery of whole looks, drawn, Your look first and Roll a new look last. */
+.studio-looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-look {
+  display: grid;
+  gap: 0.375rem;
+  inline-size: 100%;
+  padding: 0.375rem;
+  border: 1px solid var(--st-rule);
+  border-radius: var(--st-r-group);
+  background: var(--st-bg);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.studio-look:hover {
+  border-color: var(--st-edge-strong);
+}
+
+.studio-look[aria-current='true'] {
+  box-shadow:
+    0 0 0 2px var(--st-bg),
+    0 0 0 4px var(--st-ink);
+}
+
+.studio-look[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.studio-look__art {
+  display: block;
+  overflow: hidden;
+  border-radius: calc(var(--st-r-group) - 2px);
+  aspect-ratio: 16 / 10;
+}
+
+.studio-look__art .studio-thumb {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.studio-look__art--roll {
+  display: grid;
+  place-items: center;
+  background: var(--st-sunk);
+}
+
+.studio-look__art--roll .studio-icon {
+  inline-size: 2rem;
+  block-size: 2rem;
+}
+
+.studio-look__name {
+  font-size: var(--st-t-s);
+  font-weight: 600;
+}

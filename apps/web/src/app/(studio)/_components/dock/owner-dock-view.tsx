@@ -12,6 +12,8 @@ import {
 import { isOwnerBackend } from '~/lib/studio/backend';
 import { fileNameOf, namesIn } from '~/lib/studio/documents';
 import { blockingCount, draftFindings } from '~/lib/studio/publication';
+import { readLocks, writeLocks } from '~/lib/studio/locks';
+import { rollLook, rolledLine } from '~/lib/studio/roll';
 import { sectionFor } from '~/lib/studio/sections';
 import { siteName } from '~/lib/studio/site-name';
 import type { FramePage } from '~/lib/studio/pages';
@@ -25,6 +27,7 @@ import type { OwnerStudio } from '../shell/use-owner-studio';
 import { DeviceWidths, Segmented, StudioMark } from '../split/studio-split';
 import { ChecksPanel } from './checks-panel';
 import { Dock, type DockOpen } from './dock';
+import { LooksTray } from './looks-tray';
 import { MoreMenu, type MoreItem } from './more-menu';
 import { PublishButton } from './publish-button';
 import { SaveStateIndicator } from './save-state';
@@ -54,6 +57,15 @@ const HistoryTask = dynamic(
 
 /** A document's file name as the owner knows it. */
 const fileName = fileNameOf;
+
+/** This browser's localStorage, or null where it can't be reached (locks then live in the tab). */
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 const NO_SCRIPT = (
   <p className="studio-alert">
@@ -173,7 +185,19 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
 
   // The dock's open tray, one at a time, and the settings Roll and Looks keep.
   const [tray, setTray] = useState<DockOpen>(null);
+  // Locks are this browser's (§5.3.4), never the draft's: read once the page runs.
   const [locks, setLocks] = useState<ReadonlySet<CatalogAxis>>(() => new Set());
+  useEffect(() => {
+    const kept = () => setLocks(readLocks(browserStorage()));
+    kept();
+  }, []);
+  const lockSetting = (axis: CatalogAxis, locked: boolean) => {
+    const next = new Set(locks);
+    if (locked) next.add(axis);
+    else next.delete(axis);
+    setLocks(next);
+    writeLocks(browserStorage(), next);
+  };
   // Ctrl/Cmd+Z and Shift (or Ctrl+Y) step the Look's history, outside a field the browser undoes.
   const move = shown?.move;
   useEffect(() => {
@@ -447,26 +471,47 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     : [{ id: 'checks', label: 'Checks', onSelect: openChecks }];
 
   const onLook = ready && shown !== null && section === 'look' && !checksOpen;
+  // Roll (§5.3.3): a new whole look, the locked settings kept, said, saved, and one Undo.
+  const rollHeld = locks.size >= 5 ? 'Everything is locked.' : null;
+  const rollNow = () => {
+    if (!shown) return;
+    const next = rollLook(appearance, shown.state.selection, locks);
+    if (!next) {
+      setNotice('No other look fits your locks.');
+      return;
+    }
+    shown.change({ ...shown.state, selection: next }, null);
+    shown.say(`Rolled: ${rolledLine(appearance, next)}.`);
+  };
   const dock = onLook ? (
     <Dock
       catalog={appearance}
       selection={shown.state.selection}
       locks={locks}
-      onLock={(axis, locked) =>
-        setLocks((now) => {
-          const next = new Set(now);
-          if (locked) next.add(axis);
-          else next.delete(axis);
-          return next;
-        })
-      }
+      onLock={lockSetting}
       open={tray}
       onOpen={setTray}
-      roll={{ onRoll: () => {}, disabledReason: null }}
+      roll={{ onRoll: rollNow, disabledReason: rollHeld }}
       disabled={!editable}
     />
   ) : null;
   const trayAxis = onLook && tray !== null && tray !== 'looks' ? tray : null;
+  const looksTray =
+    onLook && tray === 'looks' && shown ? (
+      <LooksTray
+        catalog={appearance}
+        selection={shown.state.selection}
+        locks={locks}
+        disabled={!editable}
+        onApply={(next, name) => {
+          shown.change({ ...shown.state, selection: next }, null);
+          shown.say(`${name} applied.`);
+        }}
+        onRoll={rollNow}
+        rollDisabledReason={rollHeld}
+        onClose={() => setTray(null)}
+      />
+    ) : null;
   const trayElement =
     trayAxis && shown ? (
       <Tray
@@ -531,7 +576,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         stageHidden={!ready || section === 'history' || checksOpen}
         drawer={drawer}
         dock={dock}
-        tray={trayElement}
+        tray={trayElement ?? looksTray}
       />
       {ready && mayPublish && ownerBackend ? (
         <PublishDialog
