@@ -12,6 +12,12 @@ import { HistoryButtons } from '../split/studio-split';
 export interface TopBarProps {
   readonly brand: ReactNode;
   readonly section: StudioSection;
+  /** The sections it offers, and where each leads: the owner's three unless given (Demo's two, §5.7). */
+  readonly sections?: readonly {
+    readonly id: StudioSection;
+    readonly label: string;
+    readonly href?: string;
+  }[];
   readonly history: {
     readonly undo: () => void;
     readonly redo: () => void;
@@ -32,6 +38,7 @@ export interface TopBarProps {
 export function TopBar({
   brand,
   section,
+  sections = SECTIONS,
   history,
   widths,
   save,
@@ -47,10 +54,10 @@ export function TopBar({
       </div>
       <nav className="studio-topbar__sections" aria-label="Studio sections" data-slot="sections">
         <ul>
-          {SECTIONS.map(({ id, label }) => (
+          {sections.map(({ id, label, href }) => (
             <li key={id}>
               <a
-                href={`#${id}`}
+                href={href ?? `#${id}`}
                 className="studio-topbar__section"
                 aria-current={id === section ? 'page' : undefined}
               >

@@ -15,6 +15,9 @@ export const SELECTION_KEY = `${DEMO_PREFIX}v1:selection`;
 /** The working copy, in sessionStorage, which the local source (#9's import) writes first. */
 export const WORKING_KEY = `${DEMO_PREFIX}v1:working`;
 
+/** Demo's own locks (Studio v1.1, §5.7), apart from the owner's: a full reset clears them. */
+export const DEMO_LOCKS_KEY = `${DEMO_PREFIX}v1:locks`;
+
 /** What Studio says while state can't outlast the page. */
 export const MEMORY_ONLY_NOTICE = 'Changes will not survive a reload.';
 

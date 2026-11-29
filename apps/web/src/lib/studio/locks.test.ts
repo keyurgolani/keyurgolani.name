@@ -40,3 +40,12 @@ test('locks round-trip under studio.locks, ignore unknown axes, and fall back to
   assert.deepEqual([...readLocks(null)], []);
   assert.doesNotThrow(() => writeLocks(null, new Set(['variant'])));
 });
+
+test('locks read and write under the key given', () => {
+  const store = memoryStorage();
+  writeLocks(store, new Set(['variant']), 'portfolio-demo:v1:locks');
+  assert.equal(store.getItem('portfolio-demo:v1:locks'), '["variant"]');
+  assert.equal(store.getItem(LOCKS_KEY), null, "the owner's key untouched");
+  assert.deepEqual([...readLocks(store, 'portfolio-demo:v1:locks')], ['variant']);
+  assert.deepEqual([...readLocks(store)], []);
+});

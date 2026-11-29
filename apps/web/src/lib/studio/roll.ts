@@ -4,7 +4,7 @@
 // fits, and the result is redrawn until it fits and differs from the current look. Every look
 // it makes is one the resolver renders as asked: server/roll-accepts.test.ts proves that over
 // this build's catalog, since the browser has no registry to ask.
-import { modeFits, type SchemeModes } from '~/lib/demo/url-state';
+import { modeFits, type SchemeModes } from './scheme-modes';
 import { AXES, canonicalSelection, type AppearanceCatalog, type CatalogAxis } from './appearance';
 import { SETTING_LABEL, DOCK_ORDER } from './labels';
 import { schemePlacement } from './picker-catalog';
@@ -49,16 +49,13 @@ export function rollable(
   catalog: AppearanceCatalog,
   selection: Selection,
   locks: ReadonlySet<CatalogAxis> = new Set(),
+  modes: SchemeModes = schemeModesOf(catalog),
 ): boolean {
   return (
     AXES.every(
       (axis) => locks.has(axis) || rollableOptions(catalog, axis).includes(selection[axis]),
     ) &&
-    rollModeFits(
-      schemeModesOf(catalog),
-      canonicalSelection(catalog, selection).colorScheme,
-      selection.displayMode,
-    )
+    rollModeFits(modes, canonicalSelection(catalog, selection).colorScheme, selection.displayMode)
   );
 }
 
@@ -68,16 +65,16 @@ const pickFrom = (values: readonly string[], random: () => number): string | und
 /**
  * A new whole look: every setting in `locks` kept exactly as it is, the rest drawn. Null when
  * every setting is locked, or when no draw in ROLL_TRIES fits the locks and differs from
- * `current`.
+ * `current`. `modes` is each scheme's modes, its specimens' unless given (Demo's own, §5.7).
  */
 export function rollLook(
   catalog: AppearanceCatalog,
   current: Selection,
   locks: ReadonlySet<CatalogAxis>,
   random: () => number = Math.random,
+  modes: SchemeModes = schemeModesOf(catalog),
 ): Selection | null {
   if (AXES.every((axis) => locks.has(axis))) return null;
-  const modes = schemeModesOf(catalog);
   const now = canonicalSelection(catalog, current);
   for (let attempt = 0; attempt < ROLL_TRIES; attempt += 1) {
     const next: Record<CatalogAxis, string> = { ...current };
@@ -96,7 +93,7 @@ export function rollLook(
       if (drawn === undefined) continue;
       next.displayMode = drawn;
     }
-    if (!rollable(catalog, next, locks)) continue;
+    if (!rollable(catalog, next, locks, modes)) continue;
     if (AXES.every((axis) => canonicalSelection(catalog, next)[axis] === now[axis])) continue;
     return next;
   }

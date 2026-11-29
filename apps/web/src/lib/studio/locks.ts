@@ -6,11 +6,17 @@ import { AXES, type CatalogAxis } from './appearance';
 
 export const LOCKS_KEY = 'studio.locks';
 
-/** The locks this browser kept: the axes it names, nothing else, and none when it can't say. */
-export function readLocks(storage: Storage | null): Set<CatalogAxis> {
+/** What locks keep themselves in: the browser's storage, or Demo's own store over it. */
+type LockStore = Pick<Storage, 'getItem' | 'setItem'>;
+
+/**
+ * The locks this browser kept under `key` (the owner's, else Demo's own, §5.7): the axes it
+ * names, nothing else, and none when it can't say.
+ */
+export function readLocks(storage: LockStore | null, key = LOCKS_KEY): Set<CatalogAxis> {
   if (!storage) return new Set();
   try {
-    const kept: unknown = JSON.parse(storage.getItem(LOCKS_KEY) ?? '[]');
+    const kept: unknown = JSON.parse(storage.getItem(key) ?? '[]');
     if (!Array.isArray(kept)) return new Set();
     return new Set(AXES.filter((axis) => kept.includes(axis)));
   } catch {
@@ -18,11 +24,15 @@ export function readLocks(storage: Storage | null): Set<CatalogAxis> {
   }
 }
 
-/** Keeps `locks` for this browser, in dock-independent axis order. Never throws. */
-export function writeLocks(storage: Storage | null, locks: ReadonlySet<CatalogAxis>): void {
+/** Keeps `locks` for this browser under `key`, in dock-independent axis order. Never throws. */
+export function writeLocks(
+  storage: LockStore | null,
+  locks: ReadonlySet<CatalogAxis>,
+  key = LOCKS_KEY,
+): void {
   if (!storage) return;
   try {
-    storage.setItem(LOCKS_KEY, JSON.stringify(AXES.filter((axis) => locks.has(axis))));
+    storage.setItem(key, JSON.stringify(AXES.filter((axis) => locks.has(axis))));
   } catch {
     // Kept in memory for the tab instead.
   }

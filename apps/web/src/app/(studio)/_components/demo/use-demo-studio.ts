@@ -7,6 +7,7 @@ import { demoStateLines } from '~/lib/demo/state-lines';
 import {
   frameSource,
   HOME_PAGE,
+  keptQuery,
   modeFits,
   selectionSteps,
   sourceAfterImport,
@@ -257,14 +258,19 @@ export function useDemoStudio({
     if (backend?.localSources()) frameAfter('imported');
   }
 
-  // The URL follows the selection, in place, so Back leaves Studio.
+  // The URL follows the selection, in place, so Back leaves Studio; a flag the page read stays.
   useEffect(() => {
     if (!selection) return;
     const { pathname, search, hash } = window.location;
+    const next = new URL(
+      studioLocation(pathname, taskFragment(search, hash), selection, rules, showing),
+      window.location.origin,
+    );
+    for (const [key, value] of keptQuery(search)) next.searchParams.append(key, value);
     window.history.replaceState(
       window.history.state,
       '',
-      studioLocation(pathname, taskFragment(search, hash), selection, rules, showing),
+      `${next.pathname}${next.search}${next.hash}`,
     );
   }, [selection, rules, showing]);
 
@@ -512,6 +518,7 @@ export function useDemoStudio({
 
   return {
     catalog,
+    schemeModes,
     rules,
     tasks,
     recipes,
@@ -548,6 +555,7 @@ export function useDemoStudio({
     labelOf,
     nameOf,
     undoHint,
+    say: setNotice,
     setScale,
     pickViewport,
     pickPage,

@@ -187,3 +187,22 @@ test("a one-mode scheme never rolls with System, which pins its mode, as the res
     assert.equal(next.colorScheme, 'a', `roll ${i}`);
   }
 });
+
+test('rollLook draws only modes the given scheme modes allow', () => {
+  // Demo's own modes, from its setup: Ay Scheme renders in light alone there, though its
+  // specimen has dark too.
+  const given = { a: ['light'], b: ['dark'] };
+  const random = seeded(7);
+  let ay = 0;
+  for (let roll = 0; roll < 60; roll += 1) {
+    const next = rollLook(catalog, current, new Set(['typography']), random, given);
+    assert.ok(next);
+    if (next.colorScheme === 'gen') continue;
+    assert.ok(modeFits(given, next.colorScheme, next.displayMode), JSON.stringify(next));
+    if (next.colorScheme === 'a') {
+      ay += 1;
+      assert.notEqual(next.displayMode, 'dark', 'never a mode the given modes lack');
+    }
+  }
+  assert.ok(ay > 0, 'Ay Scheme was drawn');
+});
