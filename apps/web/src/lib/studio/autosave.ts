@@ -1,0 +1,153 @@
+// Autosave (Studio v1.1, §5.4.4, the owner's decision of 2026-11-28): every committed change saves
+// the draft, and there's no Save draft button. Writes are coalesced: a pick saves after a short
+// pause, typed text after a longer one, each pause restarting with the next change, so typing
+// never writes per keystroke and versions don't pile up. One write runs at a time; a change made
+// during it queues exactly one more, which reads the newest state when it starts.
+
+/** The pause after a pick, a Roll, a Look or a switch before the draft saves. */
+export const PICK_PAUSE_MS = 400;
+/** The pause after typed text before the draft saves; a field's blur saves at once (flush). */
+export const TEXT_PAUSE_MS = 1500;
+
+export type SaveState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'pending' }
+  | { readonly kind: 'saving' }
+  | { readonly kind: 'saved'; readonly version: number }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+export type SaveResult = { ok: true; version: number } | { ok: false; reason: string };
+
+export interface Autosave {
+  /** A change was committed: save after its kind's pause, or with the next run. */
+  schedule(kind: 'pick' | 'text'): void;
+  /** Saves what's pending now, and resolves once that and any run in flight are done. */
+  flush(): Promise<void>;
+  /** Drops a pending save. A run in flight finishes. */
+  cancel(): void;
+  /** Runs again now, as after a failure. */
+  retry(): void;
+}
+
+interface Timers {
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+const SYSTEM_TIMERS: Timers = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+const PAUSE = { pick: PICK_PAUSE_MS, text: TEXT_PAUSE_MS } as const;
+
+export function createAutosave(options: {
+  run: () => Promise<SaveResult>;
+  onState: (state: SaveState) => void;
+  timers?: Timers;
+}): Autosave {
+  const timers = options.timers ?? SYSTEM_TIMERS;
+  /** The kinds of change waiting for a run, and the timer that starts it. */
+  const waiting = new Set<'pick' | 'text'>();
+  let timer: unknown = null;
+  let running: Promise<void> | null = null;
+  let again = false;
+
+  const stopTimer = () => {
+    if (timer !== null) timers.clear(timer);
+    timer = null;
+  };
+
+  /** Starts a run now, or, with one in flight, queues one more after it. */
+  const start = (): Promise<void> => {
+    stopTimer();
+    if (running) {
+      again = true;
+      return running;
+    }
+    waiting.clear();
+    options.onState({ kind: 'saving' });
+    running = (async () => {
+      let result: SaveResult;
+      try {
+        result = await options.run();
+      } catch (error) {
+        result = { ok: false, reason: error instanceof Error ? error.message : String(error) };
+      }
+      options.onState(
+        result.ok
+          ? { kind: 'saved', version: result.version }
+          : { kind: 'failed', reason: result.reason },
+      );
+      running = null;
+      if (again) {
+        again = false;
+        await start();
+      }
+    })();
+    return running;
+  };
+
+  return {
+    schedule(kind) {
+      waiting.add(kind);
+      if (running) {
+        // The run in flight read the state before this change: one more follows it.
+        again = true;
+        return;
+      }
+      options.onState({ kind: 'pending' });
+      stopTimer();
+      // The shorter pause wins while both kinds wait.
+      const pause = Math.min(...[...waiting].map((each) => PAUSE[each]));
+      timer = timers.set(() => {
+        timer = null;
+        void start();
+      }, pause);
+    },
+    async flush() {
+      if (waiting.size > 0 || timer !== null) await start();
+      else if (running) await running;
+      // A follow-up the run in flight queued is part of what flush waits for.
+      while (running) await running;
+    },
+    cancel() {
+      stopTimer();
+      waiting.clear();
+      again = false;
+    },
+    retry() {
+      void start();
+    },
+  };
+}
+
+/** What the top bar's save state shows and says for `state`. */
+export function saveStateWords(state: SaveState): {
+  text: string;
+  label: string;
+  announce: string | null;
+  assertive: boolean;
+} {
+  switch (state.kind) {
+    case 'idle':
+      return { text: '', label: '', announce: null, assertive: false };
+    case 'pending':
+    case 'saving':
+      return { text: 'Saving…', label: 'Saving the draft', announce: null, assertive: false };
+    case 'saved':
+      return {
+        text: 'Draft saved',
+        label: `Draft saved, version ${state.version}`,
+        announce: `Draft saved, version ${state.version}.`,
+        assertive: false,
+      };
+    case 'failed':
+      return {
+        text: 'Not saved · Retry',
+        label: `Not saved: ${state.reason}. Retry`,
+        announce: `Not saved: ${state.reason}.`,
+        assertive: true,
+      };
+  }
+}
