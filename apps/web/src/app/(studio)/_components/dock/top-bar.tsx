@@ -7,7 +7,7 @@ import { HistoryButtons } from '../split/studio-split';
 // The dock shell's top bar (Studio v1.1, §5.1), 56px, left to right: Studio's mark and the site,
 // the three sections as one nav whose current item is marked, Undo and Redo, the device widths,
 // the save state, Publish, More, and Sign out. Each sits in a slot of its own, so the phone's bar
-// (§5.1, under 48rem) can move Undo, Redo, the widths and Sign out into More.
+// (§5.1, under 48rem) can move Undo, Redo, the widths, the save state and Sign out into More.
 
 export interface TopBarProps {
   readonly brand: ReactNode;
@@ -25,7 +25,7 @@ export interface TopBarProps {
   readonly publish: ReactNode;
   readonly more: ReactNode;
   readonly signOut: ReactNode;
-  /** The phone's bar: the mark, the sections, Publish and More, the rest in More. */
+  /** The phone's bar: the mark, the sections, Publish and More; the rest goes in More. */
   readonly compact?: boolean;
 }
 
@@ -76,9 +76,11 @@ export function TopBar({
           {widths}
         </div>
       )}
-      <div className="studio-topbar__slot studio-topbar__end" data-slot="save">
-        {save}
-      </div>
+      {compact ? null : (
+        <div className="studio-topbar__slot studio-topbar__end" data-slot="save">
+          {save}
+        </div>
+      )}
       <div className="studio-topbar__slot" data-slot="publish">
         {publish}
       </div>

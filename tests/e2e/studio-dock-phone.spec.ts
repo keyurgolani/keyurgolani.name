@@ -1,0 +1,178 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from '../harness/fixtures';
+import { ownerSecret } from '../harness/owner-secret.mjs';
+import { seedDraft } from '../harness/preview-grants';
+import { ownerApp } from '../harness/profile-matrix';
+import { openDockStudio, openTray, setting, status } from '../harness/studio-dock';
+import { grantFrame } from '../harness/studio-preview';
+
+// The dock shell on a phone (Studio v1.1, §5.1, §5.3.1, G7): the bar is the mark, the sections,
+// Publish and More, the rest in More; Publish publishes from the phone; the dock is Roll and Looks
+// then a scrolling row of settings; a tray is a bottom sheet; a phone on its side keeps the stage
+// and the dock; Compare flips; Sign out is in More.
+
+const STUDIO = { type: 'route', description: '/studio' };
+
+const secret = ownerSecret();
+const SITE = `schemaVersion: 2
+appearance:
+  variant: editorial-evidence
+  designLanguage: platform-neutral
+  colorScheme: warm-parchment
+  typography: humanist-ui
+  displayMode: system
+visitorControls:
+  variant: locked
+  designLanguage: locked
+  colorScheme: selectable
+  typography: locked
+  displayMode: selectable
+motionPolicy: respect-os
+features:
+  feed: false
+`;
+test.use({ appOptions: { ...ownerApp(secret.hash), siteText: SITE } });
+test.describe.configure({ mode: 'serial' });
+
+const more = (page: Page) => page.locator('details.studio-more');
+const bar = (page: Page) => page.locator('header.studio-topbar');
+
+async function open(
+  page: Page,
+  app: Parameters<typeof seedDraft>[0],
+  name: string,
+  size = { width: 390, height: 844 },
+) {
+  const draft = await seedDraft(app, name, SITE);
+  await page.setViewportSize(size);
+  await openDockStudio(page, app, secret.password);
+  await grantFrame(page);
+  return draft;
+}
+
+test(
+  'the phone bar is the mark, Look Content History, Publish and More; More holds Undo, Redo, the widths, the save state and Sign out',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Phone');
+    await expect(bar(page).locator('[data-slot]')).toHaveCount(4);
+    await expect(bar(page).getByRole('navigation', { name: 'Studio sections' })).toBeVisible();
+    await expect(bar(page).locator('[data-slot="publish"] button')).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+    await expect(bar(page).getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
+    // No sideways scroll on the bar.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await more(page).locator('summary').click();
+    const menu = more(page);
+    for (const name of ['Undo', 'Redo', 'Sign out']) {
+      await expect(menu.getByRole('button', { name, exact: true })).toBeVisible();
+    }
+    await expect(
+      menu
+        .getByRole('radiogroup', { name: 'Device width' })
+        .or(menu.getByRole('group', { name: 'Device width' })),
+    ).toBeVisible();
+    await expect(menu.locator('.studio-save-state')).toBeAttached();
+  },
+);
+
+test('Publish is on the phone and publishes', { annotation: [STUDIO] }, async ({ page, app }) => {
+  const draft = await open(page, app, 'Rowan Phone Publish');
+  await page.locator('[data-slot="publish"] button').click();
+  const dialog = page.getByRole('dialog', { name: `Publish draft ${draft.version}?` });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /^Publish (?:revision|draft) \d+$/ }).click();
+  await expect(status(page)).toHaveText(
+    /^Published: the store made revision rev_[0-9a-f]{12} live\./,
+  );
+});
+
+test(
+  "the dock is Roll and Looks, then a scrolling row of the five settings; a setting's tray is a bottom sheet with Close",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Phone Dock');
+    const settings = page.getByRole('group', { name: 'Settings' });
+    await expect(settings).toHaveAttribute('tabindex', '0');
+    const scrolls = await settings.evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(scrolls).toBe(true);
+    const rollBox = (await page.getByRole('button', { name: 'Roll', exact: true }).boundingBox())!;
+    expect(rollBox.height).toBeGreaterThanOrEqual(44);
+    const colors = await openTray(page, 'Colors');
+    const box = (await colors.boundingBox())!;
+    expect(Math.round(box.x + box.width)).toBeGreaterThanOrEqual(388);
+    expect(box.x).toBeLessThanOrEqual(2);
+    expect(Math.round(box.y + box.height)).toBeGreaterThanOrEqual(842);
+    await colors.getByRole('button', { name: 'Close' }).click();
+    await expect(colors).toBeHidden();
+    await expect(setting(page, 'Colors')).toBeFocused();
+  },
+);
+
+test(
+  'a phone on its side, at 844x390, keeps the stage and the dock and shows a whole option in an open tray',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Side', { width: 844, height: 390 });
+    await expect(page.locator('.studio-dock-shell__stage')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Look' })).toBeVisible();
+    const layout = await openTray(page, 'Layout');
+    const whole = await layout.locator('label[data-option]').evaluateAll((labels) =>
+      labels.some((label) => {
+        const box = label.getBoundingClientRect();
+        return (
+          box.height > 0 &&
+          box.top >= 0 &&
+          box.bottom <= innerHeight + 1 &&
+          box.left >= 0 &&
+          box.right <= innerWidth + 1
+        );
+      }),
+    );
+    expect(whole).toBe(true);
+  },
+);
+
+test(
+  'Compare on a phone flips between A and B, from the Layout sheet',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Flip');
+    const layout = await openTray(page, 'Layout');
+    await layout.getByRole('button', { name: 'Compare', exact: true }).click();
+    const flip = page.locator('.studio-compare--flip');
+    await expect(flip).toBeVisible();
+    await flip.locator('label[data-option="a"]').click();
+    await expect(flip.getByRole('radio', { name: 'A, pinned' })).toBeChecked();
+    await page.getByRole('button', { name: /^Stop comparing/ }).click();
+    await expect(flip).toHaveCount(0);
+  },
+);
+
+test(
+  'Sign out from More works with script, and without script the phone bar still posts its form',
+  { annotation: [STUDIO] },
+  async ({ page, app, browser }) => {
+    await open(page, app, 'Rowan Phone Out');
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      baseURL: app.origin,
+      viewport: { width: 390, height: 844 },
+      storageState: await page.context().storageState(),
+    });
+    try {
+      const bare = await context.newPage();
+      await bare.goto('/studio?shell=dock');
+      await bare.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await expect(bare).toHaveURL(/\/studio\/sign-in\?state=signed_out/);
+    } finally {
+      await context.close();
+    }
+    await openDockStudio(page, app, secret.password);
+    await more(page).locator('summary').click();
+    await more(page).getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page).toHaveURL(/\/studio\/sign-in\?state=signed_out/);
+  },
+);

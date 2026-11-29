@@ -20,6 +20,8 @@ export interface MoreItem {
   readonly content?: ReactNode;
   /** Whether it's pressed, for an item that is a toggle. */
   readonly pressed?: boolean;
+  /** Whether it can't act now, as Undo with nothing to undo. */
+  readonly disabled?: boolean;
 }
 
 export function MoreMenu({
@@ -71,7 +73,9 @@ export function MoreMenu({
                     type="button"
                     className="studio-menu__item"
                     aria-pressed={item.pressed}
+                    aria-disabled={item.disabled ? true : undefined}
                     onClick={() => {
+                      if (item.disabled) return;
                       close();
                       item.onSelect?.();
                     }}

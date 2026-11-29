@@ -45,9 +45,9 @@ test("the dock shell's top bar holds the mark, the three sections, undo and redo
   );
 });
 
-test("the phone's bar is the mark, the sections, the save state, Publish and More", () => {
+test("the phone's bar is the mark, the sections, Publish and More", () => {
   const html = renderToStaticMarkup(<TopBar {...fixtureTopBar} compact />);
-  assert.deepEqual(slots(html), ['mark', 'sections', 'save', 'publish', 'more']);
+  assert.deepEqual(slots(html), ['mark', 'sections', 'publish', 'more']);
 });
 
 test('More is a details element, so it opens without script, and Sign out is a form post (row 88c-RC2)', () => {

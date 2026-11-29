@@ -24,7 +24,13 @@ import { PublishDialog } from '../shell/publish-dialog';
 import { SignOut } from '../shell/sign-out';
 import { useLookState } from '../shell/use-look-state';
 import type { OwnerStudio } from '../shell/use-owner-studio';
-import { DeviceWidths, Segmented, StudioMark } from '../split/studio-split';
+import {
+  DeviceWidths,
+  PHONE_STUDIO,
+  Segmented,
+  StudioMark,
+  useMatchesMedia,
+} from '../split/studio-split';
 import { ChecksPanel } from './checks-panel';
 import { Dock, type DockOpen } from './dock';
 import { LooksTray } from './looks-tray';
@@ -141,6 +147,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     ownSave,
   });
   const shown = look.pending ? null : look;
+  // A phone's bar (§5.1): the mark, the sections, Publish and More, the rest moved into More.
+  const phone = useMatchesMedia(PHONE_STUDIO);
   // Autosave (§5.4.4): every committed change saves the draft, the Look's picks and the text in
   // one write, coalesced, one at a time. Its run reads the newest edits and save when it starts.
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
@@ -446,6 +454,32 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     />
   );
 
+  const saveIndicator =
+    session.draft || saveState.kind !== 'idle' ? (
+      <SaveStateIndicator state={shownSave} onRetry={() => autosave.current?.retry()} />
+    ) : null;
+  const canUndo = (shown?.history?.past.length ?? 0) > 0;
+  const canRedo = (shown?.history?.future.length ?? 0) > 0;
+  // What the phone's bar has no room for, first in More.
+  const phoneItems: MoreItem[] = phone
+    ? [
+        ...(saveIndicator ? [{ id: 'save', label: 'Save state', content: saveIndicator }] : []),
+        { id: 'undo', label: 'Undo', disabled: !canUndo, onSelect: () => shown?.move('undo') },
+        { id: 'redo', label: 'Redo', disabled: !canRedo, onSelect: () => shown?.move('redo') },
+        ...(shown
+          ? [
+              {
+                id: 'widths',
+                label: 'Device width',
+                content: <DeviceWidths value={shown.viewportId} onChange={shown.setViewportId} />,
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const signOutItem: MoreItem[] = phone
+    ? [{ id: 'sign-out', label: 'Sign out', content: signOut }]
+    : [];
   const moreItems: MoreItem[] = shown
     ? [
         {
@@ -497,6 +531,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       onOpen={setTray}
       roll={{ onRoll: rollNow, disabledReason: rollHeld }}
       disabled={!editable}
+      compact={phone}
     />
   ) : null;
   const trayAxis = onLook && tray !== null && tray !== 'looks' ? tray : null;
@@ -553,8 +588,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             history={{
               undo: () => shown?.move('undo'),
               redo: () => shown?.move('redo'),
-              canUndo: (shown?.history?.past.length ?? 0) > 0,
-              canRedo: (shown?.history?.future.length ?? 0) > 0,
+              canUndo,
+              canRedo,
               shortcut: shown?.shortcut ?? 'Ctrl+Z',
             }}
             widths={
@@ -562,13 +597,10 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
                 <DeviceWidths value={shown.viewportId} onChange={shown.setViewportId} />
               ) : null
             }
-            save={
-              session.draft || saveState.kind !== 'idle' ? (
-                <SaveStateIndicator state={shownSave} onRetry={() => autosave.current?.retry()} />
-              ) : null
-            }
+            save={saveIndicator}
             publish={publish}
-            more={<MoreMenu items={moreItems} />}
+            more={<MoreMenu items={[...phoneItems, ...moreItems, ...signOutItem]} />}
+            compact={phone}
             signOut={signOut}
           />
         }
