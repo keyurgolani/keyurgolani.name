@@ -1,0 +1,388 @@
+'use client';
+
+import dynamic from 'next/dynamic';
+import { isOwnerBackend } from '~/lib/studio/backend';
+import { fileNameOf, namesIn } from '~/lib/studio/documents';
+import { sectionFor } from '~/lib/studio/sections';
+import { siteName } from '~/lib/studio/site-name';
+import type { FramePage } from '~/lib/studio/pages';
+import { ContentEditor } from '../fields/content-editor';
+import { ConflictPanel, OrphanPanel } from '../shell/conflict-panel';
+import { LookStage } from '../shell/look-stage';
+import { PublishDialog } from '../shell/publish-dialog';
+import { SignOut } from '../shell/sign-out';
+import { useLookState } from '../shell/use-look-state';
+import type { OwnerStudio } from '../shell/use-owner-studio';
+import { DeviceWidths, Segmented, StudioMark } from '../split/studio-split';
+import { MoreMenu, type MoreItem } from './more-menu';
+import { StudioLayout } from './studio-layout';
+import { TopBar } from './top-bar';
+
+// Owner Studio in the dock shell (Studio v1.1, §5.1–5.6): one top bar over the preview, the
+// three sections Look, Content and History, and the Look's dock. It renders useOwnerStudio's
+// state, the same session, journal, backend and Sign out as the classic view, and the Look's
+// state from useLookState, the same picks, undo and frame. The section follows the URL as the
+// classic tasks do (useOwnerStudio's task: #look is Appearance's), so a task link from before
+// v1.1 lands where it means.
+
+// Publish history loads with its section, never with the rest of /studio.
+const HistoryTask = dynamic(
+  () => import('../shell/history-task').then((module) => module.HistoryTask),
+  {
+    ssr: false,
+    loading: () => (
+      <p className="studio-source__note" aria-busy="true">
+        Loading the history…
+      </p>
+    ),
+  },
+);
+
+/** A document's file name as the owner knows it. */
+const fileName = fileNameOf;
+
+const NO_SCRIPT = (
+  <p className="studio-alert">
+    Portfolio Studio needs JavaScript: it reads and saves the draft from the browser. Turn
+    JavaScript on for this site, then reload the page.
+  </p>
+);
+
+export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
+  const {
+    csrfToken,
+    policy,
+    appearance,
+    preview,
+    task,
+    session,
+    dispatch,
+    backend,
+    unavailable,
+    verified,
+    notice,
+    setNotice,
+    canSignOut,
+    signOutState,
+    publishing,
+    setPublishing,
+    host,
+    findings,
+    canWrite,
+    live,
+    loadFailed,
+    ready,
+    failedToLoad,
+    dirty,
+    reload,
+    retry,
+    load,
+    start,
+    keepMine,
+    go,
+    requestSignOut,
+    cancelSignOut,
+    adoptOrphan,
+    dropOrphan,
+    edit,
+    retryLoad,
+    showProblemsInContent,
+  } = studio;
+  const { section } = sectionFor(task, null);
+  const editable = canWrite && session.conflict === null && session.orphan === null;
+  const look = useLookState({
+    draft: session.draft,
+    dirty,
+    saving: session.saving,
+    canWrite: editable,
+    catalog: appearance,
+    preview,
+    live: session.draft ? null : live,
+    announce: setNotice,
+    notice,
+    inContent: section === 'content',
+  });
+  const shown = look.pending ? null : look;
+  const ownerBackend = backend && isOwnerBackend(backend) ? backend : null;
+  const mayPublish = policy.allowed.includes('publish') && ownerBackend !== null;
+
+  const signOut = (
+    <SignOut
+      canSignOut={canSignOut}
+      state={signOutState}
+      onSignOut={requestSignOut}
+      onChoose={(keep) => void go(keep)}
+      onCancel={cancelSignOut}
+    />
+  );
+
+  // What shows before the session is ready: loading, a part that didn't arrive, a draft that
+  // didn't read, or the session ended. The same words and controls as the classic view.
+  const waiting = ready ? null : failedToLoad ? (
+    <div className="studio-alert" role="alert">
+      <p>
+        Studio couldn&apos;t load: the part that reaches the draft and the live site didn&apos;t
+        arrive. Check your connection, then reload Studio.
+      </p>
+      <button
+        ref={reload}
+        type="button"
+        className="studio-button"
+        onClick={() => window.location.reload()}
+      >
+        Reload Studio
+      </button>
+    </div>
+  ) : loadFailed ? (
+    <div className="studio-alert" role="alert">
+      <p>Studio couldn&apos;t read the draft. {session.error}</p>
+      <button ref={retry} type="button" className="studio-button" onClick={retryLoad}>
+        Try again
+      </button>
+    </div>
+  ) : (
+    <p
+      className="studio-state__waiting"
+      aria-busy={!unavailable && session.phase !== 'expired' ? true : undefined}
+    >
+      {unavailable
+        ? "Studio's storage isn't available in this deployment."
+        : session.phase === 'expired'
+          ? 'Signed out.'
+          : verified
+            ? 'Loading the draft…'
+            : 'Checking your session…'}
+    </p>
+  );
+
+  const pages = shown ? (
+    <Segmented
+      label="Page"
+      caption="Page"
+      className="studio-dock-shell__page"
+      value={shown.pageKind}
+      options={[
+        { id: 'home', label: 'Home' },
+        { id: 'work', label: 'Work' },
+        {
+          id: 'case',
+          label: 'Case study',
+          disabled: shown.caseSlug === null,
+          reason: 'No case study yet',
+        },
+      ]}
+      onChange={(next) => shown.setPageKind(next as FramePage['kind'])}
+    />
+  ) : null;
+
+  const stage =
+    !ready || !shown ? (
+      look.pending && ready ? (
+        <p className="studio-task__pending" aria-busy={look.pending.busy ? true : undefined}>
+          {look.pending.message}
+        </p>
+      ) : null
+    ) : preview ? (
+      <div className="studio-dock-shell__frame">
+        <div className="studio-dock-shell__frame-top">{pages}</div>
+        {/* The frame scales to this room, width and height, as the split's stage area has it. */}
+        <div className="studio-dock-shell__room" data-fit-room>
+          <LookStage
+            look={shown}
+            catalog={appearance}
+            csrfToken={csrfToken}
+            preview={preview}
+            showProblems={
+              section === 'content'
+                ? { run: () => findings.current?.show() }
+                : session.draft
+                  ? { run: showProblemsInContent, in: 'Content' }
+                  : undefined
+            }
+          />
+        </div>
+      </div>
+    ) : (
+      <p className="studio-task__pending">This session can&apos;t preview the site.</p>
+    );
+
+  const drawer =
+    ready && section === 'content' ? (
+      session.draft && session.local ? (
+        <ContentEditor
+          documents={session.local}
+          draft={session.draft}
+          names={namesIn(session.local)}
+          fileName={fileName}
+          readOnly={!editable}
+          dirty={dirty}
+          saving={session.saving}
+          onEdit={edit}
+          onSave={() => {}}
+          saveInBar
+          findings={findings}
+        />
+      ) : (
+        <div className="studio-task__empty">
+          <p>
+            There is no working draft yet. Start one from the live revision to edit the portfolio
+            and site documents.
+          </p>
+          {canWrite ? (
+            <button
+              type="button"
+              className="studio-button"
+              aria-disabled={session.saving ? true : undefined}
+              onClick={() => void start()}
+            >
+              Start a draft
+            </button>
+          ) : null}
+        </div>
+      )
+    ) : null;
+
+  const panel = !ready ? (
+    waiting
+  ) : section === 'history' ? (
+    <section className="studio-dock-shell__section" aria-labelledby="studio-history-heading">
+      <h2 id="studio-history-heading" className="studio-task__heading">
+        History
+      </h2>
+      {ownerBackend ? (
+        <HistoryTask
+          backend={ownerBackend}
+          session={session}
+          canPublish={policy.allowed.includes('publish')}
+          canRollback={policy.allowed.includes('rollback')}
+          onMoved={() => load(ownerBackend)}
+          catalog={appearance}
+        />
+      ) : (
+        <p className="studio-task__pending">
+          Publish history needs the owner&apos;s store, which this Studio doesn&apos;t have.
+        </p>
+      )}
+    </section>
+  ) : null;
+
+  const notices =
+    ready && (session.orphan || (session.conflict && session.local) || session.error) ? (
+      <>
+        {session.orphan ? (
+          <OrphanPanel
+            orphan={session.orphan}
+            canAdopt={session.local !== null}
+            onAdopt={adoptOrphan}
+            onDrop={dropOrphan}
+          />
+        ) : null}
+        {session.conflict && session.local ? (
+          <ConflictPanel
+            theirs={session.conflict}
+            fileName={fileName}
+            saving={session.saving}
+            onKeepMine={keepMine}
+            onTakeTheirs={() => dispatch({ type: 'take-theirs' })}
+          />
+        ) : null}
+        {session.error ? (
+          <p className="studio-alert" role="alert">
+            {session.error}
+          </p>
+        ) : null}
+      </>
+    ) : null;
+
+  const unsaved = shown ? shown.edits.length > 0 || dirty : dirty;
+  const publishReady =
+    mayPublish && editable && session.draft !== null && !unsaved && !session.saving;
+  const publish = (
+    <button
+      type="button"
+      className="studio-barbutton studio-barbutton--primary"
+      aria-haspopup="dialog"
+      aria-disabled={publishReady ? undefined : true}
+      onClick={() => {
+        if (publishReady) setPublishing(true);
+      }}
+    >
+      Publish
+    </button>
+  );
+
+  const moreItems: MoreItem[] = shown
+    ? [
+        {
+          id: 'motion',
+          label: shown.systemReduces
+            ? 'Reduced motion (your system asks for it)'
+            : 'Reduced motion',
+          pressed: shown.systemReduces || shown.motion === 'reduce',
+          onSelect: () => {
+            if (!shown.systemReduces)
+              shown.setMotion(shown.motion === 'reduce' ? 'system' : 'reduce');
+          },
+        },
+        {
+          id: 'full-window',
+          label: 'Open full window',
+          content: (
+            <a className="studio-menu__item" href="/studio/preview" target="_blank" rel="noopener">
+              Open full window
+            </a>
+          ),
+        },
+        { id: 'page', label: 'Page', content: pages },
+      ]
+    : [];
+
+  return (
+    <>
+      <StudioLayout
+        topBar={
+          <TopBar
+            brand={<StudioMark tag={siteName(host, session.draft ?? live) || undefined} site />}
+            section={section}
+            history={{
+              undo: () => shown?.move('undo'),
+              redo: () => shown?.move('redo'),
+              canUndo: (shown?.history?.past.length ?? 0) > 0,
+              canRedo: (shown?.history?.future.length ?? 0) > 0,
+              shortcut: shown?.shortcut ?? 'Ctrl+Z',
+            }}
+            widths={
+              shown ? (
+                <DeviceWidths value={shown.viewportId} onChange={shown.setViewportId} />
+              ) : null
+            }
+            save={null}
+            publish={publish}
+            more={<MoreMenu items={moreItems} />}
+            signOut={signOut}
+          />
+        }
+        status={{ polite: notice, assertive: '' }}
+        noScript={NO_SCRIPT}
+        notices={notices}
+        panel={panel}
+        stage={stage}
+        stageHidden={!ready || section === 'history'}
+        drawer={drawer}
+      />
+      {ready && mayPublish && ownerBackend ? (
+        <PublishDialog
+          open={publishing}
+          backend={ownerBackend}
+          session={session}
+          catalog={appearance}
+          onClose={() => setPublishing(false)}
+          onMoved={async (report) => {
+            setNotice(report);
+            await load(ownerBackend);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

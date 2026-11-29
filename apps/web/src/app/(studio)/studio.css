@@ -5854,3 +5854,246 @@ details[open] > summary .studio-info__chevron {
     scrollbar-color: auto;
   }
 }
+
+/* Studio v1.1's dock shell (§5.1–5.3; dock/*.tsx): one 56px top bar over the preview, the status
+   region near it, the stage the largest thing on the screen, Content's drawer on the right, a
+   section's panel in the stage's place (History), and the Look's dock at the bottom centre. It
+   wears the workspace's tokens (.studio-shell--workspace), light and dark, and the split's stage
+   rules frame the preview the same way. */
+.studio-dock-shell {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  block-size: 100vh;
+  block-size: 100dvh;
+  overflow: hidden;
+  background: var(--st-stage);
+}
+
+.studio-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-block-size: 3.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--st-rule);
+  background: var(--st-bg);
+}
+
+.studio-topbar__slot {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.studio-topbar__end {
+  margin-inline-start: auto;
+}
+
+.studio-topbar__sections ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.1875rem;
+  border-radius: var(--st-r-group);
+  background: var(--st-sunk);
+  list-style: none;
+}
+
+.studio-topbar__section {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2rem;
+  padding: 0 0.875rem;
+  border-radius: var(--st-r-control);
+  color: var(--st-ink-2);
+  font-size: var(--st-t-s);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.studio-topbar__section:hover {
+  color: var(--st-ink);
+}
+
+.studio-topbar__section[aria-current='page'] {
+  background: var(--st-raise);
+  color: var(--st-ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
+}
+
+/* The status region: a message shows a moment, then fades; its words stay in the live region. */
+.studio-status-region {
+  position: relative;
+  z-index: 5;
+  min-block-size: 0;
+}
+
+.studio-status-region__line {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  margin: 0;
+  max-inline-size: min(40rem, calc(100vw - 2rem));
+  pointer-events: none;
+}
+
+.studio-status-region__text {
+  display: block;
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--st-r-control);
+  background: var(--st-ink);
+  color: var(--st-on-ink);
+  font-size: var(--st-t-s);
+  box-shadow: 0 4px 12px -4px rgb(0 0 0 / 0.35);
+  animation: studio-status-fade 6s var(--st-ease) forwards;
+}
+
+.studio-status-region__line--alert .studio-status-region__text {
+  background: var(--st-attn);
+  animation: none;
+}
+
+@keyframes studio-status-fade {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-status-region__text {
+    animation-timing-function: step-end;
+  }
+}
+
+.studio-dock-shell__main {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.studio-dock-shell__notices {
+  grid-column: 1 / -1;
+  max-block-size: 50vh;
+  overflow: auto;
+  padding: 0.75rem 1rem;
+  background: var(--st-bg);
+  border-bottom: 1px solid var(--st-rule);
+}
+
+.studio-dock-shell__panel {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  overflow: auto;
+  padding: 1.5rem clamp(1rem, 4vw, 3rem);
+  background: var(--st-bg);
+}
+
+.studio-dock-shell__stage {
+  grid-column: 1;
+  grid-row: 2;
+  grid-template-rows: minmax(0, 1fr);
+  min-block-size: 0;
+  overflow: hidden;
+  padding: 0.75rem 1rem 1rem;
+}
+
+.studio-dock-shell__stage[hidden] {
+  display: none;
+}
+
+.studio-dock-shell__frame {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.5rem;
+  inline-size: 100%;
+  min-block-size: 0;
+}
+
+/* The room the frame fits, width and height (preview-surface's data-fit-room). */
+.studio-dock-shell__room {
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.studio-dock-shell__frame-top {
+  display: flex;
+  justify-content: center;
+}
+
+.studio-drawer {
+  grid-column: 2;
+  grid-row: 2;
+  inline-size: min(28rem, 42vw);
+  overflow: auto;
+  padding: 1rem;
+  border-inline-start: 1px solid var(--st-rule);
+  background: var(--st-bg);
+}
+
+.studio-dock {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem 0.75rem;
+}
+
+/* More (⋯): a details element, so it opens without script; its panel hangs under the bar. */
+.studio-more {
+  position: relative;
+}
+
+.studio-more__summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.studio-more__summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-more__panel {
+  position: absolute;
+  inset-block-start: calc(100% + 0.375rem);
+  inset-inline-end: 0;
+  z-index: 20;
+  min-inline-size: 15rem;
+  max-inline-size: min(22rem, calc(100vw - 1.5rem));
+  padding: 0.375rem;
+  border: 1px solid var(--st-rule);
+  border-radius: var(--st-r-group);
+  background: var(--st-raise);
+  box-shadow: 0 12px 28px -10px rgb(0 0 0 / 0.35);
+}
+
+.studio-more__list {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-more__item > .studio-menu__item {
+  inline-size: 100%;
+}
+
+.studio-more__item > .studio-segmented {
+  margin: 0.25rem 0.375rem;
+}

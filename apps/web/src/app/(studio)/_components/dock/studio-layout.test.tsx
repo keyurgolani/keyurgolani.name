@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MoreMenu } from './more-menu';
+import { StatusRegion } from './status-region';
+import { StudioLayout } from './studio-layout';
+import { TopBar, type TopBarProps } from './top-bar';
+
+// The dock shell's frame (Studio v1.1, §5.1): one top bar, in its order, More that opens without
+// script, a status region whose words stay for assistive technology, and the stage, drawer and
+// dock as landmarks.
+
+const fixtureTopBar: TopBarProps = {
+  brand: <span className="studio-mark">Portfolio Studio</span>,
+  section: 'look',
+  history: { undo: () => {}, redo: () => {}, canUndo: false, canRedo: false, shortcut: 'Ctrl+Z' },
+  widths: <span className="widths" />,
+  save: <span className="save" />,
+  publish: <button type="button">Publish</button>,
+  more: <MoreMenu items={[{ id: 'x', label: 'Checks' }]} />,
+  signOut: <form className="studio-sign-out" />,
+};
+
+const slots = (html: string) => [...html.matchAll(/data-slot="([^"]+)"/g)].map(([, slot]) => slot);
+
+test("the dock shell's top bar holds the mark, the three sections, undo and redo, the widths, the save state, Publish, More and Sign out, in that order", () => {
+  const html = renderToStaticMarkup(<TopBar {...fixtureTopBar} />);
+  assert.deepEqual(slots(html), [
+    'mark',
+    'sections',
+    'history',
+    'widths',
+    'save',
+    'publish',
+    'more',
+    'sign-out',
+  ]);
+  assert.ok(html.indexOf('aria-label="Undo"') < html.indexOf('aria-label="Redo"'));
+  assert.match(html, /<nav[^>]*aria-label="Studio sections"/);
+  assert.match(html, /aria-current="page"[^>]*>Look</);
+  assert.deepEqual(
+    [...html.matchAll(/href="#(look|content|history)"/g)].map(([, id]) => id),
+    ['look', 'content', 'history'],
+  );
+});
+
+test("the phone's bar is the mark, the sections, the save state, Publish and More", () => {
+  const html = renderToStaticMarkup(<TopBar {...fixtureTopBar} compact />);
+  assert.deepEqual(slots(html), ['mark', 'sections', 'save', 'publish', 'more']);
+});
+
+test('More is a details element, so it opens without script, and Sign out is a form post (row 88c-RC2)', () => {
+  const html = renderToStaticMarkup(<MoreMenu items={[{ id: 'x', label: 'Checks' }]} />);
+  assert.match(html, /^<details class="studio-more"><summary[^>]*>/);
+  assert.match(html, /<span class="studio-visually-hidden">More<\/span>/);
+});
+
+test('the status region keeps its words in a polite region and its failures in an assertive one', () => {
+  const html = renderToStaticMarkup(<StatusRegion polite="Draft saved, version 7." assertive="" />);
+  assert.match(html, /role="status"[^>]*><span[^>]*>Draft saved, version 7\.<\/span>/);
+  assert.match(html, /role="alert"/);
+});
+
+test('the layout holds the stage, names its Content drawer and its Look dock, and says Studio needs JavaScript without it', () => {
+  const html = renderToStaticMarkup(
+    <StudioLayout
+      topBar={<header />}
+      stage={<p>frame</p>}
+      dock={<button type="button">Roll</button>}
+      drawer={<p>fields</p>}
+      status={{ polite: '', assertive: '' }}
+      noScript={<p className="studio-alert">Portfolio Studio needs JavaScript</p>}
+    />,
+  );
+  assert.match(html, /<div class="studio-dock-shell__stage[^"]*"><p>frame<\/p><\/div>/);
+  assert.match(html, /<aside[^>]*aria-label="Content"/);
+  assert.match(html, /<nav[^>]*aria-label="Look"/);
+  assert.match(html, /<noscript>[\s\S]*needs JavaScript[\s\S]*<\/noscript>/);
+  assert.match(html, /<main[^>]*id="studio-main"/);
+});

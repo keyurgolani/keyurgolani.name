@@ -87,9 +87,11 @@ const JOURNAL_PAUSE_MS = 300;
  */
 function taskFromHash(tasks: readonly StudioTask[]): TaskId {
   if (typeof window === 'undefined') return landingTask(tasks, '', null);
-  const named =
+  const raw =
     window.location.hash.slice(1) ||
     (new URLSearchParams(window.location.search).get('task') ?? '');
+  // Studio v1.1's Look is the Appearance task's; Content and History keep their task names.
+  const named = raw === 'look' ? 'appearance' : raw;
   const own = tabStorage();
   let kept: string | null = null;
   try {

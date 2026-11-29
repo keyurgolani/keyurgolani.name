@@ -27,6 +27,7 @@ export const sources: readonly string[] = [
   'apps/web/src/app/(studio)/studio/page.tsx',
   'apps/web/src/app/(studio)/_components/studio-entry.tsx',
   'apps/web/src/app/(studio)/_components/shell/**',
+  'apps/web/src/app/(studio)/_components/dock/**',
   'apps/web/src/app/(studio)/_components/preview/**',
   'apps/web/src/app/(studio)/_components/split/**',
   'apps/web/src/app/(studio)/layout.tsx',
