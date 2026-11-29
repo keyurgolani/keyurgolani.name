@@ -176,3 +176,20 @@ test(
     await expect(page).toHaveURL(/\/studio\/sign-in\?state=signed_out/);
   },
 );
+
+test(
+  "a tray on a phone has its search, as on a desktop (§5.3.2, G7): Layout, Colors, Fonts and Style",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Phone Search');
+    for (const name of ['Layout', 'Colors', 'Fonts', 'Style'] as const) {
+      const tray = await openTray(page, name);
+      const search = tray.getByRole('searchbox');
+      await expect(search, name).toBeVisible();
+      await expect(search, name).toHaveAttribute('placeholder', /^Search all \d+$/);
+      const box = (await search.boundingBox())!;
+      expect(box.width, name).toBeGreaterThan(200);
+      await page.keyboard.press('Escape');
+    }
+  },
+);

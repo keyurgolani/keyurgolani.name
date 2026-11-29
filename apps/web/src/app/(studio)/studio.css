@@ -6570,6 +6570,17 @@ details[open] > summary .studio-info__chevron {
    bottom sheets over the stage. */
 @media (max-width: 47.99rem) and (max-width: 1023.98px),
   (max-height: 29.99rem) and (max-height: 599.98px) {
+  /* A tray's search shows on a phone as on a desktop (§5.3.2, G7): the rail's sheet hides its
+     own, a rule that reaches a tray's too. */
+  .studio-tray .studio-search {
+    position: relative;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+
   /* One row while it fits; at 200% text it wraps rather than push More off the screen. */
   .studio-topbar {
     flex-wrap: wrap;
