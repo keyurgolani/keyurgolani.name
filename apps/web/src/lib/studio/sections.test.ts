@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_KEY, SECTIONS, sectionFor } from './sections';
+import { SECTIONS, sectionFor } from './sections';
 
 // Studio v1.1's three sections (§5.1), and the task names a link or a tab kept from before.
 
@@ -18,10 +18,9 @@ test('a fresh tab lands on Look; a named or kept section wins; legacy task names
   assert.deepEqual(sectionFor('', 'media'), { section: 'content', open: null });
 });
 
-test('the sections are Look, Content and History, kept under a studio key', () => {
+test('the sections are Look, Content and History', () => {
   assert.deepEqual(
     SECTIONS.map(({ id, label }) => `${id}:${label}`),
     ['look:Look', 'content:Content', 'history:History'],
   );
-  assert.equal(SECTION_KEY, 'studio.section');
 });

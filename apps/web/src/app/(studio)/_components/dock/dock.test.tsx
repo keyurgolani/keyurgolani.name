@@ -129,6 +129,17 @@ test("a retired value shows as its survivor, and one this build doesn't offer as
   assert.ok(buttonNames(gone).includes(`Colors: ${shown}`));
 });
 
+test("a value this build doesn't offer names what shows in its place, never a lowercase phrase", () => {
+  const html = renderToStaticMarkup(
+    <Dock {...dockFixture} selection={{ ...selection, variant: 'missing-variant' }} />,
+  );
+  const layout = catalog.axes.find((entry) => entry.axis === 'variant')!;
+  const shown =
+    layout.options.find((each) => each.id === layout.fallback)?.name ?? 'Fallback layout';
+  assert.ok(buttonNames(html).includes(`Layout: ${shown}`), buttonNames(html).join(' | '));
+  assert.doesNotMatch(html, /the fallback composition/);
+});
+
 test('a tray header has the setting, its value, About, Compare where it applies, and Close; the family is a menu that opens on All; no visitor switch', () => {
   const html = renderToStaticMarkup(
     <Tray

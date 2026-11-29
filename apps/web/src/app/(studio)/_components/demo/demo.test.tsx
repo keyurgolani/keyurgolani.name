@@ -11,7 +11,7 @@ import { CATALOG, DEFAULTS, FakeStorage, SCHEME_MODES, UNIT } from '~/lib/demo/t
 import { frameSource } from '~/lib/demo/url-state';
 import { VIEWPORTS } from '~/lib/preview-frame';
 import { DEMO_FRAME_SANDBOX, DemoFrame, isDemoFrameSource } from './demo-frame';
-import { AxisField } from '../shell/axis-field';
+import { AxisPicker } from '../split/pickers';
 import { DemoStudio, demoUnoffered, SandboxLine } from './demo-studio';
 
 // tsx compiles JSX to React.createElement calls, so the test supplies React.
@@ -180,8 +180,7 @@ test("the Appearance view's preview has the device widths and Follow system and 
 test("a value the build doesn't offer says what shows in its place in the demo, and never mentions publishing", () => {
   for (const { axis, label } of CATALOG.axes) {
     const html = renderToStaticMarkup(
-      <AxisField
-        id={`studio-appearance-${axis}`}
+      <AxisPicker
         axis={axis}
         label={label}
         value="canary-unoffered"
@@ -193,7 +192,7 @@ test("a value the build doesn't offer says what shows in its place in the demo, 
     assert.match(html, /canary-unoffered, not available in this build/, axis);
     assert.match(
       html,
-      /<p class="studio-appearance__fact">This build doesn&#x27;t offer it, so .+ shows in its place\.<\/p>/,
+      /<p class="studio-picker__fallback">This build doesn&#x27;t offer it, so .+ shows in its place\.<\/p>/,
       axis,
     );
     assert.doesNotMatch(html, /publish/i, axis);
@@ -375,9 +374,8 @@ test("nothing Demo Studio loads reaches Owner Studio's adapter, its transport, o
       /^(?:lib\/studio\/owner-backend\.ts|lib\/studio-fetch\.ts|lib\/studio\/load-backend\.ts|server\/|app\/\(studio\)\/_components\/preview\/)/.test(
         file,
       ) ||
-      // Of the owner's shell, only the frame and the axis field it shares.
-      (/^app\/\(studio\)\/_components\/shell\//.test(file) &&
-        !/\/(?:studio-frame|axis-field)\.tsx$/.test(file)),
+      // Of the owner's shell, only the frame it shares.
+      (/^app\/\(studio\)\/_components\/shell\//.test(file) && !/\/studio-frame\.tsx$/.test(file)),
   );
   assert.deepEqual(forbidden, []);
   // The walk did follow imports into Studio's shared libraries and its shared frame.

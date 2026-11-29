@@ -33,7 +33,11 @@ export function settingValue(catalog: AppearanceCatalog, axis: CatalogAxis, valu
     return axis === 'displayMode' && note.option.id === 'high-contrast'
       ? 'Contrast'
       : note.option.name;
-  return note.fallback ?? value;
+  // A value this build doesn't offer: what renders in its place, named as a value is.
+  const entry = catalog.axes.find((each) => each.axis === axis);
+  const instead = entry?.options.find((each) => each.id === entry.fallback);
+  if (instead) return instead.name;
+  return axis === 'variant' ? 'Fallback layout' : (entry?.fallback ?? value);
 }
 
 export function Dock({

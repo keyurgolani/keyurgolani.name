@@ -178,7 +178,7 @@ test(
 );
 
 test(
-  "a tray on a phone has its search, as on a desktop (§5.3.2, G7): Layout, Colors, Fonts and Style",
+  'a tray on a phone has its search, as on a desktop (§5.3.2, G7): Layout, Colors, Fonts and Style',
   { annotation: [STUDIO] },
   async ({ page, app }) => {
     await open(page, app, 'Rowan Phone Search');
@@ -191,5 +191,22 @@ test(
       expect(box.width, name).toBeGreaterThan(200);
       await page.keyboard.press('Escape');
     }
+  },
+);
+
+test(
+  'the Page switch is in More only on a phone; on a desktop it sits over the frame alone',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Page Switch', { width: 1440, height: 900 });
+    await expect(page.getByRole('radiogroup', { name: 'Page', includeHidden: true })).toHaveCount(
+      1,
+    );
+    await expect(
+      more(page).getByRole('radiogroup', { name: 'Page', includeHidden: true }),
+    ).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await more(page).locator('summary').click();
+    await expect(more(page).getByRole('radiogroup', { name: 'Page' })).toBeVisible();
   },
 );

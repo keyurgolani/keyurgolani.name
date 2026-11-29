@@ -170,3 +170,20 @@ test(
     }
   },
 );
+
+test(
+  'Checks opened from Content closes back to Content',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Checks Back', SITE);
+    await openDockStudio(page, app, secret.password, '#content');
+    await expect(page.locator('aside.studio-drawer')).toBeVisible();
+    await page.locator('details.studio-more summary').click();
+    await page.getByRole('button', { name: 'Checks', exact: true }).click();
+    await expect(checks(page)).toBeVisible();
+    await checks(page).getByRole('button', { name: 'Close' }).click();
+    await expect(currentSection(page)).toHaveText('Content');
+    await expect(page.locator('aside.studio-drawer')).toBeVisible();
+    await expect(page).toHaveURL(/#content$/);
+  },
+);

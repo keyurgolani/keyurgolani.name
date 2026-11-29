@@ -127,11 +127,15 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   // The section follows the task: #validation, Validation's from before, is Look with Checks open.
   const { section, open } = sectionFor(task, null);
   const checksOpen = open === 'checks';
+  // Checks closes back to the section it opened from (Content's or Look's); a #validation link
+  // that lands on it closes to Look.
+  const [checksFrom, setChecksFrom] = useState<'look' | 'content'>('look');
   const openChecks = () => {
+    setChecksFrom(section === 'content' ? 'content' : 'look');
     window.location.hash = 'validation';
   };
   const closeChecks = () => {
-    window.location.hash = 'look';
+    window.location.hash = checksFrom;
   };
   const editable = canWrite && session.conflict === null && session.orphan === null;
   const look = useLookState({
@@ -559,6 +563,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
                 label: 'Device width',
                 content: <DeviceWidths value={shown.viewportId} onChange={shown.setViewportId} />,
               },
+              // The frame's own Page switch is over it on a desktop; a phone's is here.
+              { id: 'page', label: 'Page', content: pages },
             ]
           : []),
       ]
@@ -588,7 +594,6 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             </a>
           ),
         },
-        { id: 'page', label: 'Page', content: pages },
         { id: 'checks', label: 'Checks', onSelect: openChecks },
         { id: 'visitors', label: 'Visitors can change', onSelect: () => setVisitorsOpen(true) },
       ]

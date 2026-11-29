@@ -13,9 +13,6 @@ export const SECTIONS: readonly {
   { id: 'history', label: 'History' },
 ]);
 
-/** Where this tab keeps the last section the owner opened. */
-export const SECTION_KEY = 'studio.section';
-
 const LEGACY: Readonly<Record<string, { section: StudioSection; open: 'checks' | null }>> = {
   appearance: { section: 'look', open: null },
   'case-studies': { section: 'content', open: null },
