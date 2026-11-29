@@ -103,6 +103,15 @@ test(
     for (const name of ['Layout', 'Fonts', 'Style', 'Light & dark']) await lock(page, name).click();
     await expect(roll(page)).toHaveAttribute('aria-disabled', 'true');
     await expect(roll(page)).toHaveAccessibleDescription('Everything is locked.');
+    // Its reason shows on focus, as a tip, not only to a pointer's title (§5.3.3).
+    const why = page.locator('#studio-dock-roll-why');
+    await expect(why).toBeHidden();
+    await roll(page).focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(roll(page)).toBeFocused();
+    await expect(why).toBeVisible();
+    await expect(why).toHaveText('Everything is locked.');
     // Held, a press does nothing (Playwright waits on an aria-disabled button, so it's forced).
     await roll(page).click({ force: true });
     await page.waitForTimeout(800);

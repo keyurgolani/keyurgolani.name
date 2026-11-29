@@ -51,8 +51,31 @@ test("Looks shows the curated looks the owner's catalog can show, Your look firs
     offered.map((each) => each.name),
   );
   assert.match(html, /aria-current="true"[^>]*>.*?Your look/s);
-  // Drawn, never framed, and no font: tiles and no iframe or font face.
-  assert.doesNotMatch(html, /<iframe|@font-face|font-family:/);
+  // Drawn, never framed, and no font loads: tiles, no iframe, link or font face. A type still is
+  // an image, or "Aa" in a system pack's own stack, which the device has (nothing to fetch).
+  assert.doesNotMatch(html, /<iframe|@font-face|<link/);
+  const systemStacks = new Set(
+    catalog.axes
+      .find(({ axis }) => axis === 'typography')!
+      .options.flatMap((option) =>
+        option.specimen?.kind === 'type' && option.specimen.source === 'system'
+          ? [option.specimen.display]
+          : [],
+      ),
+  );
+  const styles = [...html.matchAll(/style="([^"]*)"/g)].map(([, style]) =>
+    style!
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'")
+      .replace(/&amp;/g, '&'),
+  );
+  for (const [, stack] of styles.flatMap((style) => [...style.matchAll(/font-family:([^;]+)/g)])) {
+    const named = stack!.trim();
+    assert.ok(
+      [...systemStacks].some((each) => each.replace(/\s+/g, '') === named.replace(/\s+/g, '')),
+      `${named} is a system pack's stack`,
+    );
+  }
   assert.ok((html.match(/class="studio-thumb"/g) ?? []).length >= offered.length + 1);
 });
 
@@ -77,4 +100,26 @@ test('a held Roll says why on its card', () => {
     />,
   );
   assert.match(html, /aria-disabled="true" title="Everything is locked\."/);
+});
+
+test("each look's card draws its palette, its layout's tile and its type still, with no frame and no font", () => {
+  const html = renderToStaticMarkup(
+    <LooksTray
+      catalog={catalog}
+      selection={selection}
+      locks={new Set<CatalogAxis>()}
+      onApply={() => {}}
+      onRoll={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  const cards = [...html.matchAll(/<button[^>]*class="studio-look"[^>]*>(.*?)<\/button>/gs)].map(
+    ([, body]) => body!,
+  );
+  assert.ok(cards.length > 1);
+  for (const card of cards) {
+    assert.match(card, /class="studio-look__art"/, 'its tile');
+    assert.match(card, /class="studio-look__type"[^>]*>.*?studio-type__aa/s, 'its type still');
+  }
+  assert.doesNotMatch(html, /<iframe|<link|@font-face/, 'no frame and no font');
 });

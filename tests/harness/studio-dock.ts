@@ -125,7 +125,10 @@ export async function saveNow(page: Page): Promise<void> {
 function channelsOf(color: string): [number, number, number, number] | null {
   const match = /^rgba?\(([^)]+)\)$/.exec(color.trim());
   if (!match) return null;
-  const parts = match[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
+  const parts = match[1]!
+    .split(/[\s,/]+/)
+    .filter(Boolean)
+    .map(Number);
   const [r = 0, g = 0, b = 0, a = 1] = parts;
   return [r, g, b, a];
 }

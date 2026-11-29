@@ -155,9 +155,7 @@ test(
       // On and off differ at a glance: the tracks don't look alike.
       expect(contrastOn(looks.on.track.fill, looks.off.track.fill)).toBeGreaterThanOrEqual(3);
       // Done is a button, not a word: an edge or a fill, with its ink readable on it.
-      expect(looks.done.width >= 1 || standsOff(looks.done as Edge, looks.ground) > 1.1).toBe(
-        true,
-      );
+      expect(looks.done.width >= 1 || standsOff(looks.done as Edge, looks.ground) > 1.1).toBe(true);
       expect(contrastOn(looks.doneInk, looks.ground)).toBeGreaterThanOrEqual(4.5);
       // A switch reached by keyboard shows its ring, 3:1 on the dialog.
       await page.keyboard.press('Tab');

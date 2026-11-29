@@ -340,7 +340,7 @@ export function useLookState({
   }
   const edits = appearanceEdits(saved, state);
   const findings = draft ? appearanceFindings(draft) : [];
-  // Save draft saves whatever is unsaved, from either task, in one write (OWN-5).
+  // A save writes whatever is unsaved, from either section, in one write (OWN-5).
   const blocked = !canWrite || saving || (edits.length === 0 && !(dirty && draft));
   const change = (next: AppearanceState, group: string | null = null) =>
     setChosen({
@@ -376,7 +376,7 @@ export function useLookState({
   const comparing = canCompare && compare !== null ? compare : null;
   const say = (text: string) => announce?.(text);
   const undoHint = `Undo with ${shortcut}.`;
-  /** B takes `next` whole, as one pending pick: Undo takes it back, and nothing is written until Save draft. */
+  /** B takes `next` whole, as one pick, which autosave saves: Undo takes it back. */
   const pickAll = (next: CompareSelection) =>
     change({ ...state, selection: { ...state.selection, ...next } }, null);
   const startCompare = (mode: CompareMode | null = null, vary: VaryAxis = 'variant') => {

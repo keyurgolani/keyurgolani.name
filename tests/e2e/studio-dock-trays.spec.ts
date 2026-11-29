@@ -97,6 +97,36 @@ test(
 );
 
 test(
+  'Layout and Fonts search too, across every family, keeping the checked one, and say when nothing matches',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Search Layouts');
+    const layout = await openTray(page, 'Layout');
+    const layouts = await optionsInTray(layout);
+    const findLayout = layout.getByRole('searchbox');
+    await expect(findLayout).toHaveAttribute('placeholder', /^Search all \d+$/);
+    await findLayout.fill('cinema');
+    await expect
+      .poll(() => optionsInTray(layout))
+      .toEqual(expect.arrayContaining(['horizontal-cinema', 'editorial-evidence']));
+    expect((await optionsInTray(layout)).length).toBeLessThan(layouts.length);
+    await findLayout.fill('zzzz');
+    await expect(layout.getByRole('status')).toContainText('No layout matches');
+    await layout.getByRole('button', { name: 'Clear the search' }).click();
+    await expect.poll(async () => (await optionsInTray(layout)).length).toBe(layouts.length);
+    const fonts = await openTray(page, 'Fonts');
+    const all = await optionsInTray(fonts);
+    const findFonts = fonts.getByRole('searchbox');
+    await expect(findFonts).toHaveAttribute('placeholder', `Search all ${all.length}`);
+    await findFonts.fill('mono');
+    await expect
+      .poll(() => optionsInTray(fonts))
+      .toEqual(expect.arrayContaining(['console-mono', 'shell-mono', 'humanist-ui']));
+    expect((await optionsInTray(fonts)).length).toBeLessThan(all.length);
+  },
+);
+
+test(
   "a tray's picker is one radio group: one Tab stop, arrows select and wrap, Ctrl/Cmd+Z undoes the pick, Escape closes and returns focus to its setting",
   { annotation: [STUDIO] },
   async ({ page, app }) => {

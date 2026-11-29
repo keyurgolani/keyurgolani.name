@@ -366,3 +366,23 @@ test('a JSON portfolio a field edit would rewrite says so, and its fields are re
   assert.ok(html.includes('This document has formatting a field edit would rewrite'));
   assert.match(block(html, 'div', '/identity/name'), /<input[^>]* readOnly=""/);
 });
+
+test('with Save draft in a bar, as autosave has it (Studio v1.1), the form says nothing of saving later or of nothing to save', () => {
+  for (const dirty of [false, true]) {
+    const html = renderToStaticMarkup(
+      <StructuredFields
+        documents={sourceOf(saved)}
+        draft={saved}
+        fileName={fileName}
+        readOnly={false}
+        dirty={dirty}
+        saving={false}
+        onEdit={() => {}}
+        onSave={() => {}}
+        onSource={() => {}}
+        saveInBar
+      />,
+    );
+    assert.doesNotMatch(html, /until you save|Nothing to save|Save draft/, `dirty ${dirty}`);
+  }
+});

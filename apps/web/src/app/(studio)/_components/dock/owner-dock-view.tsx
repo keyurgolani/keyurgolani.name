@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from 'react';
 import type { CatalogAxis, SiteEdit } from '~/lib/studio/appearance';
 import {
   createAutosave,
@@ -189,7 +189,16 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       },
     });
     autosave.current = created;
+    // A change made just before the page goes, or the tab is hidden, saves then, not 400 ms on.
+    const now = () => void created.flush();
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') now();
+    };
+    window.addEventListener('pagehide', now);
+    document.addEventListener('visibilitychange', hidden);
     return () => {
+      window.removeEventListener('pagehide', now);
+      document.removeEventListener('visibilitychange', hidden);
       created.cancel();
       autosave.current = null;
     };
@@ -249,8 +258,10 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     setLocks(next);
     writeLocks(browserStorage(), next);
   };
-  // Ctrl/Cmd+Z and Shift (or Ctrl+Y) step the Look's history, outside a field the browser undoes.
-  const move = shown?.move;
+  // Ctrl/Cmd+Z and Shift (or Ctrl+Y) step the Look's history, outside a field the browser undoes,
+  // only where the preview shows what they change: not on History, nor under Checks.
+  const lookInView = ready && section !== 'history' && !checksOpen;
+  const move = lookInView ? shown?.move : undefined;
   useEffect(() => {
     if (!move) return;
     const onKey = (event: KeyboardEvent) => {
@@ -392,11 +403,29 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       <p className="studio-task__pending">This session can&apos;t preview the site.</p>
     );
 
+  // Which section a focused Content field is in: the frame outlines it, where it has one.
+  const onFieldFocus = (event: FocusEvent<HTMLDivElement>) => {
+    if (!shown) return;
+    const target = event.target as Element;
+    const pointer = target.closest('[data-pointer]')?.getAttribute('data-pointer') ?? '';
+    const at = /^\/sections\/(\d+)(?:\/|$)/.exec(pointer);
+    const model = session.draft?.documents.portfolio.model as
+      { readonly sections?: readonly { readonly id?: unknown }[] } | undefined;
+    const id = at ? model?.sections?.[Number(at[1])]?.id : undefined;
+    // A work's fields are the Work section's, as the page switch's Work is.
+    const work = pointer.startsWith('/works/') ? 'work' : null;
+    shown.setFieldSection(typeof id === 'string' && id !== '' ? id : work);
+  };
+
   const drawer =
     ready && section === 'content' ? (
       session.draft && session.local ? (
         // A field's blur saves at once (§5.4.4).
-        <div className="studio-drawer__fields" onBlur={() => void autosave.current?.flush()}>
+        <div
+          className="studio-drawer__fields"
+          onFocus={onFieldFocus}
+          onBlur={() => void autosave.current?.flush()}
+        >
           <ContentEditor
             documents={session.local}
             draft={session.draft}
@@ -515,8 +544,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         {...(conflictHeld ? {} : { onRetry: () => autosave.current?.retry() })}
       />
     ) : null;
-  const canUndo = (shown?.history?.past.length ?? 0) > 0;
-  const canRedo = (shown?.history?.future.length ?? 0) > 0;
+  const canUndo = lookInView && (shown?.history?.past.length ?? 0) > 0;
+  const canRedo = lookInView && (shown?.history?.future.length ?? 0) > 0;
   // What the phone's bar has no room for, first in More.
   const phoneItems: MoreItem[] = phone
     ? [

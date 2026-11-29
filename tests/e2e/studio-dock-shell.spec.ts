@@ -123,3 +123,20 @@ test(
     await expect(page).toHaveURL(/\/studio\/sign-in\?state=signed_out/);
   },
 );
+
+test(
+  "no crawler indexes the owner's /studio, and it loads no variant stylesheet or JSON-LD",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Robots');
+    await openDockStudio(page, app, secret.password);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      'content',
+      'noindex, nofollow',
+    );
+    await expect(page.locator('link[rel="stylesheet"][href*="/_portfolio/variant/"]')).toHaveCount(
+      0,
+    );
+    await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0);
+  },
+);

@@ -81,13 +81,16 @@ export function SourceMode({
             {saving ? 'Saving…' : 'Save draft'}
           </button>
         )}
-        <p className="studio-source__note">
-          {readOnly
-            ? 'Resolve the notice above before saving.'
-            : dirty
-              ? 'Your unsaved changes are kept in this browser until you save.'
-              : 'Nothing to save.'}
-        </p>
+        {/* Autosave's bar says where saving stands (Studio v1.1, §5.4.4); this says only what holds it. */}
+        {saveInBar && !readOnly ? null : (
+          <p className="studio-source__note">
+            {readOnly
+              ? 'Resolve the notice above before saving.'
+              : dirty
+                ? 'Your unsaved changes are kept in this browser until you save.'
+                : 'Nothing to save.'}
+          </p>
+        )}
       </div>
     </form>
   );

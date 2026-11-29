@@ -2,17 +2,17 @@
 
 import { useEffect, useRef } from 'react';
 import { modeFits } from '~/lib/demo/url-state';
-import type { AppearanceCatalog, CatalogAxis } from '~/lib/studio/appearance';
+import { optionNote, type AppearanceCatalog, type CatalogAxis } from '~/lib/studio/appearance';
 import { offeredRecipes, withRecipe, type Selection } from '~/lib/studio/recipes';
 import { schemeModesOf } from '~/lib/studio/roll';
 import { Icon } from '../split/icons';
-import { CompositionThumbnail, paletteOf } from '../split/pickers';
+import { CompositionThumbnail, paletteOf, TypeSpecimen } from '../split/pickers';
 import { settingValue } from './dock';
 
 // Looks (Studio v1.1, §5.3.5): a gallery of whole looks. Your look first, marked current; the
 // curated looks this build can show, whose scheme has the mode they name; and Roll a new look.
-// Each card is drawn, never a live frame: the look's colours over its layout's tile, with no
-// font and no extra frame. A card shows its name; its line is behind focus or hover. Picking one
+// Each card is drawn, never a live frame: the look's colours over its layout's tile, and its type
+// still, with no font and no extra frame. A card shows its name; its line is behind focus or hover. Picking one
 // sets every setting the owner hasn't locked.
 
 export interface LooksTrayProps {
@@ -26,12 +26,16 @@ export interface LooksTrayProps {
   readonly disabled?: boolean;
 }
 
-/** A look's card: its palette over its layout's tile. */
+/** A look's card: its palette over its layout's tile, and its type still, which loads no font. */
 function LookCard({ catalog, selection }: { catalog: AppearanceCatalog; selection: Selection }) {
   const palette = paletteOf(catalog, selection);
+  const type = optionNote(catalog, 'typography', selection.typography).option?.specimen ?? null;
   return (
     <span className="studio-look__art" aria-hidden="true">
       <CompositionThumbnail id={selection.variant} palette={palette} />
+      <span className="studio-look__type">
+        <TypeSpecimen specimen={type} lazy />
+      </span>
     </span>
   );
 }

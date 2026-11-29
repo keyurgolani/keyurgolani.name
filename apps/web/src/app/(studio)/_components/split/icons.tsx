@@ -20,6 +20,18 @@ const PATHS = {
   chevL: <path d="m14.5 6-6 6 6 6" />,
   chevR: <path d="m9.5 6 6 6-6 6" />,
   chevD: <path d="m6 9.5 6 6 6-6" />,
+  lock: (
+    <>
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+      <rect x="5" y="11" width="14" height="9" rx="2" fill="currentColor" />
+    </>
+  ),
+  lockOpen: (
+    <>
+      <path d="M8 11V8a4 4 0 0 1 7.6-1.7" />
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+    </>
+  ),
   pin: (
     <>
       <path d="M9 3.5h6l-.9 5.6 3.4 3.2V14h-11v-1.7l3.4-3.2z" />

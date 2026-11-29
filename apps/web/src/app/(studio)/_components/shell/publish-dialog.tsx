@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AppearanceCatalog } from '~/lib/studio/appearance';
 import type { OwnerBackend } from '~/lib/studio/backend';
 import type { DraftSession } from '~/lib/studio/draft-session';
@@ -122,8 +122,12 @@ export function PublishDialog({
       })
     : null;
   const held = !request || !summary || !summary.passes || busy;
-  // The findings, blocking ones first (Studio v1.1, §5.6), for the list under the checks.
-  const checks = blockingFirst && draft ? checksOf(draft, fileNameOf) : [];
+  // The findings, blocking ones first (Studio v1.1, §5.6), for the list under the checks: read
+  // once a draft and an open dialog ask for them, never on every render of a closed one.
+  const checks = useMemo(
+    () => (open && blockingFirst && draft ? checksOf(draft, fileNameOf) : []),
+    [open, blockingFirst, draft],
+  );
   const blocking = checks.filter(({ view }) => view.finding.severity !== 'warning');
   const checkCount = draft ? draftFindings(draft).length : 0;
 

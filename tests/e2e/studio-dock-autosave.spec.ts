@@ -48,7 +48,10 @@ test.describe.configure({ mode: 'serial' });
 
 interface Working {
   readonly version: number;
-  readonly documents: { readonly site: { readonly sourceText: string } };
+  readonly documents: {
+    readonly site: { readonly sourceText: string };
+    readonly portfolio: { readonly sourceText: string };
+  };
 }
 
 /** The working draft, read from the open page as Studio reads it. */
@@ -538,7 +541,17 @@ test(
         name: `Version ${draft.version + 1} was saved first`,
       });
       await expect(panel).toBeVisible();
+      await expect(panel).toBeFocused();
       await expect(saveState(b.page)).toContainText('Not saved');
+      // The newer version is there to read in tab B.
+      await panel.getByText(`Show version ${draft.version + 1}`).click();
+      await expect(panel.getByLabel(/^portfolio\.(?:yml|json), version \d+$/)).toHaveValue(
+        /Tab A was here\./,
+      );
+      // And tab B's text survives a reload, as the same conflict.
+      await b.page.reload();
+      await expect(b.page.getByLabel('Tagline', { exact: true })).toHaveValue('Tab B was here.');
+      await expect(panel).toBeVisible();
       await panel.getByRole('button', { name: 'Keep my changes' }).click();
       await expect(panel).toBeHidden();
       await expect(saveState(b.page)).toContainText(`Draft saved, version ${draft.version + 2}`);
@@ -546,6 +559,22 @@ test(
       await expect(b.page.locator('.studio-status-region').getByRole('alert')).toHaveText('');
       const saved = await working(a.page);
       expect(saved?.version).toBe(draft.version + 2);
+      expect(saved?.documents.portfolio.sourceText).toContain('Tab B was here.');
+      // The other way: Use version N lets this tab's text go.
+      await a.page.reload();
+      await expect(a.page.getByLabel('Tagline', { exact: true })).toHaveValue('Tab B was here.');
+      await a.page.getByLabel('Tagline', { exact: true }).fill('Tab A again.');
+      await a.page.getByLabel('Pronouns', { exact: true }).focus();
+      await expect(saveState(a.page)).toContainText(`Draft saved, version ${draft.version + 3}`);
+      await b.page.getByLabel('Tagline', { exact: true }).fill('Tab B again.');
+      await b.page.getByLabel('Pronouns', { exact: true }).focus();
+      const again = b.page.getByRole('region', {
+        name: `Version ${draft.version + 3} was saved first`,
+      });
+      await again.getByRole('button', { name: `Use version ${draft.version + 3}` }).click();
+      await expect(again).toBeHidden();
+      await expect(b.page.getByLabel('Tagline', { exact: true })).toHaveValue('Tab A again.');
+      await expect(saveState(b.page)).toContainText(`Draft saved, version ${draft.version + 3}`);
     } finally {
       await a.context.close();
       await b.context.close();
@@ -568,5 +597,97 @@ test(
     await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 1}`);
     const saved = await working(page);
     expect(saved?.version).toBe(draft.version + 1);
+  },
+);
+
+test(
+  'Undo is held on History, by its button and by Ctrl/Cmd+Z, so the hidden Look never changes and nothing saves',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    const draft = await open(page, app, 'Rowan Undo Away');
+    const { colors, other } = await otherScheme(page);
+    await pickInTray(colors, other);
+    await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 1}`);
+    await openSection(page, 'History');
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+    await page.locator('#studio-main').focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.waitForTimeout(800);
+    expect(await savedValue(page, 'colorScheme')).toBe(other);
+    expect((await working(page))?.version).toBe(draft.version + 1);
+    // Back on Look, Undo is there again.
+    await openSection(page, 'Look');
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+  },
+);
+
+test(
+  'a pick made just before the page goes saves as it goes, not a pause later',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Leaving');
+    const { colors, other } = await otherScheme(page);
+    await pickInTray(colors, other);
+    // As the page goes, well inside the 400 ms a pick waits: the save goes at once.
+    const sent = page.waitForRequest(/\/api\/studio\/draft\.applyEdits/, { timeout: 200 });
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await (await sent).response();
+    await expect.poll(() => savedValue(page, 'colorScheme')).toBe(other);
+  },
+);
+
+test(
+  'a text save sends the text in its JSON body with the version it read, never in the URL',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    const draft = await open(page, app, 'Rowan Request');
+    await openSection(page, 'Content');
+    const save = page.waitForRequest((request) => request.url().endsWith('/api/studio/draft.save'));
+    await page.getByLabel('Tagline', { exact: true }).fill('Sent in the body.');
+    await page.getByLabel('Pronouns', { exact: true }).focus();
+    const sent = await save;
+    expect(new URL(sent.url()).search).toBe('');
+    expect(sent.url()).not.toContain('Sent');
+    expect(sent.headers()['content-type']).toBe('application/json');
+    const body = sent.postDataJSON() as {
+      expectedVersion: number;
+      documents: { portfolio: { sourceText: string } };
+    };
+    expect(body.expectedVersion).toBe(draft.version);
+    expect(body.documents.portfolio.sourceText).toContain('Sent in the body.');
+  },
+);
+
+test(
+  'text a save left unsaved and a pick after it go in one write, under one version check (OWN-5, the fold)',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    const draft = await open(page, app, 'Rowan Fold');
+    // The text's own saves fail, so the text is still unsaved when the pick comes.
+    let hold = true;
+    await page.route('**/api/studio/draft.save', (route) =>
+      hold ? route.abort('failed') : route.continue(),
+    );
+    await openSection(page, 'Content');
+    await page.getByLabel('Tagline', { exact: true }).fill('Folded with the look.');
+    await page.getByLabel('Pronouns', { exact: true }).focus();
+    await expect(saveState(page)).toContainText('Not saved');
+    await openSection(page, 'Look');
+    await expect(saveState(page)).toContainText('Not saved');
+    hold = false;
+    const { writes } = record(page);
+    const save = page.waitForRequest((request) => request.url().endsWith('/api/studio/draft.save'));
+    const { colors, other } = await otherScheme(page);
+    await pickInTray(colors, other);
+    const body = (await save).postDataJSON() as {
+      expectedVersion: number;
+      documents: { portfolio: { sourceText: string }; site: { sourceText: string } };
+    };
+    expect(body.expectedVersion).toBe(draft.version);
+    expect(body.documents.portfolio.sourceText).toContain('Folded with the look.');
+    expect(body.documents.site.sourceText).toContain(`colorScheme: ${other}`);
+    await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 1}`);
+    expect(writes).toEqual(['draft.save']);
+    expect(await savedValue(page, 'colorScheme')).toBe(other);
   },
 );

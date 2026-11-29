@@ -452,6 +452,8 @@ function SchemePicker({
   onIntent?: (value: string | null) => void;
 }) {
   const ids = useId();
+  // A tray shows names and drawings only (Studio v1.1, G6): no counts, explanations or tags.
+  const tray = useContext(Presentation) === 'tray';
   const [query, setQuery] = useState('');
   const [accessibleOnly, setAccessibleOnly] = useState(false);
   // Each scheme filed by its character; a generated one is its own section, with none.
@@ -517,9 +519,15 @@ function SchemePicker({
   const head = (name: string, count: number, why?: string) => (
     <div className="studio-choices__head">
       <span className="studio-group__name">
-        {name} <span className="studio-group__count">{count}</span>
+        {name}
+        {tray ? null : (
+          <>
+            {' '}
+            <span className="studio-group__count">{count}</span>
+          </>
+        )}
       </span>
-      {why ? <span className="studio-group__why">{why}</span> : null}
+      {why && !tray ? <span className="studio-group__why">{why}</span> : null}
     </div>
   );
   return (
@@ -622,9 +630,11 @@ function SchemePicker({
               {hits > 0 ? (
                 <div className="studio-listhead">
                   <span>{title}</span>
-                  <span>
-                    <b>{hits}</b> of {options.length}
-                  </span>
+                  {tray ? null : (
+                    <span>
+                      <b>{hits}</b> of {options.length}
+                    </span>
+                  )}
                 </div>
               ) : null}
               {grid(searching ? [...list, ...generated] : list)}
@@ -639,7 +649,9 @@ function SchemePicker({
               className="studio-textbutton studio-schemes__generated"
               onClick={() => setCharacter(ALL)}
             >
-              {generated.length} generated from a seed color
+              {tray
+                ? 'Generated from a seed color'
+                : `${generated.length} generated from a seed color`}
             </button>
           ) : null
         }
@@ -652,7 +664,9 @@ function SchemePicker({
                 {checked ? <Check /> : null}
               </span>
               <span className="studio-choice__label studio-scheme__name">{option.label}</span>
-              {full?.accessible ? <span className="studio-scheme__tag">Accessible</span> : null}
+              {full?.accessible && !tray ? (
+                <span className="studio-scheme__tag">Accessible</span>
+              ) : null}
             </>
           );
         }}
@@ -812,13 +826,16 @@ function TypeLine({ specimen, lazy }: { specimen: Specimen | null; lazy: boolean
   );
 }
 
-/** What a type row's radio reads beyond its name: where its fonts come from, and what its pictures show. */
-function typeDescription(option: CatalogOption): string {
+/**
+ * What a type row's radio reads beyond its name: where its fonts come from, and what its pictures
+ * show. A tray leaves out what they weigh, which About's Performance says (Studio v1.1, G6).
+ */
+function typeDescription(option: CatalogOption, { sizes = true } = {}): string {
   const type = option.specimen?.kind === 'type' ? option.specimen : null;
   const row = rowOf(option);
   if (!type || !row) return '';
   if (row.source === 'system') return 'System fonts, nothing to download.';
-  const weight = type.fontBytes ? `, ${kbOf(type.fontBytes)}` : '';
+  const weight = type.fontBytes && sizes ? `, ${kbOf(type.fontBytes)}` : '';
   const loads = `Web fonts${weight}, which the preview loads once you choose it.`;
   if (!row.stills) return `${loads} ${row.label}: Studio shows no picture of it.`;
   const { aa, line } = row.stills;
@@ -844,27 +861,40 @@ function TypePicker({
   extra: readonly ChoiceOption[];
   options: readonly CatalogOption[];
 }) {
+  const ids = useId();
+  // A tray shows names and drawings only (Studio v1.1, G6), and searches, as every tray does.
+  const tray = useContext(Presentation) === 'tray';
+  const [query, setQuery] = useState('');
+  const searching = tray && query.trim() !== '';
   const [style, setStyle] = useState<string>(ALL);
   const styled = options.map((option) => ({ ...option, family: rowOf(option)?.style ?? null }));
   const byName = (a: CatalogOption, b: CatalogOption) => a.name.localeCompare(b.name, 'en');
-  const shown = found(styled, { family: style, query: '' }, value);
+  const shown = found(
+    styled,
+    { family: searching ? ALL : style, query: searching ? query : '' },
+    value,
+  );
+  const hits = searching ? catalogFilter(styled, { query }).length : shown.length;
   const web = shown.filter((option) => rowOf(option)?.source === 'self-hosted').sort(byName);
   // Every other one, a system pack or one with no specimen to tell, is set by name.
   const system = shown.filter((option) => rowOf(option)?.source !== 'self-hosted').sort(byName);
-  const head = (name: string, count: number, why: string) => (
-    <>
-      <span className="studio-group__name">
-        {name} <span className="studio-group__count">{count}</span>
-      </span>
-      <span className="studio-group__why">{why}</span>
-    </>
-  );
+  const head = (name: string, count: number, why: string) =>
+    tray ? (
+      <span className="studio-group__name">{name}</span>
+    ) : (
+      <>
+        <span className="studio-group__name">
+          {name} <span className="studio-group__count">{count}</span>
+        </span>
+        <span className="studio-group__why">{why}</span>
+      </>
+    );
   const choices: ChoiceOption[] = [
     ...extra,
     ...[...web, ...system].map((option, at) => ({
       id: option.id,
       label: option.name,
-      description: typeDescription(option),
+      description: typeDescription(option, { sizes: !tray }),
       ...(at === 0 && web.length > 0
         ? {
             head: head(
@@ -885,14 +915,36 @@ function TypePicker({
     // name in the axis's row above and the sheet's head (the delta review's P2-a).
     <div className="studio-types" data-open="top">
       <div className="studio-picker__top">
+        {tray ? (
+          <Search
+            id={`${ids}-search`}
+            label="Find fonts"
+            placeholder="Find fonts, like serif or mono"
+            value={query}
+            onChange={setQuery}
+            count={searching ? `${hits} of ${options.length}` : null}
+            total={options.length}
+          />
+        ) : null}
         <FamilyChips
           axis="typography"
           label="Type styles"
           options={styled}
-          value={style}
-          onChange={setStyle}
+          value={searching ? ALL : style}
+          onChange={(next) => {
+            setQuery('');
+            setStyle(next);
+          }}
         />
       </div>
+      {searching && hits === 0 ? (
+        <div className="studio-empty" role="status">
+          <p>No fonts match &ldquo;{query.trim()}&rdquo;.</p>
+          <button type="button" className="studio-textbutton" onClick={() => setQuery('')}>
+            Clear the search
+          </button>
+        </div>
+      ) : null}
       <RadioChoices
         label={label}
         className="studio-picker studio-picker--type"
@@ -913,9 +965,12 @@ function TypePicker({
                 <span className="studio-type__head">
                   <span className="studio-choice__label">{option.label}</span>
                   {row?.source === 'self-hosted' ? (
-                    <span className="studio-type__meta" aria-hidden="true">
-                      {row.stills ? (type?.fontBytes ? kbOf(type.fontBytes) : null) : row.label}
-                    </span>
+                    // A tray leaves the download size to About's Performance (Studio v1.1, G6).
+                    row.stills && tray ? null : (
+                      <span className="studio-type__meta" aria-hidden="true">
+                        {row.stills ? (type?.fontBytes ? kbOf(type.fontBytes) : null) : row.label}
+                      </span>
+                    )
                   ) : row ? (
                     // The desktop list says it once in its run's head; a phone's card says it itself.
                     <span className="studio-type__meta studio-type__meta--card" aria-hidden="true">
@@ -1199,7 +1254,7 @@ function FamilyChips({
         >
           {counts.map((family) => (
             <option key={family.id} value={family.id}>
-              {family.id === ALL ? 'All families' : family.label} ({family.count})
+              {family.id === ALL ? 'All families' : family.label}
             </option>
           ))}
         </select>
@@ -1292,6 +1347,8 @@ function LanguageList({
   onIntent?: (value: string | null) => void;
 }) {
   const ids = useId();
+  // A tray shows names and drawings only (Studio v1.1, G6): no counts.
+  const tray = useContext(Presentation) === 'tray';
   const [query, setQuery] = useState('');
   const [family, setFamily] = useState<string>(ALL);
   const searching = query.trim() !== '';
@@ -1322,7 +1379,9 @@ function LanguageList({
         label: option.name,
         ...(at === 0 && name
           ? {
-              head: (
+              head: tray ? (
+                <span className="studio-group__name">{name}</span>
+              ) : (
                 <span className="studio-group__name">
                   {name} <span className="studio-group__count">{list.length}</span>
                 </span>
@@ -1359,9 +1418,11 @@ function LanguageList({
               ? `Matching \u201c${query.trim()}\u201d`
               : FAMILIES.designLanguage.find(({ id }) => id === family)?.label}
           </span>
-          <span>
-            <b>{hits}</b> of {options.length}
-          </span>
+          {tray ? null : (
+            <span>
+              <b>{hits}</b> of {options.length}
+            </span>
+          )}
         </p>
       ) : null}
       <RadioChoices
@@ -1717,16 +1778,26 @@ function CompositionPicker({
   palette: Palette;
   onCompare?: () => void;
 }) {
-  const options = compositionOptions(catalog);
+  const ids = useId();
+  // A tray shows names and drawings only (Studio v1.1, G6), and searches, as every tray does.
+  const tray = useContext(Presentation) === 'tray';
+  const [query, setQuery] = useState('');
+  const searching = tray && query.trim() !== '';
+  const listed = compositionOptions(catalog);
+  // A search looks across every family, the checked one kept, as the other pickers' do.
+  const options = searching ? found(listed, { family: ALL, query }, value) : listed;
+  const hits = searching ? catalogFilter(listed, { query }).length : listed.length;
   const pending = options.filter((option) => inProgress(option));
-  const counts = compositionFamilyCounts(options);
+  const counts = compositionFamilyCounts(listed);
   // Open on All, however many are ready (v1.1 G2).
   const [family, setFamily] = useState<string>(ALL);
+  // What the view shows: a search looks under All, whatever family was picked.
+  const shownFamily = searching ? ALL : family;
   const [later, setLater] = useState(false);
   const { shownReady, shownPending, away, held, lead, behind } = compositionView(
     options,
     value,
-    family,
+    shownFamily,
   );
   const choices: ChoiceOption[] = [
     ...extra,
@@ -1739,14 +1810,19 @@ function CompositionPicker({
     })),
   ];
   const familyName = (id: string) => FAMILIES.variant.find((each) => each.id === id)?.label ?? id;
-  const head = (name: string, count: number, why: string) => (
-    <div className="studio-choices__head">
-      <span className="studio-group__name">
-        {name} <span className="studio-group__count">{count}</span>
-      </span>
-      <span className="studio-group__why">{why}</span>
-    </div>
-  );
+  const head = (name: string, count: number, why: string) =>
+    tray ? (
+      <div className="studio-choices__head">
+        <span className="studio-group__name">{name}</span>
+      </div>
+    ) : (
+      <div className="studio-choices__head">
+        <span className="studio-group__name">
+          {name} <span className="studio-group__count">{count}</span>
+        </span>
+        <span className="studio-group__why">{why}</span>
+      </div>
+    );
   const compareTile = (
     <button type="button" className="studio-compare-tile" onClick={onCompare}>
       <span className="studio-compare-tile__mosaic" aria-hidden="true">
@@ -1769,13 +1845,13 @@ function CompositionPicker({
   // a link under the grid.
   const odd = (extra.length + lead.length + shownReady.length) % 2 === 1;
   const tile = odd && shownReady.length >= 3 && Boolean(onCompare);
-  const card = family !== ALL && odd && !tile && shownPending.length > 0;
+  const card = shownFamily !== ALL && odd && !tile && shownPending.length > 0;
   const link = !odd && shownReady.length >= 2 && Boolean(onCompare);
   const rows = Math.ceil(
     (extra.length + lead.length + shownReady.length + (tile || card ? 1 : 0)) / 2,
   );
   const rowsOf =
-    rows + (family !== ALL && !card && shownPending.length > 0 ? 1 : 0) + (held ? 1 : 0);
+    rows + (shownFamily !== ALL && !card && shownPending.length > 0 ? 1 : 0) + (held ? 1 : 0);
   const compareLink = (
     <button type="button" className="studio-textbutton studio-compare-link" onClick={onCompare}>
       Compare compositions
@@ -1788,22 +1864,46 @@ function CompositionPicker({
   return (
     <div className="studio-compositions">
       <div className="studio-picker__top">
+        {tray ? (
+          <Search
+            id={`${ids}-search`}
+            label="Find a layout"
+            placeholder="Find a layout, like grid or editorial"
+            value={query}
+            onChange={setQuery}
+            count={searching ? `${hits} of ${listed.length}` : null}
+            total={listed.length}
+          />
+        ) : null}
         <FamilyChips
           axis="variant"
           label="Layout families, ready ones"
-          options={options}
+          options={listed}
           counted={counts}
-          value={family}
-          onChange={setFamily}
+          value={shownFamily}
+          onChange={(next) => {
+            setQuery('');
+            setFamily(next);
+          }}
         />
       </div>
-      {family === ALL
-        ? head('Ready', shownReady.length, 'Every composition you can use today')
-        : head(
-            familyName(family),
-            shownReady.length,
-            `${FAMILY_LINES[family] ?? ''}. ${readyLine(shownReady.length, shownPending.length)}`,
-          )}
+      {searching && hits === 0 ? (
+        <div className="studio-empty" role="status">
+          <p>No layout matches &ldquo;{query.trim()}&rdquo;.</p>
+          <button type="button" className="studio-textbutton" onClick={() => setQuery('')}>
+            Clear the search
+          </button>
+        </div>
+      ) : null}
+      {tray && shownFamily === ALL
+        ? null
+        : shownFamily === ALL
+          ? head('Ready', shownReady.length, 'Every composition you can use today')
+          : head(
+              familyName(family),
+              shownReady.length,
+              `${FAMILY_LINES[family] ?? ''}. ${readyLine(shownReady.length, shownPending.length)}`,
+            )}
       {/* The radio group holds the options alone, so its checked radio is its one Tab stop and
           Tab leaves it in one press. Compare, outside it, still takes the grid's odd cell (wide,
           the group is a subgrid of this grid), and the ones in progress under All follow it
@@ -1834,7 +1934,7 @@ function CompositionPicker({
                     </div>
                   ) : null}
                 </div>
-                {family !== ALL && !card && shownPending.length > 0 ? (
+                {shownFamily !== ALL && !card && shownPending.length > 0 ? (
                   <div className="studio-pends">{of(shownPending)}</div>
                 ) : null}
                 {held ? <div className="studio-pends">{labels.get(held.id)}</div> : null}
@@ -1857,7 +1957,7 @@ function CompositionPicker({
               <>
                 {tile ? compareTile : null}
                 {link ? compareLink : null}
-                {family === ALL && behind.length > 0 ? (
+                {shownFamily === ALL && behind.length > 0 ? (
                   <details
                     className="studio-later"
                     open={later}
@@ -1865,10 +1965,16 @@ function CompositionPicker({
                   >
                     <summary className="studio-later__summary">
                       <Icon name="chevD" className="studio-later__chevron" />
-                      <span className="studio-group__name">
-                        In progress <span className="studio-group__count">{behind.length}</span>
-                      </span>
-                      <span className="studio-group__why">Not selectable yet</span>
+                      {tray ? (
+                        <span className="studio-group__name">In progress</span>
+                      ) : (
+                        <>
+                          <span className="studio-group__name">
+                            In progress <span className="studio-group__count">{behind.length}</span>
+                          </span>
+                          <span className="studio-group__why">Not selectable yet</span>
+                        </>
+                      )}
                     </summary>
                     {byFamily.map(({ id, name, list }) => (
                       <div key={id} className="studio-later__family">
@@ -1910,7 +2016,7 @@ function CompositionPicker({
           }}
         />
       </div>
-      {family !== ALL && unready.length > 0 ? (
+      {shownFamily !== ALL && unready.length > 0 && !tray ? (
         <p className="studio-axis__hint">
           {unready.map(({ label: name }) => name).join(' and ')}: none ready yet, so no filter.
           They&apos;re under All, In progress.

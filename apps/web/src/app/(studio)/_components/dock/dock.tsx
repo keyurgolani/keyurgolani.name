@@ -56,7 +56,6 @@ export function Dock({
           className="studio-barbutton studio-barbutton--primary studio-dock__roll"
           aria-disabled={roll.disabledReason || disabled ? true : undefined}
           aria-describedby={roll.disabledReason ? 'studio-dock-roll-why' : undefined}
-          title={roll.disabledReason ?? undefined}
           onClick={() => {
             if (!roll.disabledReason && !disabled) roll.onRoll();
           }}
@@ -64,8 +63,9 @@ export function Dock({
           <Icon name="shuffle" />
           Roll
         </button>
+        {/* Why Roll is held, shown as its tip on focus or hover (§5.3.3), and its description. */}
         {roll.disabledReason ? (
-          <span id="studio-dock-roll-why" className="studio-visually-hidden">
+          <span id="studio-dock-roll-why" className="studio-dock__why" role="tooltip">
             {roll.disabledReason}
           </span>
         ) : null}
@@ -115,7 +115,7 @@ export function Dock({
                   title={locked ? `${label} is locked: Roll and Looks keep it` : `Lock ${label}`}
                   onClick={() => onLock(axis, !locked)}
                 >
-                  <Icon name={locked ? 'pinFill' : 'pin'} />
+                  <Icon name={locked ? 'lock' : 'lockOpen'} />
                 </button>
               </div>
             );

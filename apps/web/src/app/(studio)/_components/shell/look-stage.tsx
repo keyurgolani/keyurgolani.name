@@ -193,7 +193,7 @@ export function LookStage({ look, catalog, csrfToken, preview, showProblems }: L
               pickAll(next);
               // B takes the plate's whole selection, so the notice names every axis that moves (M2).
               say(
-                `B is now ${changeLine(catalog, state.selection, next) ?? nameOf(comparing.vary, next[comparing.vary])}. Nothing is saved until Save draft. ${undoHint}`,
+                `B is now ${changeLine(catalog, state.selection, next) ?? nameOf(comparing.vary, next[comparing.vary])}. ${undoHint}`,
               );
             }}
             onPin={(next) => {

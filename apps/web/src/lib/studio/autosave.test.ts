@@ -231,7 +231,10 @@ test('the save state shown follows what is unsaved, not only the last run', () =
     kind: 'saved',
     version: 9,
   });
-  assert.deepEqual(shownSaveState({ state: idle, unsaved: false, version: null, held: null }), idle);
+  assert.deepEqual(
+    shownSaveState({ state: idle, unsaved: false, version: null, held: null }),
+    idle,
+  );
   // Unsaved, nothing failed: on its way (text this browser kept, restored, before its save runs).
   assert.deepEqual(shownSaveState({ state: idle, unsaved: true, version: 9, held: null }), {
     kind: 'pending',
