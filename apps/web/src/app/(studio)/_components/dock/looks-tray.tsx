@@ -96,7 +96,7 @@ export function LooksTray({
           </button>
         </span>
       </div>
-      <div className="studio-tray__body">
+      <div className="studio-tray__body" role="region" aria-label="Looks to apply" tabIndex={0}>
         <ul className="studio-looks" aria-label="Looks">
           <li>
             <button

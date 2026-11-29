@@ -107,7 +107,8 @@ export function Tray({
       <p id={`${ids}-about`} className="studio-tray__about" hidden={!about}>
         {AXIS_LINES[axis]}
       </p>
-      <div className="studio-tray__body">
+      {/* A named scroll region with a Tab stop, so the keyboard scrolls it (WCAG 2.1.1). */}
+      <div className="studio-tray__body" role="region" aria-label={`${label} options`} tabIndex={0}>
         <AxisPicker
           axis={axis}
           catalog={catalog}

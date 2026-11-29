@@ -6493,8 +6493,9 @@ details[open] > summary .studio-info__chevron {
    bottom sheets over the stage. */
 @media (max-width: 47.99rem) and (max-width: 1023.98px),
   (max-height: 29.99rem) and (max-height: 599.98px) {
+  /* One row while it fits; at 200% text it wraps rather than push More off the screen. */
   .studio-topbar {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 0.375rem;
     min-block-size: 3rem;
     padding: 0.375rem 0.5rem;
@@ -6606,5 +6607,37 @@ details[open] > summary .studio-info__chevron {
     max-block-size: calc(100vh - 4rem);
     max-block-size: calc(100dvh - 4rem);
     overflow: auto;
+  }
+}
+
+/* A tray's pickers wrap into rows at any width, a phone's included: the tray's body scrolls, a
+   named region, so no card sits past the screen's edge in a strip (WCAG 1.4.10). */
+.studio-tray .studio-picker--compositions,
+.studio-tray .studio-picker--schemes,
+.studio-tray .studio-picker--type,
+.studio-tray .studio-picker--languages {
+  grid-auto-flow: row;
+  margin: 0;
+  padding-inline: 0;
+  overflow-x: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+@media (max-width: 47.99rem) and (max-width: 1023.98px),
+  (max-height: 29.99rem) and (max-height: 599.98px) {
+  .studio-tray .studio-picker--compositions,
+  .studio-tray .studio-thumbs,
+  .studio-tray .studio-scheme-grid {
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  }
+
+  .studio-tray .studio-picker--compositions {
+    display: grid;
+  }
+
+  .studio-tray .studio-thumbs > .studio-choice,
+  .studio-tray .studio-thumbs > .studio-pend-card {
+    width: auto;
   }
 }
