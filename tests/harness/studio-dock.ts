@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import type { App } from './fixtures';
-import { signIn } from './preview-grants';
+import { command, signIn } from './preview-grants';
 
 // The dock shell's helpers (Studio v1.1): sign in and open it, reach a section, and read the
 // save state and the status region, as the owner sees them.
@@ -211,3 +211,18 @@ export const workingPortfolio = (page: Page): Promise<string | null> =>
     };
     return body.data.draft?.documents.portfolio.sourceText ?? null;
   });
+
+/**
+ * Starts the working draft from the live revision through draft.create, as another tab would,
+ * and reloads Studio on it. Studio v1.1 has no Start a draft: its first edit starts the draft.
+ */
+export async function startDraft(page: Page): Promise<void> {
+  const csrf = await page.evaluate(async () => {
+    const response = await fetch('/api/studio/auth.session');
+    return ((await response.json()) as { data: { csrfToken: string } }).data.csrfToken;
+  });
+  const made = await command(page, csrf, 'draft.create', {});
+  expect(made.status, JSON.stringify(made.body)).toBe(200);
+  await page.reload();
+  await shellReady(page);
+}

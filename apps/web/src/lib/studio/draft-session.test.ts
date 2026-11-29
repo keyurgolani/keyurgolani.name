@@ -221,3 +221,37 @@ test('a load the store refused leaves the session loading with its error, and a 
   assert.equal(retried.phase, 'loading');
   assert.equal(retried.error, null);
 });
+
+test('with no draft, the live documents are the text to edit, and an edit makes them dirty', () => {
+  const live = sourceOf(draft(1));
+  const ready = run([
+    { type: 'loaded', draft: null, live: LIVE, journal: null, liveDocuments: live },
+  ]);
+  assert.deepEqual(ready.local, live);
+  assert.equal(isDirty(ready), false, 'the live text as it is has nothing to save');
+  assert.equal(expectedVersion(ready), null);
+  const edited = run([mine('schemaVersion: 3\n# mine\n')], ready);
+  assert.equal(isDirty(edited), true);
+  // The draft the first edit starts, saved with the edit, is clean.
+  const saved = run(
+    [{ type: 'save-started' }, { type: 'saved', draft: draft(2, 'schemaVersion: 3\n# mine\n') }],
+    edited,
+  );
+  assert.equal(isDirty(saved), false);
+  // A draft another tab started first meets the edit as a conflict; neither is lost.
+  const other = draft(1, 'schemaVersion: 3\n# theirs\n');
+  const met = run(
+    [
+      { type: 'save-started' },
+      {
+        type: 'conflicted',
+        theirs: { draftId: other.draftId, version: 1, documents: other.documents },
+      },
+    ],
+    edited,
+  );
+  assert.equal(met.conflict?.version, 1);
+  assert.equal(met.local?.portfolio.sourceText, 'schemaVersion: 3\n# mine\n');
+  const kept = run([{ type: 'keep-mine' }], met);
+  assert.equal(expectedVersion(kept), 1, 'Keep my changes saves over the draft they met');
+});

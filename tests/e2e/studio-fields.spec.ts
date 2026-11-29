@@ -2,7 +2,14 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { ownerApp } from '../harness/profile-matrix';
-import { contentDrawer, editAsFile, saveNow, saveState, shellReady } from '../harness/studio-dock';
+import {
+  contentDrawer,
+  editAsFile,
+  saveNow,
+  saveState,
+  shellReady,
+  startDraft,
+} from '../harness/studio-dock';
 import { openTask } from '../harness/studio-tasks';
 
 // The content task's structured fields over #3's working draft (#8, Slice
@@ -62,7 +69,7 @@ async function content(browser: Browser, origin: string): Promise<Page> {
   await page.goto('/studio#content');
   await shellReady(page);
   if ((await draftVersion(page)) === null) {
-    await page.getByRole('button', { name: 'Start a draft' }).click();
+    await startDraft(page);
   }
   await expect.poll(() => draftVersion(page)).not.toBeNull();
   return page;

@@ -114,7 +114,6 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     reload,
     retry,
     load,
-    start,
     keepMine,
     go,
     requestSignOut,
@@ -451,7 +450,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
 
   const drawer =
     ready && section === 'content' && !fileOpen ? (
-      session.draft && session.local ? (
+      // With no draft, the live revision's text: the first edit starts the draft (§5.4.4).
+      session.local ? (
         // A field's blur saves at once (§5.4.4).
         <div
           className="studio-drawer__fields"
@@ -476,20 +476,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         </div>
       ) : (
         <div className="studio-task__empty">
-          <p>
-            There is no working draft yet. Start one from the live revision to edit the portfolio
-            and site documents.
-          </p>
-          {canWrite ? (
-            <button
-              type="button"
-              className="studio-button"
-              aria-disabled={session.saving ? true : undefined}
-              onClick={() => void start()}
-            >
-              Start a draft
-            </button>
-          ) : null}
+          <p>Nothing is live yet, so there&apos;s no text to edit here.</p>
         </div>
       )
     ) : null;
@@ -507,7 +494,9 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         onBlur={() => void autosave.current?.flush()}
       />
     ) : (
-      <p className="studio-task__pending">There is no working draft to edit as file yet.</p>
+      <p className="studio-task__pending">
+        Nothing is live yet, so there&apos;s no text to edit as file.
+      </p>
     )
   ) : checksOpen ? (
     <ChecksPanel

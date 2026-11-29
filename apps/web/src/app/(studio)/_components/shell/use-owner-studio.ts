@@ -54,7 +54,7 @@ import { signedOutLocation, signOutWith } from '~/lib/studio/sign-out';
 import { appearanceOf, type AppearanceCatalog, type SiteEdit } from '~/lib/studio/appearance';
 import { foldAppearance } from '~/lib/studio/fold-appearance';
 import type { SaveResult } from '~/lib/studio/autosave';
-import type { DocumentName } from '~/lib/studio/documents';
+import type { DocumentName, SourceDocuments } from '~/lib/studio/documents';
 import type { DrawerHandle } from '../dock/content-drawer';
 import type { ContentShape } from '~/lib/studio/content-shape';
 import type { FindingView } from '~/lib/studio/findings';
@@ -365,11 +365,32 @@ export function useOwnerStudio({
       removeEntry(store, found.tabId, now);
     }
     editedAt.current = found?.savedAt ?? null;
+    // With no draft, the live revision's documents are the text to edit: the first edit
+    // starts the draft with it (Studio v1.1, §5.4.4).
+    let liveDocuments: SourceDocuments | null = null;
+    const liveRevisionId = live.kind === 'read' ? live.value.liveRevisionId : null;
+    if (draft.value === null && liveRevisionId && isOwnerBackend(from)) {
+      const revision = await from.revision(liveRevisionId);
+      if (leavingNow()) return;
+      if (revision.kind === 'read' && revision.value) {
+        const { portfolio, site, media } = revision.value.documents;
+        const own = (document: { format: 'yaml' | 'json'; sourceText: string }) => ({
+          format: document.format,
+          sourceText: document.sourceText,
+        });
+        liveDocuments = {
+          portfolio: own(portfolio),
+          site: own(site),
+          ...(media ? { media: own(media) } : {}),
+        };
+      }
+    }
     dispatch({
       type: 'loaded',
       draft: draft.value,
       live: live.kind === 'read' ? live.value : null,
       journal: found,
+      liveDocuments,
     });
   }, []);
 
@@ -559,10 +580,12 @@ export function useOwnerStudio({
     const current = latest.current;
     const version = over ?? expectedVersion(current);
     const sent = documents ?? current.local;
-    if (!backend || !current.draft || !sent || version === null || current.saving) return null;
+    // Keep my changes over a draft another tab started while this one had none: the draft met.
+    const target = current.draft ?? (over !== undefined ? current.conflict : null);
+    if (!backend || !target || !sent || version === null || current.saving) return null;
     dispatch({ type: 'save-started' });
     const result = await backend.saveDraft({
-      draftId: current.draft.draftId,
+      draftId: target.draftId,
       expectedVersion: version,
       documents: sent,
     });
@@ -728,14 +751,80 @@ export function useOwnerStudio({
   }
 
   /**
+   * The first text edit, with no draft yet (Studio v1.1, §5.4.4): starts the working draft from
+   * the live revision through draft.create, then saves the edited documents, the Look's edits
+   * made in their text, over the version it started at, as startAndApply does for a pick. When
+   * another tab started one first, nothing is written over it: this tab's text meets it as a
+   * conflict, and the owner keeps one or the other.
+   */
+  async function startAndSave(edits: SiteEdit[]): Promise<SaveResult | null> {
+    const current = latest.current;
+    if (!backend || current.draft || current.saving || !current.local || !isDirty(current))
+      return null;
+    const folded =
+      edits.length > 0
+        ? foldAppearance(current.local, edits)
+        : ({ ok: true, documents: current.local } as const);
+    if (!folded.ok) return { ok: false, reason: folded.message };
+    dispatch({ type: 'save-started' });
+    const started = await backend.startDraft();
+    if (started.kind === 'conflict') {
+      const theirs = await backend.workingDraft();
+      if (theirs.kind === 'read' && theirs.value) {
+        const { draftId, version, documents } = theirs.value;
+        dispatch({ type: 'conflicted', theirs: { draftId, version, documents } });
+        return { ok: false, reason: `version ${version} was saved first` };
+      }
+      await load(backend);
+      return { ok: false, reason: 'a draft was started in another tab first' };
+    }
+    if (started.kind === 'failed') {
+      dispatch({ type: 'failed', error: started.message });
+      return { ok: false, reason: started.message };
+    }
+    if (started.kind !== 'saved') return { ok: false, reason: 'the session ended' };
+    if (edits.length > 0) {
+      editedAt.current = Date.now();
+      dispatch({ type: 'edited', name: 'site', sourceText: folded.documents.site.sourceText });
+    }
+    const result = await backend.saveDraft({
+      draftId: started.draft.draftId,
+      expectedVersion: started.draft.version,
+      documents: folded.documents,
+    });
+    switch (result.kind) {
+      case 'saved':
+        setOwnSaves((now) =>
+          new Map(now)
+            .set(`${started.draft.draftId}:${started.draft.version}`, 'text')
+            .set(`${result.draft.draftId}:${result.draft.version}`, 'text'),
+        );
+        dispatch({ type: 'saved', draft: result.draft });
+        return { ok: true, version: result.draft.version };
+      case 'conflict':
+        // Another tab saved over the draft as it started: the same conflict a save meets.
+        dispatch({ type: 'saved', draft: started.draft });
+        dispatch({ type: 'conflicted', theirs: result.theirs });
+        return { ok: false, reason: `version ${result.theirs.version} was saved first` };
+      case 'failed':
+        // The draft started; the text is still unsaved, and the next run saves it over it.
+        dispatch({ type: 'saved', draft: started.draft });
+        dispatch({ type: 'failed', error: result.message });
+        return { ok: false, reason: result.message };
+      case 'signed-out':
+        return { ok: false, reason: 'the session ended' };
+    }
+  }
+
+  /**
    * Autosave's one write (Studio v1.1, §5.4.4): the Look's edits and any unsaved text, over the
    * draft in one write, or the draft started from the live revision with them; null when there's
    * nothing to write. Quiet: autosave's save state says what happened.
    */
   async function saveLook(edits: SiteEdit[]): Promise<SaveResult | null> {
-    return latest.current.draft
-      ? saveTogether(edits, { quiet: true })
-      : startAndApply(edits, { quiet: true });
+    if (latest.current.draft) return saveTogether(edits, { quiet: true });
+    // The first edit: text (with any picks made in it) starts the draft with it; picks alone apply.
+    return isDirty(latest.current) ? startAndSave(edits) : startAndApply(edits, { quiet: true });
   }
 
   /** Which of this tab's own saves made a draft version: its look alone, or its text too; null for another's. */

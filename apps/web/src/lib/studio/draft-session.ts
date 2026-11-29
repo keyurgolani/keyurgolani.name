@@ -15,6 +15,10 @@ import type { JournalEntry } from './journal';
 // base, so the next save goes on top of it with its version; take theirs
 // puts the newer version in the editor and lets this tab's text go. Until
 // then both versions stay recoverable.
+//
+// With no draft, the editor holds the live revision's documents (Studio
+// v1.1, §5.4.4): the first edit starts the draft with it, so nothing is
+// written until there's something to write.
 
 export type SessionPhase = 'loading' | 'ready' | 'expired';
 
@@ -38,6 +42,8 @@ export interface DraftSession {
   /** The last request's failure, in words, or null. */
   readonly error: string | null;
   readonly live: LiveState | null;
+  /** The live revision's documents, which the editor starts from while there's no draft. */
+  readonly liveDocuments: SourceDocuments | null;
 }
 
 export const INITIAL_SESSION: DraftSession = Object.freeze({
@@ -50,6 +56,7 @@ export const INITIAL_SESSION: DraftSession = Object.freeze({
   saving: false,
   error: null,
   live: null,
+  liveDocuments: null,
 });
 
 export type SessionAction =
@@ -59,6 +66,8 @@ export type SessionAction =
       readonly draft: StudioDraft | null;
       readonly live: LiveState | null;
       readonly journal: JournalEntry | null;
+      /** With no draft, the live revision's documents, to edit until the first edit starts one. */
+      readonly liveDocuments?: SourceDocuments | null;
     }
   | { readonly type: 'edited'; readonly name: DocumentName; readonly sourceText: string }
   | { readonly type: 'save-started' }
@@ -80,10 +89,11 @@ export type SessionAction =
   | { readonly type: 'live'; readonly live: LiveState | null }
   | { readonly type: 'expired' };
 
-/** Whether the editor holds text the store's draft doesn't. */
+/** Whether the editor holds text the store's draft doesn't, or, with no draft, the live revision. */
 export function isDirty(session: DraftSession): boolean {
   if (session.local === null) return false;
-  if (session.draft === null) return true;
+  if (session.draft === null)
+    return session.liveDocuments === null || !sameDocuments(session.local, session.liveDocuments);
   return !sameDocuments(session.local, sourceOf(session.draft));
 }
 
@@ -111,12 +121,14 @@ export function draftSession(session: DraftSession, action: SessionAction): Draf
       // saved since, so it's the same conflict a save would meet, and the
       // owner resolves it before anything saves.
       const behind = kept !== null && kept.baseVersion !== draft?.version;
+      const liveDocuments = draft ? null : (action.liveDocuments ?? null);
       return {
         ...INITIAL_SESSION,
         phase: 'ready',
         draft,
         live,
-        local: kept ? kept.documents : saved,
+        liveDocuments,
+        local: kept ? kept.documents : (saved ?? liveDocuments),
         restored: kept !== null,
         conflict: behind ? draft : null,
         orphan: journal && journal.draftId !== draft?.draftId ? journal : null,

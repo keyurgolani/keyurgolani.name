@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
-import { seedDraft } from '../harness/preview-grants';
+import { publish, seedDraft } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
-import { openDockStudio, saveNow, saveState } from '../harness/studio-dock';
+import { openDockStudio, saveNow, saveState, workingPortfolio } from '../harness/studio-dock';
 import { grantFrame, stage } from '../harness/studio-preview';
 
 // Content in the dock shell (Studio v1.1, §5.4.1): a drawer of the site's sections. Its list is
@@ -136,7 +136,9 @@ test(
     // First in the entry, before its fields; and nothing over the list of sections.
     const [list, body] = await Promise.all([
       drawer(page).locator('.studio-drawer__findings').boundingBox(),
-      drawer(page).getByLabel(/^Body\b/).boundingBox(),
+      drawer(page)
+        .getByLabel(/^Body\b/)
+        .boundingBox(),
     ]);
     expect(list!.y).toBeLessThan(body!.y);
     await drawer(page).getByRole('link', { name: 'All sections' }).click();
@@ -209,5 +211,64 @@ test(
       true,
     );
     await expect(stage(page)).toBeAttached();
+  },
+);
+
+/** A live revision of `name`'s portfolio and no working draft, as after a publish. */
+async function liveOnly(app: Parameters<typeof seedDraft>[0], name: string) {
+  await publish(app, await seedDraft(app, name, SITE, portfolio(name)));
+}
+
+test(
+  "with no draft, Content shows the live revision's fields, and the first edit starts the draft with it",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await liveOnly(app, 'Rowan Live');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDockStudio(page, app, secret.password, '#content/you');
+    await expect(drawer(page).getByRole('heading', { name: 'You', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /start a draft/i })).toHaveCount(0);
+    const tagline = drawer(page).getByLabel('Tagline', { exact: true });
+    await expect(tagline).toHaveValue('Draws calm maps.');
+    await expect(tagline).toBeEditable();
+    expect(await workingPortfolio(page)).toBeNull();
+    await tagline.fill('Draws calmer maps.');
+    await saveNow(page);
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
+    await expect
+      .poll(async () => (await workingPortfolio(page)) ?? '')
+      .toContain('Draws calmer maps.');
+  },
+);
+
+test(
+  'a first text edit while another tab started the draft writes nothing over it and keeps the text as a conflict',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await liveOnly(app, 'Rowan Race');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDockStudio(page, app, secret.password, '#content/you');
+    const tagline = drawer(page).getByLabel('Tagline', { exact: true });
+    await expect(tagline).toHaveValue('Draws calm maps.');
+    // Another tab starts the draft, and saves its own text, before this one's first edit.
+    await seedDraft(
+      app,
+      'Rowan Race',
+      SITE,
+      portfolio('Rowan Race').replace('Draws calm maps.', 'Their tagline.'),
+    );
+    await tagline.fill('My tagline.');
+    await saveNow(page);
+    const panel = page.getByRole('region', { name: /^Version \d+ was saved first$/ });
+    await expect(panel).toBeVisible();
+    await expect(saveState(page)).toContainText('Not saved');
+    // Theirs stays the store's, and this tab's text stays here.
+    expect(await workingPortfolio(page)).toContain('Their tagline.');
+    await expect(tagline).toHaveValue('My tagline.');
+    // Keep my changes saves this tab's text over the draft it met.
+    await panel.getByRole('button', { name: 'Keep my changes' }).click();
+    await expect(panel).toBeHidden();
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
+    await expect.poll(async () => (await workingPortfolio(page)) ?? '').toContain('My tagline.');
   },
 );

@@ -2,7 +2,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { ownerApp } from '../harness/profile-matrix';
-import { editAsFile, saveNow, saveState, shellReady } from '../harness/studio-dock';
+import { editAsFile, saveNow, saveState, shellReady, startDraft } from '../harness/studio-dock';
 
 // The Owner Studio shell over #3's working draft (#8, Slice 1), against the
 // built server with the password provider: the seven tasks and the textual
@@ -58,7 +58,7 @@ async function content(page: Page): Promise<number> {
   await page.goto('/studio#content');
   await shellReady(page);
   if ((await workingVersion(page)) === null) {
-    await page.getByRole('button', { name: 'Start a draft' }).click();
+    await startDraft(page);
   }
   await expect.poll(() => workingVersion(page)).not.toBeNull();
   // This spec edits the text: Edit as file, whose place in the URL a reload keeps.
