@@ -1,5 +1,6 @@
 'use client';
 
+import type { ContentShape } from '~/lib/studio/content-shape';
 import { useEffect, useState } from 'react';
 import type { DemoBackend } from '~/lib/demo/browser-backend';
 import { browserStorage, demoStore } from '~/lib/demo/storage';
@@ -28,6 +29,8 @@ export interface DemoShellProps {
   readonly policy: StudioPolicy;
   readonly setup: {
     readonly catalog: AppearanceCatalog;
+    /** The content schema as Studio reads it (Studio v1.1, §5.4.5), for Demo's list editors. */
+    readonly content?: ContentShape;
     readonly schemeModes: SchemeModes;
     readonly unit: { readonly revisionId: string; readonly documents: StudioDraft['documents'] };
     readonly defaults: DemoSelection;

@@ -56,6 +56,7 @@ import { foldAppearance } from '~/lib/studio/fold-appearance';
 import type { SaveResult } from '~/lib/studio/autosave';
 import type { DocumentName } from '~/lib/studio/documents';
 import type { DrawerHandle } from '../dock/content-drawer';
+import type { ContentShape } from '~/lib/studio/content-shape';
 import type { FindingView } from '~/lib/studio/findings';
 import { SIGN_OUT_IDLE, type SignOutState } from './sign-out';
 import type { PreviewSetup } from './use-look-state';
@@ -150,6 +151,8 @@ export interface StudioShellProps {
   preview: PreviewSetup | null;
   /** The discard /studio found owed as it rendered (row 88c-RC2), or null. */
   pendingDiscard?: PendingDiscard | null;
+  /** The content schema as Studio reads it (Studio v1.1, §5.4.5), for the list editors. */
+  content: ContentShape;
 }
 
 /** Owner Studio's state and actions, under the names StudioShell gave them. */
@@ -159,6 +162,7 @@ export function useOwnerStudio({
   appearance,
   preview,
   pendingDiscard = null,
+  content,
 }: StudioShellProps) {
   // Before any effect reads the journal: the first render sets what storage() applies.
   useState(() => {
@@ -896,6 +900,7 @@ export function useOwnerStudio({
     csrfToken,
     policy,
     appearance,
+    content,
     preview,
     tasks,
     task,

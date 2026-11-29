@@ -31,6 +31,7 @@ export function StudioEntry(props: StudioEntryProps) {
       csrfToken={props.csrfToken}
       policy={props.policy}
       appearance={props.appearance}
+      content={props.content}
       preview={props.preview}
       pendingDiscard={props.pendingDiscard}
     />

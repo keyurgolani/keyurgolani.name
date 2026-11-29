@@ -45,10 +45,19 @@ const OWNER = {
   ],
 };
 
+/** No content shape: the shell's markup before a draft loads draws no list. */
+const NO_CONTENT = { portfolio: { kind: 'object' as const, fields: [] }, sections: {} };
+
 async function markup(): Promise<string> {
   const { StudioShell } = await import('./studio-shell');
   const shell = renderToStaticMarkup(
-    <StudioShell csrfToken="csrf-token" policy={OWNER} appearance={CATALOG} preview={null} />,
+    <StudioShell
+      csrfToken="csrf-token"
+      policy={OWNER}
+      appearance={CATALOG}
+      content={NO_CONTENT}
+      preview={null}
+    />,
   );
   return `${shell}\n`;
 }
@@ -65,7 +74,13 @@ const signOutForm = (html: string) =>
 test('Sign out is a form post to auth.logout from the first byte, so it signs out before the shell hydrates and without JavaScript, its discard choice for no-JS alone (row 88c-RC2)', async () => {
   const { StudioShell } = await import('./studio-shell');
   const shell = renderToStaticMarkup(
-    <StudioShell csrfToken="csrf-token" policy={OWNER} appearance={CATALOG} preview={null} />,
+    <StudioShell
+      csrfToken="csrf-token"
+      policy={OWNER}
+      appearance={CATALOG}
+      content={NO_CONTENT}
+      preview={null}
+    />,
   );
   const form = signOutForm(shell);
   assert.notEqual(form, '', 'the shell renders Sign out as a form');

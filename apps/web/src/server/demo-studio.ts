@@ -1,3 +1,5 @@
+import type { ContentShape } from '~/lib/studio/content-shape';
+import { contentShape } from './content-shape';
 import 'server-only';
 import { findPack, type AppearanceRegistry } from '@portfolio/appearance';
 import { APPEARANCE_REGISTRY } from '~/lib/appearance-registry';
@@ -22,6 +24,8 @@ import { appearanceCatalog } from './studio-appearance';
 
 export interface DemoStudioSetup {
   readonly catalog: AppearanceCatalog;
+  /** The content schema as Studio reads it (Studio v1.1, §5.4.5), for Demo's list editors. */
+  readonly content: ContentShape;
   readonly schemeModes: Readonly<Record<string, readonly string[]>>;
   readonly unit: { readonly revisionId: string; readonly documents: StudioDraft['documents'] };
   readonly defaults: Readonly<Record<CatalogAxis, string>>;
@@ -96,6 +100,7 @@ export async function demoStudioSetup(
   const defaults = selectionOf(live.unit?.site);
   return {
     catalog,
+    content: contentShape(),
     schemeModes,
     unit: {
       revisionId: live.revisionId ?? 'sample',
