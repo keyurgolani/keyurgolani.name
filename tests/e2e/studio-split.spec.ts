@@ -6,6 +6,7 @@ import { ownerApp } from '../harness/profile-matrix';
 import { frameElement, grantFrame, stage } from '../harness/studio-preview';
 import {
   checkedIn,
+  familyChips,
   openTask,
   optionsIn,
   pick,
@@ -1301,9 +1302,12 @@ for (const [width, height] of [
       const name = `Rowan Cinema ${width}`;
       await open(page, app, name, WITH_HERO(name));
       const composition = picker(page, 'Composition the site shows');
-      // Every family: past 8 ready the picker opens on the checked one's (Print, here).
+      // Every family: the picker opens on All, however many are ready (v1.1 G2).
       await reveal(composition);
-      await showAllFamilies(composition);
+      await expect(familyChips(composition).getByRole('button', { name: /^All/ })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
       expect(await readyIn(composition)).toContain('horizontal-cinema');
       // Picked in the rail, never a click into the stage, so the frame is visible and not focused.
       await pick(composition, 'horizontal-cinema');
@@ -1329,9 +1333,12 @@ test(
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, app, 'Rowan Orbits');
     const composition = picker(page, 'Composition the site shows');
-    // Every family: past 8 ready the picker opens on the checked one's (Print, here).
+    // Every family: the picker opens on All, however many are ready (v1.1 G2).
     await reveal(composition);
-    await showAllFamilies(composition);
+    await expect(familyChips(composition).getByRole('button', { name: /^All/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(await readyIn(composition)).toContain('kinetic-cosmos');
     await pick(composition, 'kinetic-cosmos');
     await expect.poll(() => inFrame(page, 'data-variant')).toBe('kinetic-cosmos');

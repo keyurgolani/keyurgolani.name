@@ -439,10 +439,8 @@ function SchemePicker({
       accessible: where.accessible,
     };
   });
-  const current = placed.find((option) => option.id === value);
-  const [character, setCharacter] = useState<string>(() =>
-    current?.family && current.family !== 'generated' ? current.family : ALL,
-  );
+  // Every picker opens on All (v1.1 G2); a chip narrows it from there.
+  const [character, setCharacter] = useState<string>(ALL);
   const searching = query.trim() !== '';
   const shownCharacter = searching ? ALL : character;
   const byName = (a: CatalogOption, b: CatalogOption) => a.name.localeCompare(b.name, 'en');
@@ -821,8 +819,7 @@ function TypePicker({
   extra: readonly ChoiceOption[];
   options: readonly CatalogOption[];
 }) {
-  const current = options.find((option) => option.id === value);
-  const [style, setStyle] = useState<string>(() => rowOf(current)?.style ?? ALL);
+  const [style, setStyle] = useState<string>(ALL);
   const styled = options.map((option) => ({ ...option, family: rowOf(option)?.style ?? null }));
   const byName = (a: CatalogOption, b: CatalogOption) => a.name.localeCompare(b.name, 'en');
   const shown = found(styled, { family: style, query: '' }, value);
@@ -1247,11 +1244,7 @@ function LanguageList({
 }) {
   const ids = useId();
   const [query, setQuery] = useState('');
-  const current = options.find((option) => option.id === value);
-  const [family, setFamily] = useState(() => {
-    const id = current?.family;
-    return FAMILIES.designLanguage.some((each) => each.id === id) ? (id as string) : ALL;
-  });
+  const [family, setFamily] = useState<string>(ALL);
   const searching = query.trim() !== '';
   const sorted = quietToLoud(options, (option) => loudness(option.specimen ?? null));
   const shown = found(sorted, { family, query }, value);
@@ -1675,14 +1668,10 @@ function CompositionPicker({
   onCompare?: () => void;
 }) {
   const options = compositionOptions(catalog);
-  const ready = options.filter((option) => !inProgress(option));
   const pending = options.filter((option) => inProgress(option));
   const counts = compositionFamilyCounts(options);
-  const current = options.find((option) => option.id === value);
-  // Open on All while every ready composition fits (8 or fewer), else on the current's family.
-  const [family, setFamily] = useState<string>(() =>
-    ready.length <= 8 || !current?.family ? ALL : current.family,
-  );
+  // Open on All, however many are ready (v1.1 G2).
+  const [family, setFamily] = useState<string>(ALL);
   const [later, setLater] = useState(false);
   const { shownReady, shownPending, away, held, lead, behind } = compositionView(
     options,

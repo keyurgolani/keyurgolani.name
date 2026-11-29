@@ -65,12 +65,6 @@ export function familyCounts(
   return [{ id: ALL, label: 'All', count: options.length }, ...families];
 }
 
-/** The family an option is in, or All when it has none the axis lists. */
-export function familyOf(axis: FamilyAxis, option: CatalogOption | undefined): string {
-  const id = option?.family;
-  return FAMILIES[axis].some((family) => family.id === id) ? (id as string) : ALL;
-}
-
 /** Whether `option` matches a search: every word, in its name, id, tier or description. */
 export function matchesQuery(option: CatalogOption, query: string): boolean {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);

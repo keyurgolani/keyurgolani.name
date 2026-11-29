@@ -652,9 +652,10 @@ test("the typography picker shows each web-font pack as its two stills and the s
       unoffered={() => null}
     />,
   );
-  // The style chips open on the current pack's style: Swiss Grotesque is a sans.
+  // The style chips open on All (v1.1 G2), Swiss Grotesque's Sans among them, unpressed.
   assert.match(markup, /aria-label="Type styles"/);
-  assert.match(markup, /aria-pressed="true">Sans<span class="studio-family__count">\d+</);
+  assert.match(markup, /aria-pressed="true">All<span class="studio-family__count">\d+</);
+  assert.match(markup, /aria-pressed="false">Sans<span class="studio-family__count">\d+</);
   assert.match(
     markup,
     /class="studio-group__name">Web fonts <span class="studio-group__count">\d+</,
@@ -772,7 +773,7 @@ test('the schemes run by character under All, Earthy, Neutral and Vivid, each wi
   const total = heads.reduce((sum, head) => sum + Number(head.split(' ')[1]), 0);
   assert.equal(total, options.length);
   assert.match(all, /class="studio-scheme__tag">Accessible</);
-  // The chips count each character, and open on the current one's.
+  // The chips count each character, and open on All (v1.1 G2), not on the current one's.
   const warm = renderToStaticMarkup(
     <AxisPicker
       axis="colorScheme"
@@ -783,8 +784,9 @@ test('the schemes run by character under All, Earthy, Neutral and Vivid, each wi
       unoffered={() => null}
     />,
   );
-  assert.match(warm, /aria-pressed="true">Earthy<span class="studio-family__count">\d+</);
-  assert.match(warm, /<div class="studio-listhead"><span>Earthy<\/span>/);
+  assert.match(warm, /aria-pressed="true">All<span class="studio-family__count">\d+</);
+  assert.match(warm, /aria-pressed="false">Earthy<span class="studio-family__count">\d+</);
+  assert.doesNotMatch(warm, /<div class="studio-listhead"><span>Earthy<\/span>/);
 });
 
 test("under a family chip that isn't its own, the checked composition leads the view, in the group, so it stays the Tab stop and an arrow steps from it (M1)", () => {
@@ -833,4 +835,30 @@ test("a chip row fades only at an end with more past it, so a chip at an end tha
   // A right-to-left row scrolls by negative offsets.
   assert.equal(scrollEdges(-81, 319, 400), 'start');
   assert.equal(scrollEdges(-40, 319, 400), 'both');
+});
+
+test('every picker opens on All, whatever the current option and however many are ready (G2)', () => {
+  const catalog = appearanceCatalog();
+  for (const [axis, value] of [
+    ['variant', 'editorial-evidence'], // 16 ready, past the old 8
+    ['colorScheme', 'warm-parchment'], // Earthy
+    ['typography', 'humanist-ui'], // Sans
+    ['designLanguage', 'platform-neutral'], // Quiet
+  ] as const) {
+    const html = renderToStaticMarkup(
+      <AxisPicker
+        axis={axis}
+        catalog={catalog}
+        label={axis}
+        value={value}
+        onChange={() => {}}
+        unoffered={() => null}
+      />,
+    );
+    assert.match(
+      html,
+      /aria-pressed="true">All<span class="studio-family__count">/,
+      `${axis} opens on All`,
+    );
+  }
 });

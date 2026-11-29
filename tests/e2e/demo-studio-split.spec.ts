@@ -61,8 +61,8 @@ test(
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page);
     const group = composition(page);
-    // Under All, every family: with more than 8 ready the picker opens on the checked one's
-    // family, where that family's ones in progress follow its drawings in the group.
+    // Under All, every family: the picker opens on All (v1.1 G2), and showAllFamilies holds it
+    // there whatever an earlier chip chose.
     await reveal(group);
     await showAllFamilies(group);
     // The picker: its radio group, which holds the ready ones alone, so its checked radio is its

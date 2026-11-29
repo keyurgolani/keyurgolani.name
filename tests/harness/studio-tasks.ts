@@ -81,11 +81,11 @@ export const checkedIn = (group: Locator) =>
   group.locator('label:has(> input:checked)').getAttribute('data-option');
 
 /**
- * Before the composition picker is read, every family in it, as pick() does: with more than 8
- * compositions ready it opens on the checked one's family (pickers.tsx), so a read of the open
- * family alone misses the rest (demo-studio-compare's grid of four counted 3 of 14). Its section
- * opens first, as for a pick. One out of reach, a phone's sheet on another tab with no section to
- * open, reads as it stands. Any other picker has no families and reads as it stands.
+ * Before the composition picker is read, every family in it, as pick() does: it opens on All
+ * (v1.1 G2), but a family chip picked earlier narrows it, and a read of one family alone misses
+ * the rest (demo-studio-compare's grid of four counted 3 of 14). Its section opens first, as for
+ * a pick. One out of reach, a phone's sheet on another tab with no section to open, reads as it
+ * stands. Any other picker has no families and reads as it stands.
  */
 async function underAll(group: Locator): Promise<void> {
   const box = group.locator(
@@ -133,13 +133,18 @@ export async function reveal(group: Locator): Promise<void> {
  * than 8 compositions ready the picker opens on the current one's family (pickers.tsx), so one
  * from another family isn't in the group until All is pressed. Nothing when it has no chips.
  */
-export async function showAllFamilies(group: Locator): Promise<void> {
+/** The composition picker's family chips, the nearest group of them around `group`. */
+export function familyChips(group: Locator): Locator {
   const name = 'Layout families, ready ones';
-  const chips = group
+  return group
     .locator('xpath=ancestor::*')
     .filter({ has: group.page().getByRole('group', { name, exact: true }) })
     .last()
     .getByRole('group', { name, exact: true });
+}
+
+export async function showAllFamilies(group: Locator): Promise<void> {
+  const chips = familyChips(group);
   if ((await chips.count()) === 0) return;
   const all = chips.getByRole('button', { name: /^All/ });
   if ((await all.getAttribute('aria-pressed')) !== 'true') await all.click();

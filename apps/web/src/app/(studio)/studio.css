@@ -5833,12 +5833,17 @@ details[open] > summary .studio-info__chevron {
   }
 }
 
-/* A phone on its side: the strip's drawings a size smaller, so one shows whole in the sheet
-   under its tabs (P1-B). */
+/* A phone on its side: the strip's drawings a size smaller, and each card its name alone (the
+   signature line goes, as v1.1's cards show names), so one shows whole in the sheet under its
+   tabs (P1-B), whichever cards the strip opens on now that it opens on All. */
 @media (max-height: 29.99rem) and (max-height: 599.98px) {
   .studio-thumbs > .studio-choice,
   .studio-thumbs > .studio-pend-card {
     width: 7rem;
+  }
+
+  .studio-thumbs .studio-choice__sub {
+    display: none;
   }
 }
 
