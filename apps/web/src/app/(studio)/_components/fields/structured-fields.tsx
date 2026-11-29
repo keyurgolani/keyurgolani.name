@@ -57,7 +57,7 @@ export function StructuredFields({
   onEdit: (name: DocumentName, sourceText: string) => void;
   onSave: () => void;
   onSource: () => void;
-  /** Whether Save draft is a bar's, outside this form, as the split has it. */
+  /** Whether the shell saves, so the form draws no Save draft: the dock shell autosaves (v1.1). */
   saveInBar?: boolean;
   /** The groups to show, by key: a drawer entry's (Studio v1.1, §5.4.1). All of them when absent. */
   only?: readonly string[];
@@ -203,7 +203,7 @@ export function StructuredFields({
         />
       ))}
       <div className="studio-source__actions">
-        {/* In the split, Save draft is the top bar's, so there's one. */}
+        {/* The dock shell autosaves, so there's no Save draft in the form. */}
         {saveInBar ? null : (
           <button
             type="submit"

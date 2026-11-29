@@ -21,8 +21,8 @@ import { Icon } from '../split/icons';
 
 // The workspace's publish confirmation (the round 4 design review's P1-9, the
 // Studio mockup's studio-owner-publish, brief §3.2 and dossier 3.7): Publish
-// in the top bar asks here first, over the split, rather than leaving for the
-// Publish history task. It names the draft version, the live revision, and
+// in the top bar asks here first, over the stage, rather than leaving for
+// History. It names the draft version, the live revision, and
 // what replaces it, what visitors will see change, and the checks on that
 // version, and its Publish stays off, with the reason, until they pass. The
 // move is the history task's: one idempotency key for this confirmation, the

@@ -109,7 +109,7 @@ Both answer the site's other names with a permanent redirect to the one origin. 
 
 ## The owner profile
 
-`compose.owner.yml` runs the `owner` profile: Studio at `/studio`, where you edit drafts and publish revisions, for one person, you, signed in with a password. It is never the default, and it starts only with the password's hash in place. The server never holds the password; it checks each sign-in against a scrypt hash in `secrets/owner_password_hash`, a file only the server's user can read.
+`compose.owner.yml` runs the `owner` profile: Studio at `/studio`, where you edit the site and publish it, for one person, you, signed in with a password. Studio saves each change to a draft as you make it, with no Save button, and nothing you change reaches the site until you press Publish. It is never the default, and it starts only with the password's hash in place. The server never holds the password; it checks each sign-in against a scrypt hash in `secrets/owner_password_hash`, a file only the server's user can read.
 
 1. Write the hash with the image itself. `hash-password` asks for the password twice, 15 to 256 characters, with echo off, and never takes it as an argument:
 

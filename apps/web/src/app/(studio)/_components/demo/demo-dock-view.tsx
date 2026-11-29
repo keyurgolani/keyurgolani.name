@@ -30,13 +30,14 @@ import { ContentTask } from './demo-content';
 import { DemoStage } from './demo-stage';
 import { useDemoStudio, type DemoStudioProps, type DemoStudioState } from './use-demo-studio';
 
-// Demo Studio in the dock shell (Studio v1.1, §5.7), behind ?shell=dock until the flip: Look and
+// Demo Studio in the dock shell (Studio v1.1, §5.7), its only view since Phase 2's flip: Look and
 // Content, no History; the mark's tag the sandbox line; Undo, Redo and the widths; no save state,
 // Publish or Sign out. More holds Share, Export setup, Reset demo, the content source, Reduced
-// motion and Open full window. Look is the owner's dock over Demo's own catalog: Roll and Looks
-// over Demo's looks and scheme modes, the five trays, and locks this browser keeps under Demo's
-// own key, which Reset demo clears; Compare from the Layout tray. Content's drawer is the
-// import and the export. It renders useDemoStudio's state, as the split does.
+// motion, Open full window and About this setup. Look is the owner's dock over Demo's own
+// catalog: Roll and Looks over Demo's looks and scheme modes, the five trays, and locks this
+// browser keeps under Demo's own key, which Reset demo clears; Compare from the Layout tray.
+// Content's drawer is the fields and lists, the import and the export. It renders
+// useDemoStudio's state.
 
 /** Demo's two sections, by the task names its URLs have always had. */
 const DEMO_SECTIONS = Object.freeze([

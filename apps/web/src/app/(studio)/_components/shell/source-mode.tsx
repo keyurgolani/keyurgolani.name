@@ -28,7 +28,7 @@ export function SourceMode({
   saving: boolean;
   onEdit: (name: DocumentName, sourceText: string) => void;
   onSave: () => void;
-  /** Whether Save draft is a bar's, outside this form, as the split has it. */
+  /** Whether the shell saves, so the form draws no Save draft: the dock shell autosaves (v1.1). */
   saveInBar?: boolean;
 }) {
   const blocked = readOnly || saving || !dirty;
@@ -74,7 +74,7 @@ export function SourceMode({
         );
       })}
       <div className="studio-source__actions">
-        {/* In the split, Save draft is the top bar's, so there's one. */}
+        {/* The dock shell autosaves, so there's no Save draft in the form. */}
         {saveInBar ? null : (
           <button
             type="submit"

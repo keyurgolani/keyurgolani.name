@@ -49,10 +49,10 @@ import { VisitorsPanel } from './visitors-panel';
 
 // Owner Studio in the dock shell (Studio v1.1, §5.1–5.6): one top bar over the preview, the
 // three sections Look, Content and History, and the Look's dock. It renders useOwnerStudio's
-// state, the same session, journal, backend and Sign out as the classic view, and the Look's
-// state from useLookState, the same picks, undo and frame. The section follows the URL as the
-// classic tasks do (useOwnerStudio's task: #look is Appearance's), so a task link from before
-// v1.1 lands where it means.
+// state, its session, journal, backend and Sign out, and the Look's state from useLookState,
+// its picks, undo and frame. The section follows the URL as the tasks before v1.1 did
+// (useOwnerStudio's task: #look is Appearance's), so a task link from before v1.1 lands where
+// it means.
 
 // Publish history loads with its section, never with the rest of /studio.
 const HistoryTask = dynamic(
@@ -346,7 +346,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   );
 
   // What shows before the session is ready: loading, a part that didn't arrive, a draft that
-  // didn't read, or the session ended. The same words and controls as the classic view.
+  // didn't read, or the session ended. The same words and controls as before v1.1.
   const waiting = ready ? null : failedToLoad ? (
     <div className="studio-alert" role="alert">
       <p>

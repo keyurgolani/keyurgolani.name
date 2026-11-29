@@ -168,20 +168,20 @@ Motion-first liquid: saturated inks pour off the edges of a full-bleed field beh
 
 ## Demo Studio
 
-Demo Studio edits the sample in the browser: a rail of pickers for each appearance axis beside a live stage of the page.
+Demo Studio edits the sample in the browser: the site fills the screen over a dock of Roll, Looks and the five settings, each opening a tray of every option.
 
 <p><img src="docs/screenshots/61-studio-first-view-1440.png" width="73%" alt="Demo Studio, first view">
 <img src="docs/screenshots/65-studio-first-view-390.png" width="21%" alt="Demo Studio at 390"></p>
 
-The composition picker under All, each composition with its own thumbnail:
+The Layout tray under All families, each layout with its own thumbnail:
 
-<p><img src="docs/screenshots/62-studio-compositions-1440.png" width="320" alt="The composition picker, every composition"></p>
+<p><img src="docs/screenshots/62-studio-compositions-1440.png" width="100%" alt="The Layout tray, every layout"></p>
 
-Appearance: a color scheme picked in the rail lands on the stage in place.
+A color scheme picked in the Colors tray lands on the page in place.
 
-<p><img src="docs/screenshots/63-studio-appearance-1440.png" width="100%" alt="Appearance, a color scheme picked"></p>
+<p><img src="docs/screenshots/63-studio-appearance-1440.png" width="100%" alt="Look, a color scheme picked"></p>
 
-Compare: a grid of four compositions, each a true 1440 page.
+Compare from the Layout tray: a grid of four layouts, each a true 1440 page.
 
 <p><img src="docs/screenshots/64-studio-compare-grid-1440.png" width="100%" alt="Compare, a grid of four"></p>
 
