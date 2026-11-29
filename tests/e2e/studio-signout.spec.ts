@@ -4,7 +4,7 @@ import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
 import { openTask } from '../harness/studio-tasks';
-import { shellReady } from '../harness/studio-dock';
+import { editAsFile, shellReady } from '../harness/studio-dock';
 
 // Studio's Sign out (#8, Slice 1) can't lose a click (row 88), against the
 // built server with the password provider. The server renders the button,
@@ -127,7 +127,7 @@ async function unsavedText(page: Page, saved: string): Promise<void> {
   // Studio v1.1 autosaves text: a save that can't go keeps it unsaved, in the journal.
   await page.route('**/api/studio/draft.save', (route) => route.abort('failed'));
   await openTask(page, 'Content');
-  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  await editAsFile(page);
   const portfolio = page.getByLabel(/^portfolio\.(?:yml|json)$/);
   await expect(portfolio).toHaveValue(saved);
   await portfolio.fill(`${saved}# not saved yet\n`);

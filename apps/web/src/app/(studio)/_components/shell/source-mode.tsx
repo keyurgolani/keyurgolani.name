@@ -41,10 +41,12 @@ export function SourceMode({
         if (!blocked) onSave();
       }}
     >
-      <p className="studio-source__lede">
-        Source mode edits the complete documents as text. Saving keeps your text exactly as written
-        and checks it; it never changes the live site.
-      </p>
+      {saveInBar ? null : (
+        <p className="studio-source__lede">
+          Source mode edits the complete documents as text. Saving keeps your text exactly as
+          written and checks it; it never changes the live site.
+        </p>
+      )}
       {names.map((name) => {
         const document = documents[name];
         if (!document) return null;

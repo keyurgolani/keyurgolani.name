@@ -4,7 +4,7 @@ import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { command, seedDraft, signIn } from '../harness/preview-grants';
 import { openTask, optionsIn, pick, picker, reveal } from '../harness/studio-tasks';
-import { saveState, shellReady } from '../harness/studio-dock';
+import { editAsFile, saveState, shellReady } from '../harness/studio-dock';
 import { ownerApp } from '../harness/profile-matrix';
 
 // Keeping the owner's unsaved text (#8, Slice 8), against the built server
@@ -53,9 +53,8 @@ test.afterEach(async ({ page }) => {
 
 const portfolio = (page: Page) => page.getByLabel(/^portfolio\.(?:yml|json)$/);
 
-/** The content task's source mode, where these tests edit the text. */
-const sourceMode = (page: Page) =>
-  page.getByRole('button', { name: 'Source', exact: true }).click();
+/** Edit as file, where these tests edit the text. */
+const sourceMode = (page: Page) => editAsFile(page);
 
 /** Each journal entry's tab and the portfolio text it keeps. */
 const journal = (page: Page) =>

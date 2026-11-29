@@ -6622,6 +6622,19 @@ details[open] > summary .studio-info__chevron {
   cursor: pointer;
 }
 
+/* Edit as file (§5.4.1): the documents as text, full width in the panel, how the fields edit
+   them on request above. */
+.studio-file {
+  display: grid;
+  gap: 0.75rem;
+  max-inline-size: 72rem;
+  margin-inline: auto;
+}
+
+.studio-file .studio-source__text {
+  min-block-size: 24rem;
+}
+
 /* Why Roll is held (§5.3.3): a tip over it on hover or keyboard focus, its description always. */
 .studio-dock__whole {
   position: relative;

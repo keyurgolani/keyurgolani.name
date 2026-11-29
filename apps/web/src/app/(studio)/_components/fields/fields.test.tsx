@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { DocumentName, DraftFinding } from '~/lib/studio/documents';
 import { sourceOf } from '~/lib/studio/documents';
 import { draft } from '~/lib/studio/test-support';
-import { FindingsLine } from './findings-line';
 import { FindingsSummary } from './findings-summary';
 import { StructuredFields } from './structured-fields';
 
@@ -221,109 +220,11 @@ test("after source mode swaps two works, each work's findings show on that work,
   );
   const note = first.slice(first.indexOf('Work b has a stray key.'));
   assert.ok(note.slice(0, note.indexOf('</div>')).includes('You changed this after that check.'));
-  // Deleted in source mode, work b's findings leave the fields: the rail's findings line holds them.
+  // Deleted in source mode, work b's findings leave the fields (the drawer's You lists them:
+  // content-drawer.test.tsx).
   const gone = renderOver(saved, `${head}${a}`);
   const document = block(gone, 'fieldset', '');
   assert.ok(!document.includes('Work b has a blank title.'));
-  const line = renderToStaticMarkup(<FindingsLine draft={saved} dirty fileName={fileName} />);
-  assert.ok(line.includes('<strong>work-b, in Works</strong>'));
-  assert.ok(line.includes('Work b has a blank title.'));
-  assert.ok(line.includes('Work b has a stray key.'));
-});
-
-const SAMPLE = `schemaVersion: 3
-locale: en
-direction: ltr
-identity:
-  name: Rowan
-chronology:
-  - id: solstice
-    title: Principal Engineer, Reliability
-    organizationUrl: https://example.com/solstice
-evidence:
-  - id: award
-    title: Practitioner award
-    pdfUrl: https://example.com/award.pdf
-`;
-
-const sample = (pointer: string, line: number): DraftFinding => ({
-  code: 'origin.sample',
-  severity: 'warning',
-  document: 'portfolio',
-  pointer,
-  line,
-  message: `${pointer} links to a sample address.`,
-  remediation: 'Replace the sample address with your own, or remove the link.',
-});
-
-test("the rail's findings are one line that opens their list in plain words, and no stack of notes over the fields (OWN-3)", () => {
-  const saved = draft(1, SAMPLE, {
-    diagnostics: [sample('/chronology/0/organizationUrl', 9), sample('/evidence/0/pdfUrl', 13)],
-  });
-  const line = renderToStaticMarkup(
-    <FindingsLine draft={saved} dirty={false} fileName={fileName} />,
-  );
-  // One line, a disclosure that opens the list.
-  assert.match(
-    line,
-    /^<details class="studio-findings"><summary class="studio-findings__line"><span class="studio-findings__count">2 links still point at sample addresses\.<\/span> <span class="studio-findings__show">Show them<\/span>/,
-  );
-  assert.ok(line.includes('<strong>Principal Engineer, Reliability, in Chronology</strong>'));
-  assert.ok(line.includes('The organization link still points at a sample address.'));
-  assert.ok(line.includes('<strong>Practitioner award, in Evidence</strong>'));
-  assert.ok(line.includes('The PDF link still points at a sample address.'));
-  // No JSON pointer anywhere in the words.
-  assert.ok(!line.includes('/chronology/0'));
-  assert.ok(!line.includes('/evidence/0'));
-  assert.ok(line.includes('<a href="#validation">List every finding with its line.</a>'));
-  // The fields carry none of them: no field or item there holds a chronology or evidence link.
-  const fields = renderOver(saved, SAMPLE);
-  assert.ok(!fields.includes('studio-fields__finding'));
-  // And the fields' explanation of the document waits behind its disclosure.
-  assert.match(
-    fields,
-    /<details class="studio-fields__about"><summary>How the fields edit portfolio\.yml<\/summary><p class="studio-fields__lede">Fields edit/,
-  );
-});
-
-test("the findings line's Show and Hide agree with its count: it for one finding, them for more", () => {
-  const toggle = (diagnostics: DraftFinding[]) => {
-    const line = renderToStaticMarkup(
-      <FindingsLine draft={draft(1, SAMPLE, { diagnostics })} dirty={false} fileName={fileName} />,
-    );
-    return /<summary class="studio-findings__line">(.*?)<\/summary>/.exec(line)?.[1] ?? '';
-  };
-  assert.equal(
-    toggle([sample('/chronology/0/organizationUrl', 9)]),
-    '<span class="studio-findings__count">One link still points at a sample address.</span> ' +
-      '<span class="studio-findings__show">Show it</span>' +
-      '<span class="studio-findings__hide">Hide it</span>',
-  );
-  assert.equal(
-    toggle([sample('/chronology/0/organizationUrl', 9), sample('/evidence/0/pdfUrl', 13)]),
-    '<span class="studio-findings__count">2 links still point at sample addresses.</span> ' +
-      '<span class="studio-findings__show">Show them</span>' +
-      '<span class="studio-findings__hide">Hide them</span>',
-  );
-});
-
-test('no finding in the rail is focusable as rendered: Show the problems makes the first one so for its move alone', () => {
-  const saved = draft(1, SAMPLE, {
-    diagnostics: [sample('/chronology/0/organizationUrl', 9), sample('/evidence/0/pdfUrl', 13)],
-  });
-  const line = renderToStaticMarkup(
-    <FindingsLine draft={saved} dirty={false} fileName={fileName} />,
-  );
-  const items = [...line.matchAll(/<li [^>]*>/g)].map(([tag]) => tag);
-  assert.equal(items.length, 2);
-  for (const item of items) assert.doesNotMatch(item, /tabindex/);
-});
-
-test('with no findings, the line says so and opens nothing', () => {
-  const line = renderToStaticMarkup(
-    <FindingsLine draft={draft(2, SAMPLE)} dirty={false} fileName={fileName} />,
-  );
-  assert.equal(line, '<p class="studio-content__checks">Saved version 2 has no findings.</p>');
 });
 
 test('markup in a finding, an id, or a slug renders as text, in the fields and in the summary', () => {

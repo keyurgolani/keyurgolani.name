@@ -2,7 +2,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { ownerApp } from '../harness/profile-matrix';
-import { saveNow, saveState, shellReady } from '../harness/studio-dock';
+import { editAsFile, saveNow, saveState, shellReady } from '../harness/studio-dock';
 
 // The Owner Studio shell over #3's working draft (#8, Slice 1), against the
 // built server with the password provider: the seven tasks and the textual
@@ -61,8 +61,8 @@ async function content(page: Page): Promise<number> {
     await page.getByRole('button', { name: 'Start a draft' }).click();
   }
   await expect.poll(() => workingVersion(page)).not.toBeNull();
-  // This spec edits the text: source mode, which the tab keeps across a reload.
-  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  // This spec edits the text: Edit as file, whose place in the URL a reload keeps.
+  await editAsFile(page);
   return (await workingVersion(page))!;
 }
 
@@ -130,7 +130,7 @@ test(
       );
       await saveNow(page);
       await expect(page).toHaveURL(
-        `${app.origin}/studio/sign-in?state=session_ended&returnTo=%2Fstudio%23content`,
+        `${app.origin}/studio/sign-in?state=session_ended&returnTo=%2Fstudio%23content%2Ffile`,
       );
       await expect(page).toHaveTitle(/Portfolio Studio/);
       expect(await page.evaluate((key) => localStorage.getItem(key), JOURNAL_KEY)).toContain(
@@ -141,7 +141,7 @@ test(
       await page.unrouteAll();
       await page.getByLabel('Password').fill(secret.password);
       await page.getByRole('button', { name: 'Sign in' }).click();
-      await expect(page).toHaveURL(`${app.origin}/studio#content`);
+      await expect(page).toHaveURL(`${app.origin}/studio#content/file`);
       await expect(portfolio(page)).toHaveValue(/# studio-drafts before the 401\n$/);
     } finally {
       await context.close();

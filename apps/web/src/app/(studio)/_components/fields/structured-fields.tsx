@@ -20,7 +20,7 @@ import {
   type PlacedFinding,
   type PlainFinding,
 } from '~/lib/studio/findings';
-import { CodeWords } from './findings-line';
+import { CodeWords } from './code-words';
 
 // The content task's structured fields (#8, Slice 4): the portfolio's
 // common content, as fields over the same text source mode edits. Each
@@ -95,9 +95,9 @@ export function StructuredFields({
           {file} doesn&apos;t read as {portfolio.format === 'yaml' ? 'YAML' : 'JSON'}
           {read.problem.line ? ` at line ${read.problem.line}` : ''}: {read.problem.message}
         </p>
-        <p>The fields come back once it reads. Fix it in source mode.</p>
+        <p>The fields come back once it reads. Fix it as file.</p>
         <button type="button" className="studio-button studio-button--quiet" onClick={onSource}>
-          Edit in source mode
+          Edit as file
         </button>
       </div>
     );

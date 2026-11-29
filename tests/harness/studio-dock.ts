@@ -186,3 +186,14 @@ export async function openEntry(page: Page, name: string): Promise<void> {
   await drawer.getByRole('button', { name: new RegExp(`^${name}\\b`) }).click();
   await expect(drawer.getByRole('heading', { name, exact: true })).toBeVisible();
 }
+
+/** Edit as file (Studio v1.1, §5.4.1): the documents as text, full width. */
+export const fileEditor = (page: Page): Locator =>
+  page.getByRole('region', { name: 'Edit as file' });
+
+/** Opens Edit as file from More, as the owner does. */
+export async function editAsFile(page: Page): Promise<void> {
+  await page.locator('details.studio-more summary').click();
+  await page.getByRole('button', { name: 'Edit as file', exact: true }).click();
+  await expect(fileEditor(page)).toBeVisible();
+}

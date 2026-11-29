@@ -105,3 +105,31 @@ test('an entry shows its findings first, then its most-used fields, then More fi
   const youMore = you.indexOf('<details class="studio-drawer__more"');
   assert.ok(name > 0 && name < youMore && youMore < pronouns, 'Pronouns under More fields');
 });
+
+test('no finding is focusable as rendered: Show the problems makes the first one so for its move alone', async () => {
+  const html = await render({ kind: 'entry', key: 'section:about' });
+  const items = [
+    ...html.matchAll(/<ul class="studio-drawer__findings"[^>]*>(.*?)<\/ul>/gs),
+  ].flatMap(([, list]) => [...list!.matchAll(/<li [^>]*>/g)].map(([tag]) => tag));
+  assert.equal(items.length, 1);
+  for (const item of items) assert.doesNotMatch(item, /tabindex/);
+});
+
+test("a finding whose item is gone from the working text shows on You, where the document's own notes are", async () => {
+  const { ContentDrawer } = await loaded;
+  // The saved draft's finding is on a section the working text no longer has.
+  const working = sourceOf(draft(6, PORTFOLIO.replace(/  - id: about[\s\S]*?(?=  - id: now)/, '')));
+  const html = renderToStaticMarkup(
+    <ContentDrawer
+      documents={working}
+      draft={saved}
+      fileName={fileName}
+      readOnly={false}
+      onEdit={() => {}}
+      route={{ kind: 'list' }}
+      onRoute={() => {}}
+      onFieldSection={() => {}}
+    />,
+  );
+  assert.match(html, /You<\/span>.*?class="studio-drawer__mark"[^>]*>1</s);
+});

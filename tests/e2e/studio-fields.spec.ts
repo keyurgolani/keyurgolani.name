@@ -2,7 +2,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { ownerApp } from '../harness/profile-matrix';
-import { saveNow, saveState, shellReady } from '../harness/studio-dock';
+import { contentDrawer, editAsFile, saveNow, saveState, shellReady } from '../harness/studio-dock';
 import { openTask } from '../harness/studio-tasks';
 
 // The content task's structured fields over #3's working draft (#8, Slice
@@ -28,9 +28,17 @@ const draftVersion = (page: Page) =>
   });
 
 const portfolio = (page: Page) => page.getByLabel(/^portfolio\.(?:yml|json)$/);
-const mode = (page: Page, name: 'Fields' | 'Source') =>
-  page.getByRole('group', { name: 'Editing mode' }).getByRole('button', { name, exact: true });
-const identity = (page: Page) => page.getByRole('group', { name: 'Identity', exact: true });
+/** The identity's most-used fields: You's first group in the drawer (More fields holds a second). */
+const identity = (page: Page) => page.getByRole('group', { name: 'Identity', exact: true }).first();
+/** You's entry in the Content drawer, where the identity's fields are (Studio v1.1, §5.4.1). */
+async function you(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.location.hash = 'content/you';
+  });
+  await expect(
+    contentDrawer(page).getByRole('heading', { name: 'You', exact: true }),
+  ).toBeVisible();
+}
 
 let signedIn: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 
@@ -68,12 +76,12 @@ test(
   { annotation: [STUDIO] },
   async ({ browser, app }) => {
     const page = await content(browser, app.origin);
-    // The fields are where the content task opens.
-    await expect(mode(page, 'Fields')).toHaveAttribute('aria-pressed', 'true');
+    // The fields: You's entry in the drawer.
+    await you(page);
     await expect(identity(page)).toBeVisible();
 
-    // Source mode: a safe extension field under the identity, saved.
-    await mode(page, 'Source').click();
+    // Edit as file: a safe extension field under the identity, saved.
+    await editAsFile(page);
     const text = await portfolio(page).inputValue();
     const before = (await draftVersion(page))!;
     expect(text).toContain('  name: Rowan Fixture\n');
@@ -85,9 +93,10 @@ test(
     await expect(saveState(page)).toContainText(`Draft saved, version ${before + 1}`);
     const version = before + 1;
 
-    // Back in the fields: the extension is named and left alone, and an edit is unsaved here.
-    await mode(page, 'Fields').click();
-    await expect(identity(page)).toContainText(
+    // Back in the fields: the extension is named and left alone, under More fields, and an edit
+    // is unsaved here.
+    await you(page);
+    await expect(contentDrawer(page).locator('details.studio-drawer__more')).toContainText(
       'Extension fields, kept as written: @acme/portfolio-photography.',
     );
     const tagline = identity(page).getByLabel('Tagline', { exact: true });
@@ -114,13 +123,15 @@ test(
     await expect(saveState(page)).toContainText(`Draft saved, version ${version + 1}`);
     await expect(saveState(page)).toContainText('Draft saved');
 
-    // A reload keeps the tab's mode; source mode then shows exactly the saved text.
+    // A reload keeps the entry, its place in the URL; Edit as file then shows exactly the saved text.
     await page.reload();
-    await expect(mode(page, 'Fields')).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      contentDrawer(page).getByRole('heading', { name: 'You', exact: true }),
+    ).toBeVisible();
     await expect(identity(page).getByLabel('Tagline', { exact: true })).toHaveValue(
       'Builds calmer software for testing harnesses.',
     );
-    await mode(page, 'Source').click();
+    await editAsFile(page);
     await expect(portfolio(page)).toHaveValue(saved);
     await page.context().close();
   },
@@ -131,7 +142,7 @@ test(
   { annotation: [STUDIO] },
   async ({ browser, app }) => {
     const page = await content(browser, app.origin);
-    await mode(page, 'Fields').click();
+    await you(page);
     const name = identity(page).getByLabel('Name (required)', { exact: true });
     await name.fill('');
     await saveNow(page);
@@ -163,6 +174,7 @@ test(
 
     // Fixed in the field, the error goes on the next save.
     await page.getByRole('link', { name: 'Content', exact: true }).click();
+    await you(page);
     await identity(page).getByLabel('Name (required)', { exact: true }).fill('Rowan Fixture');
     await saveNow(page);
     await expect(saveState(page)).toContainText('Draft saved');

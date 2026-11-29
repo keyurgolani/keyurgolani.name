@@ -11,7 +11,7 @@ import {
   type SaveState,
 } from '~/lib/studio/autosave';
 import { isOwnerBackend } from '~/lib/studio/backend';
-import { fileNameOf } from '~/lib/studio/documents';
+import { fileNameOf, namesIn, type DocumentName } from '~/lib/studio/documents';
 import { blockingCount, draftFindings } from '~/lib/studio/publication';
 import { readLocks, writeLocks } from '~/lib/studio/locks';
 import { rollLook, rolledLine } from '~/lib/studio/roll';
@@ -34,6 +34,7 @@ import {
 } from '../split/studio-split';
 import { ChecksPanel } from './checks-panel';
 import { ContentDrawer } from './content-drawer';
+import { FileEditor } from './file-editor';
 import { goToFragment, useHash } from './use-hash-route';
 import { Dock, type DockOpen } from './dock';
 import { LooksTray } from './looks-tray';
@@ -437,8 +438,16 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     shown.setFieldSection(typeof id === 'string' && id !== '' ? id : work);
   };
 
+  // Content's route: the list, an entry open, or Edit as file, full width in the drawer's place.
+  const route = contentRoute(hash) ?? { kind: 'list' };
+  const fileOpen = ready && section === 'content' && route.kind === 'file';
+  const editText = (name: DocumentName, sourceText: string) => {
+    edit(name, sourceText);
+    autosave.current?.schedule('text');
+  };
+
   const drawer =
-    ready && section === 'content' ? (
+    ready && section === 'content' && !fileOpen ? (
       session.draft && session.local ? (
         // A field's blur saves at once (§5.4.4).
         <div
@@ -453,14 +462,12 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             readOnly={!editable}
             dirty={dirty}
             saving={session.saving}
-            onEdit={(name, sourceText) => {
-              edit(name, sourceText);
-              autosave.current?.schedule('text');
-            }}
-            route={contentRoute(hash) ?? { kind: 'list' }}
+            onEdit={editText}
+            route={route}
             onRoute={(next, replace) => goToFragment(contentFragment(next), replace)}
             onFieldSection={setFieldSection}
             handle={drawerHandle}
+            onSource={() => goToFragment(contentFragment({ kind: 'file' }))}
           />
         </div>
       ) : (
@@ -485,6 +492,19 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
 
   const panel = !ready ? (
     waiting
+  ) : fileOpen ? (
+    session.local ? (
+      <FileEditor
+        documents={session.local}
+        names={namesIn(session.local)}
+        fileName={fileName}
+        readOnly={!editable}
+        onEdit={editText}
+        onBlur={() => void autosave.current?.flush()}
+      />
+    ) : (
+      <p className="studio-task__pending">There is no working draft to edit as file yet.</p>
+    )
   ) : checksOpen ? (
     <ChecksPanel
       draft={session.draft}
@@ -588,6 +608,12 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   const signOutItem: MoreItem[] = phone
     ? [{ id: 'sign-out', label: 'Sign out', content: signOut }]
     : [];
+  // Edit as file (§5.4.1): Content's documents as text, full width.
+  const editAsFile: MoreItem = {
+    id: 'file',
+    label: 'Edit as file',
+    onSelect: () => goToFragment(contentFragment({ kind: 'file' })),
+  };
   const moreItems: MoreItem[] = shown
     ? [
         {
@@ -610,10 +636,11 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             </a>
           ),
         },
+        editAsFile,
         { id: 'checks', label: 'Checks', onSelect: openChecks },
         { id: 'visitors', label: 'Visitors can change', onSelect: () => setVisitorsOpen(true) },
       ]
-    : [{ id: 'checks', label: 'Checks', onSelect: openChecks }];
+    : [editAsFile, { id: 'checks', label: 'Checks', onSelect: openChecks }];
 
   const onLook = ready && shown !== null && section === 'look' && !checksOpen;
   // Roll (§5.3.3): a new whole look, the locked settings kept, said, saved, and one Undo.
@@ -713,7 +740,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       notices={notices}
       panel={panel}
       stage={stage}
-      stageHidden={!ready || section === 'history' || checksOpen}
+      stageHidden={!ready || section === 'history' || checksOpen || fileOpen}
       drawer={drawer}
       dock={dock}
       tray={trayElement ?? looksTray}

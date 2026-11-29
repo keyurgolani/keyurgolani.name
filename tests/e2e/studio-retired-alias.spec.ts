@@ -3,6 +3,7 @@ import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
+import { editAsFile } from '../harness/studio-dock';
 import { checkedIn, openTask, optionsIn, pick, picker, reveal } from '../harness/studio-tasks';
 
 // Retired ids in Studio (LANG-1, LANG-5a), against the built server with the
@@ -87,7 +88,7 @@ test(
     // The validator's own findings, once Studio has saved the draft and the server checked it:
     // a save from Content, which leaves the site document, aliases and all, as it was.
     await openTask(page, 'Content');
-    await page.getByRole('button', { name: 'Source', exact: true }).click();
+    await editAsFile(page);
     const portfolio = page.getByLabel(/^portfolio\.(?:yml|json)$/);
     await portfolio.fill(`${await portfolio.inputValue()}# saved from Studio\n`);
     await page.getByLabel(/^site\.(?:yml|json)$/).focus();

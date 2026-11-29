@@ -16,7 +16,7 @@ import {
   SEVERITY_LABEL,
   type FindingView,
 } from '~/lib/studio/findings';
-import { CodeWords } from '../fields/findings-line';
+import { CodeWords } from '../fields/code-words';
 import { StructuredFields } from '../fields/structured-fields';
 import '../fields/fields.css';
 
