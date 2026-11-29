@@ -33,7 +33,7 @@ function LookCard({ catalog, selection }: { catalog: AppearanceCatalog; selectio
   return (
     <span className="studio-look__art" aria-hidden="true">
       <CompositionThumbnail id={selection.variant} palette={palette} />
-      <span className="studio-look__type">
+      <span className="studio-look__still">
         <TypeSpecimen specimen={type} lazy />
       </span>
     </span>

@@ -119,7 +119,7 @@ test("each look's card draws its palette, its layout's tile and its type still, 
   assert.ok(cards.length > 1);
   for (const card of cards) {
     assert.match(card, /class="studio-look__art"/, 'its tile');
-    assert.match(card, /class="studio-look__type"[^>]*>.*?studio-type__aa/s, 'its type still');
+    assert.match(card, /class="studio-look__still"[^>]*>.*?studio-type__aa/s, 'its type still');
   }
   assert.doesNotMatch(html, /<iframe|<link|@font-face/, 'no frame and no font');
 });
