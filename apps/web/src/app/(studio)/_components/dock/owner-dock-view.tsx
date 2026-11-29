@@ -34,6 +34,7 @@ import { SaveStateIndicator } from './save-state';
 import { StudioLayout } from './studio-layout';
 import { TopBar } from './top-bar';
 import { Tray } from './tray';
+import { VisitorsPanel } from './visitors-panel';
 
 // Owner Studio in the dock shell (Studio v1.1, §5.1–5.6): one top bar over the preview, the
 // three sections Look, Content and History, and the Look's dock. It renders useOwnerStudio's
@@ -185,6 +186,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
 
   // The dock's open tray, one at a time, and the settings Roll and Looks keep.
   const [tray, setTray] = useState<DockOpen>(null);
+  // Visitors can change (§5.3.6), under More.
+  const [visitorsOpen, setVisitorsOpen] = useState(false);
   // Locks are this browser's (§5.3.4), never the draft's: read once the page runs.
   const [locks, setLocks] = useState<ReadonlySet<CatalogAxis>>(() => new Set());
   useEffect(() => {
@@ -467,6 +470,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         },
         { id: 'page', label: 'Page', content: pages },
         { id: 'checks', label: 'Checks', onSelect: openChecks },
+        { id: 'visitors', label: 'Visitors can change', onSelect: () => setVisitorsOpen(true) },
       ]
     : [{ id: 'checks', label: 'Checks', onSelect: openChecks }];
 
@@ -578,6 +582,20 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         dock={dock}
         tray={trayElement ?? looksTray}
       />
+      {ready && shown ? (
+        <VisitorsPanel
+          open={visitorsOpen}
+          controls={shown.state.controls}
+          disabled={!editable}
+          onChange={(axis, control) =>
+            shown.change(
+              { ...shown.state, controls: { ...shown.state.controls, [axis]: control } },
+              null,
+            )
+          }
+          onClose={() => setVisitorsOpen(false)}
+        />
+      ) : null}
       {ready && mayPublish && ownerBackend ? (
         <PublishDialog
           open={publishing}

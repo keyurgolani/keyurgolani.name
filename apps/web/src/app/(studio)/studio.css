@@ -6468,3 +6468,21 @@ details[open] > summary .studio-info__chevron {
   font-size: var(--st-t-s);
   font-weight: 600;
 }
+
+/* Visitors can change (§5.3.6): the five settings, a switch each. */
+.studio-visitors__lede {
+  color: var(--st-ink-2);
+  font-size: var(--st-t-s);
+}
+
+.studio-visitors__list {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-visitors__list .studio-switch {
+  inline-size: 100%;
+}
