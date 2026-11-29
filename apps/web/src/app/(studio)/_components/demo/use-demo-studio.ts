@@ -234,10 +234,13 @@ export function useDemoStudio({
       documents: { portfolio: of('portfolio'), site: of('site') },
     };
   }, [refused]);
+  // In plain words, never the validator's pointer: the findings themselves are marked below.
   const pending = refused
-    ? `Not kept in your copy yet: ${refused.findings[0]?.message ?? 'the worker refused it'}${
-        refused.findings.length > 1 ? `, and ${refused.findings.length - 1} more` : ''
-      }. Fix it, and the copy takes it.`
+    ? `Not kept in your copy yet: ${
+        refused.findings.length === 1
+          ? 'one thing to fix'
+          : `${refused.findings.length} things to fix`
+      }, marked below. Your copy takes it once it's fixed.`
     : null;
   const [notice, setNotice] = useState('');
   const shortcut = undoShortcut(usePlatform());
