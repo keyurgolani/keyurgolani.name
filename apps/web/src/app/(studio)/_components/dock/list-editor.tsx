@@ -135,7 +135,8 @@ type Edit = {
   /** The same document, read. */
   data: unknown;
   readOnly: boolean;
-  onEdit: (sourceText: string) => void;
+  /** A text edit; `step` when it's a whole Undo step at once: a list's add, remove or move. */
+  onEdit: (sourceText: string, step?: boolean) => void;
 };
 
 type Props = Edit & {
@@ -202,10 +203,11 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
       target.setSelectionRange(target.value.length, target.value.length);
   });
 
-  const apply = (edit: ListEdit, next: Landing | null) => {
+  /** An edit of the list: a whole Undo step, unless it's a line typed (`step` false). */
+  const apply = (edit: ListEdit, next: Landing | null, step = true) => {
     if (!edit.ok || edit.sourceText === document.sourceText) return false;
     landing.current = next;
-    onEdit(edit.sourceText);
+    onEdit(edit.sourceText, step);
     return true;
   };
   const at = (index: number) => `${pointer}/${index}`;
@@ -374,7 +376,7 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
                     value={line}
                     readOnly={readOnly}
                     onChange={(event) =>
-                      apply(setValue(document, row, event.currentTarget.value), null)
+                      apply(setValue(document, row, event.currentTarget.value), null, false)
                     }
                     onKeyDown={lineKeys(index, line)}
                   />

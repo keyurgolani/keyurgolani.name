@@ -60,6 +60,7 @@ export function SourceMode({
             <textarea
               id={id}
               className="studio-source__text"
+              data-document={name}
               value={document.sourceText}
               readOnly={readOnly}
               spellCheck={false}

@@ -36,6 +36,7 @@ import { ChecksPanel } from './checks-panel';
 import { ContentDrawer } from './content-drawer';
 import { FileEditor } from './file-editor';
 import { goToFragment, useHash } from './use-hash-route';
+import { useTimeline } from './use-timeline';
 import { Dock, type DockOpen } from './dock';
 import { LooksTray } from './looks-tray';
 import { MoreMenu, type MoreItem } from './more-menu';
@@ -276,12 +277,33 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     setLocks(next);
     writeLocks(browserStorage(), next);
   };
-  // Ctrl/Cmd+Z and Shift (or Ctrl+Y) step the Look's history, outside a field the browser undoes,
-  // only where the preview shows what they change: not on History, nor under Checks.
+  // One Undo across Look and Content (§5.4.3): Ctrl/Cmd+Z and Shift (or Ctrl+Y) walk this tab's
+  // steps, outside a field the browser undoes, only where what they change shows: not on
+  // History, nor under Checks.
   const lookInView = ready && section !== 'history' && !checksOpen;
-  const move = lookInView ? shown?.move : undefined;
+  const timeline = useTimeline({
+    enabled: lookInView && editable,
+    history: shown?.history ?? null,
+    moveLook: shown?.move ?? null,
+    local: session.local,
+    draftKey: session.draft
+      ? { draftId: session.draft.draftId, version: session.draft.version }
+      : null,
+    ownVersion: (made) => ownSave(made) !== null,
+    putText: (name, sourceText) => {
+      edit(name, sourceText);
+      autosave.current?.schedule('text');
+    },
+  });
+  // The shortcut reaches the timeline as this render has it.
+  const stepping = useRef(timeline);
+  useLayoutEffect(() => {
+    stepping.current = timeline;
+  });
   useEffect(() => {
-    if (!move) return;
+    if (!lookInView) return;
+    const move = (direction: 'undo' | 'redo') =>
+      direction === 'undo' ? stepping.current.undo() : stepping.current.redo();
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       // Under an open dialog, Publish's or Sign out's, nothing behind it moves (C-M2).
@@ -304,7 +326,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [move]);
+  }, [lookInView]);
   const ownerBackend = backend && isOwnerBackend(backend) ? backend : null;
   const mayPublish = policy.allowed.includes('publish') && ownerBackend !== null;
 
@@ -443,7 +465,9 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   // Content's route: the list, an entry open, or Edit as file, full width in the drawer's place.
   const route = contentRoute(hash) ?? { kind: 'list' };
   const fileOpen = ready && section === 'content' && route.kind === 'file';
-  const editText = (name: DocumentName, sourceText: string) => {
+  /** A text edit: `step` for a whole Undo step at once (a list's add, remove or move). */
+  const editText = (name: DocumentName, sourceText: string, step = false) => {
+    timeline.edited(name, sourceText, step);
     edit(name, sourceText);
     autosave.current?.schedule('text');
   };
@@ -455,8 +479,15 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         // A field's blur saves at once (§5.4.4).
         <div
           className="studio-drawer__fields"
-          onFocus={onFieldFocus}
-          onBlur={() => void autosave.current?.flush()}
+          onFocus={(event) => {
+            onFieldFocus(event);
+            timeline.focused('portfolio');
+          }}
+          onBlur={() => {
+            // A field left is one Undo step, then saved at once (§5.4.3, §5.4.4).
+            timeline.left();
+            void autosave.current?.flush();
+          }}
         >
           <ContentDrawer
             content={content}
@@ -485,14 +516,26 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     waiting
   ) : fileOpen ? (
     session.local ? (
-      <FileEditor
-        documents={session.local}
-        names={namesIn(session.local)}
-        fileName={fileName}
-        readOnly={!editable}
-        onEdit={editText}
-        onBlur={() => void autosave.current?.flush()}
-      />
+      <div
+        className="studio-file__frame"
+        onFocus={(event) => {
+          const name = (event.target as Element).getAttribute('data-document');
+          if (name) timeline.focused(name as DocumentName);
+        }}
+      >
+        <FileEditor
+          documents={session.local}
+          names={namesIn(session.local)}
+          fileName={fileName}
+          readOnly={!editable}
+          onEdit={editText}
+          onBlur={() => {
+            // A document's text left is one Undo step, then saved at once.
+            timeline.left();
+            void autosave.current?.flush();
+          }}
+        />
+      </div>
     ) : (
       <p className="studio-task__pending">
         Nothing is live yet, so there&apos;s no text to edit as file.
@@ -577,14 +620,13 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         {...(conflictHeld ? {} : { onRetry: () => autosave.current?.retry() })}
       />
     ) : null;
-  const canUndo = lookInView && (shown?.history?.past.length ?? 0) > 0;
-  const canRedo = lookInView && (shown?.history?.future.length ?? 0) > 0;
+  const { canUndo, canRedo } = timeline;
   // What the phone's bar has no room for, first in More.
   const phoneItems: MoreItem[] = phone
     ? [
         ...(saveIndicator ? [{ id: 'save', label: 'Save state', content: saveIndicator }] : []),
-        { id: 'undo', label: 'Undo', disabled: !canUndo, onSelect: () => shown?.move('undo') },
-        { id: 'redo', label: 'Redo', disabled: !canRedo, onSelect: () => shown?.move('redo') },
+        { id: 'undo', label: 'Undo', disabled: !canUndo, onSelect: timeline.undo },
+        { id: 'redo', label: 'Redo', disabled: !canRedo, onSelect: timeline.redo },
         ...(shown
           ? [
               {
@@ -712,8 +754,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
           brand={<StudioMark tag={siteName(host, session.draft ?? live) || undefined} site />}
           section={section}
           history={{
-            undo: () => shown?.move('undo'),
-            redo: () => shown?.move('redo'),
+            undo: timeline.undo,
+            redo: timeline.redo,
             canUndo,
             canRedo,
             shortcut: shown?.shortcut ?? 'Ctrl+Z',

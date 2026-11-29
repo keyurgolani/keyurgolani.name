@@ -104,7 +104,8 @@ export function ContentDrawer({
   draft: StudioDraft | null;
   fileName: FileName;
   readOnly: boolean;
-  onEdit: (name: DocumentName, sourceText: string) => void;
+  /** A text edit; `step` when it's a whole Undo step at once (a list's add, remove or move). */
+  onEdit: (name: DocumentName, sourceText: string, step?: boolean) => void;
   route: ContentRoute;
   /** Moves the drawer: a new history entry, or with `replace` in place of this one. */
   onRoute: (route: ContentRoute, replace?: boolean) => void;
@@ -429,7 +430,7 @@ export function ContentDrawer({
                 data={read.data}
                 lists={open.lists}
                 readOnly={readOnly || rewrites}
-                onEdit={(sourceText) => onEdit('portfolio', sourceText)}
+                onEdit={(sourceText, step) => onEdit('portfolio', sourceText, step)}
               />
             </ListRowsContext.Provider>
           ) : null
