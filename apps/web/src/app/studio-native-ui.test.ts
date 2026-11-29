@@ -62,15 +62,12 @@ test("Studio never hides a scrollbar: every bar it styles is thin at least, and 
     );
 });
 
-test("the three rows that scrolled with no bar, the family chips, a phone's recipes and the split pickers' options, show a thin bar, in the thumb they inherit", () => {
+test("the rows that scroll across, a phone's picker options and the dock's settings, show a thin bar, in the thumb they inherit", () => {
+  const phone =
+    '@media (max-width: 47.99rem) and (max-width: 1023.98px),\n  (max-height: 29.99rem) and (max-height: 599.98px)';
   for (const [selector, within] of [
-    ['.studio-picker__top .studio-families', undefined],
-    [
-      '  .studio-recipes__strip',
-      '@media (max-width: 47.99rem) and (max-width: 1023.98px),\n  (max-height: 29.99rem) and (max-height: 599.98px)',
-    ],
     ['  .studio-picker--languages', undefined],
-    ['.studio-split__rail', undefined],
+    ['  .studio-dock__settings', phone],
   ] as const) {
     const rule = body(selector, within);
     assert.match(rule, /scrollbar-width: thin;/, selector);

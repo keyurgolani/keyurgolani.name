@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { DocumentName, SourceDocuments } from '~/lib/studio/documents';
 import {
   EMPTY_TIMELINE,
@@ -78,7 +78,9 @@ export function useTimeline({
   const future = history?.future.length ?? 0;
   const seen = useRef({ past, future });
   const lookMoving = useRef(false);
-  useEffect(() => {
+  // Before paint, so a step is there to undo as soon as the pick shows: Ctrl/Cmd+Z pressed at
+  // once never finds the timeline a step behind.
+  useLayoutEffect(() => {
     const before = seen.current;
     seen.current = { past, future };
     if (lookMoving.current) {

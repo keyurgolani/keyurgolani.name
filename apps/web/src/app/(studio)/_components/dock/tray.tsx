@@ -116,7 +116,6 @@ export function Tray({
           value={value}
           selection={selection}
           disabled={disabled}
-          presentation="tray"
           about={about}
           unoffered={(fallback) => (
             <>

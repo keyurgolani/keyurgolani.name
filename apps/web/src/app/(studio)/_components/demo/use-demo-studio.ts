@@ -16,7 +16,6 @@ import {
   frameSource,
   HOME_PAGE,
   keptQuery,
-  modeFits,
   selectionSteps,
   sourceAfterImport,
   studioLocation,
@@ -34,9 +33,8 @@ import type { StudioPolicy } from '~/lib/studio/backend';
 import type { ContentShape } from '~/lib/studio/content-shape';
 import { sameDocuments, type DocumentName, type SourceDocuments } from '~/lib/studio/documents';
 import { commit, historyOf, redo, undo, undoShortcut, type History } from '~/lib/studio/history';
-import { offeredRecipes, surprise, withRecipe, type Recipe } from '~/lib/studio/recipes';
 import { tasksFor, type StudioTask, type TaskId } from '~/lib/studio/tasks';
-import { usePlatform, useSettled } from '../split/studio-split';
+import { usePlatform } from '../split/studio-split';
 import {
   frameGate,
   frameRequestedAfter,
@@ -141,9 +139,6 @@ function useUrlTask(): string {
   );
 }
 
-/** How long the bottom bar's status line waits for a run of changes to settle. */
-export const STATUS_MS = 500;
-
 /** Compare's state: A, the layout the visitor picked (or null, the default), the grid's axis, the wipe, the phone's side. */
 export interface CompareState {
   readonly a: DemoSelection;
@@ -194,13 +189,6 @@ export function useDemoStudio({
 }: DemoStudioProps) {
   const rules: SelectionRules = useMemo(() => ({ catalog, schemeModes }), [catalog, schemeModes]);
   const tasks = useMemo(() => tasksFor(policy.allowed, 'demo'), [policy.allowed]);
-  const recipes = useMemo(
-    () =>
-      offeredRecipes(catalog, (selection) =>
-        modeFits(schemeModes, selection.colorScheme, selection.displayMode),
-      ),
-    [catalog, schemeModes],
-  );
   // An entry open in Content (#content/you) is Content's.
   const named = useUrlTask().split('/')[0]!;
   const active: StudioTask | undefined =
@@ -215,8 +203,6 @@ export function useDemoStudio({
     const first = backend?.selection();
     return first ? historyOf(first) : null;
   });
-  // The axes a recipe or Surprise me leaves alone.
-  const [kept, setKept] = useState<ReadonlySet<CatalogAxis>>(() => new Set());
   // Each Reset demo, so the Content panel starts again with no report of what it cleared.
   const [resets, setResets] = useState(0);
   const [notice, setNotice] = useState('');
@@ -258,8 +244,6 @@ export function useDemoStudio({
     setTaskWas(active?.id);
     setNotice('');
   }
-  // The bottom bar's status line follows the live region once a run of changes settles.
-  const status = useSettled(notice, STATUS_MS);
 
   // Compare (the Studio mockup's compareMode): A pinned as it started, B the rail's.
   const [compare, setCompare] = useState<CompareState | null>(null);
@@ -377,20 +361,6 @@ export function useDemoStudio({
     );
   }
 
-  function applyRecipe(recipe: Recipe, surprised = false) {
-    if (!selection || !backend) return;
-    void moveTo(withRecipe(backend.selection(), recipe, kept), {
-      said: `${surprised ? 'Surprise: ' : ''}${recipe.name}${kept.size > 0 ? ', keeping your pinned axes' : ''}. ${undoHint}`,
-    });
-  }
-
-  function surpriseMe() {
-    if (!selection) return;
-    const picked = surprise(recipes, selection, kept, Math.random());
-    if (picked) applyRecipe(picked, true);
-    else setNotice('Every recipe matches what you have, with your pinned axes kept.');
-  }
-
   function step(direction: 'undo' | 'redo') {
     if (!history) return;
     const moved = direction === 'undo' ? undo(history) : redo(history);
@@ -399,17 +369,6 @@ export function useDemoStudio({
       moved,
       said: direction === 'undo' ? 'Undone.' : 'Redone.',
     });
-  }
-
-  const ownerOf = () =>
-    showing === 'reference' && reference ? `${reference.name}'s own` : "the sample's own";
-
-  function resetAxis(axis: CatalogAxis) {
-    if (!backend) return;
-    const next = backend.resetAxis(axis);
-    setSelection(next);
-    setHistory((before) => commit(before ?? historyOf(next), next, { now: Date.now() }));
-    setNotice(`${labelOf(axis)} is back to ${ownerOf()}, ${nameOf(axis, next[axis])}. ${undoHint}`);
   }
 
   /** The frame on the reference, in its own published appearance, or back on the sample. */
@@ -434,7 +393,6 @@ export function useDemoStudio({
     const now = backend.resetAll();
     setSelection(now);
     setHistory(historyOf(now));
-    setKept(new Set());
     setLocal(null);
     putText(documentsOf(backend.sources()));
     setResets((count) => count + 1);
@@ -505,19 +463,9 @@ export function useDemoStudio({
     ready && selection
       ? frameSource(selection, rules, { reduceMotion: reduced, source: showing, page })
       : '/sample';
-  const fullPageName = local ? 'Open the sample in a new tab' : 'Open full page';
   const compareMode: CompareMode | null =
     compare && selection ? (compare.mode ?? defaultMode(compare.a, selection)) : null;
 
-  // The view's handlers, each a named action.
-  const toggleKept = (axis: CatalogAxis) =>
-    setKept((now) => {
-      const next = new Set(now);
-      if (next.has(axis)) next.delete(axis);
-      else next.add(axis);
-      return next;
-    });
-  const toggleCompare = () => (compare ? stopCompare() : startCompare());
   const setCompareMode = (mode: CompareMode) => setCompare((now) => (now ? { ...now, mode } : now));
   const setCompareSide = (side: 'a' | 'b') => setCompare((now) => (now ? { ...now, side } : now));
   const setCompareVary = (vary: VaryAxis) => setCompare((now) => (now ? { ...now, vary } : now));
@@ -537,9 +485,6 @@ export function useDemoStudio({
   const pickMotion = (value: 'system' | 'reduce') => setMotion(value);
   const undoStep = () => step('undo');
   const redoStep = () => step('redo');
-  const openAppearance = () => {
-    window.location.hash = 'appearance';
-  };
   /** The Content task's import or clear: what the frame shows follows the visitor's documents. */
   const imported = (sources: LocalSources | null) => {
     if (!backend) return;
@@ -647,7 +592,6 @@ export function useDemoStudio({
     schemeModes,
     rules,
     tasks,
-    recipes,
     active,
     backend,
     failed,
@@ -655,7 +599,6 @@ export function useDemoStudio({
     caseStudy,
     selection,
     history,
-    kept,
     resets,
     notice,
     shortcut,
@@ -669,13 +612,11 @@ export function useDemoStudio({
     reduced,
     scale,
     load,
-    status,
     compare,
     compareMode,
     page,
     pageOffered,
     fullPage,
-    fullPageName,
     ready,
     lines,
     labelOf,
@@ -688,19 +629,14 @@ export function useDemoStudio({
     pickMotion,
     moveTo,
     choose,
-    applyRecipe,
-    surpriseMe,
     undoStep,
     redoStep,
-    resetAxis,
     show,
     resetAll,
     share,
     startCompare,
     stopCompare,
     swapCompare,
-    toggleCompare,
-    toggleKept,
     setCompareMode,
     setCompareSide,
     setCompareVary,
@@ -709,7 +645,6 @@ export function useDemoStudio({
     useForB,
     pinAsA,
     backToA,
-    openAppearance,
     imported,
   };
 }

@@ -1,15 +1,6 @@
 'use client';
 
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { Box, Headline, mix, type StudioThumbnail } from '@portfolio/kit/studio-thumbnail';
 import { STUDIO_THUMBNAILS } from '~/lib/generated/registry.thumbnails';
 import {
@@ -36,9 +27,9 @@ import {
   schemePlacement,
   typeRowOf,
 } from '~/lib/studio/picker-catalog';
-import type { Recipe, Selection } from '~/lib/studio/recipes';
+import type { Selection } from '~/lib/studio/recipes';
 import type { TypeStillRef } from '~/lib/studio/type-stills';
-import { Icon, IconButton } from './icons';
+import { Icon } from './icons';
 import { RadioChoices, Segmented, useMatchesMedia, type ChoiceOption } from './studio-split';
 
 // The Appearance pickers (owner direction, 2026-10-25; the Studio mockup's
@@ -76,47 +67,15 @@ export interface AxisPickerProps {
   /** Opens Compare on the compositions, for the composition picker's Compare tile or link. */
   readonly onCompare?: () => void;
   /**
-   * Where the picker sits: the split's rail, or Studio v1.1's tray (§5.3.2), where its family is
-   * a menu that opens on All families, its search reads "Search all N", and what the checked
-   * option is waits behind the tray's ⓘ (`about`).
+   * Whether the tray's ⓘ is open, so the checked option's About shows (Studio v1.1, §5.3.2): a
+   * picker is a tray's, its family a menu that opens on All families, its search "Search all N".
    */
-  readonly presentation?: 'rail' | 'tray';
-  /** In a tray, whether its ⓘ is open, so the checked option's About shows. */
   readonly about?: boolean;
 }
-
-/** Which presentation the pickers under an AxisPicker draw: the rail's or a tray's. */
-const Presentation = createContext<'rail' | 'tray'>('rail');
 
 /** A composition's signature, which its manifest gives Studio, for the line under its name. */
 export const signatureOf = (catalog: AppearanceCatalog, id: string): string | null =>
   optionNote(catalog, 'variant', id).option?.signature ?? null;
-
-/**
- * The line under an axis's current value in the phone sheet's current row: a composition's
- * signature, or where a typography pack's fonts come from ("Web fonts, 34 KB").
- */
-export function currentSub(
-  catalog: AppearanceCatalog,
-  axis: CatalogAxis,
-  value: string,
-): string | null {
-  const option = optionNote(catalog, axis, value).option;
-  if (axis === 'variant') return option?.signature ?? null;
-  if (axis !== 'typography' || option?.specimen?.kind !== 'type') return null;
-  const type = option.specimen;
-  if (type.source === 'system') return 'System fonts';
-  return type.fontBytes ? `Web fonts, ${kbOf(type.fontBytes)}` : 'Web fonts';
-}
-
-/** The sheet's short tab for each axis (the design director's ST-S5), so all of them fit at 390. */
-export const AXIS_TABS: Readonly<Record<CatalogAxis, string>> = Object.freeze({
-  variant: 'Layout',
-  colorScheme: 'Color',
-  typography: 'Type',
-  designLanguage: 'Style',
-  displayMode: 'Mode',
-});
 
 /** What each axis is for, in one line under its head. */
 export const AXIS_LINES: Readonly<Record<CatalogAxis, string>> = Object.freeze({
@@ -158,7 +117,6 @@ export function AxisPicker(props: AxisPickerProps) {
     selection = {},
     children,
     onCompare,
-    presentation = 'rail',
     about = false,
   } = props;
   // Only an axis the ruling lets preview hears the pointer, whatever a caller hands in.
@@ -265,17 +223,17 @@ export function AxisPicker(props: AxisPickerProps) {
       )
     : undefined;
   return (
-    <Presentation.Provider value={presentation}>
+    <>
       {picker}
       {children}
       {note.option ? (
-        presentation === 'tray' && !about ? null : (
+        about ? (
           <OptionInfo axis={axis} option={note.option} lead={lead} />
-        )
+        ) : null
       ) : (
         <p className="studio-picker__fallback">{unoffered(note.fallback ?? '')}</p>
       )}
-    </Presentation.Provider>
+    </>
   );
 }
 
@@ -453,7 +411,6 @@ function SchemePicker({
 }) {
   const ids = useId();
   // A tray shows names and drawings only (Studio v1.1, G6): no counts, explanations or tags.
-  const tray = useContext(Presentation) === 'tray';
   const [query, setQuery] = useState('');
   const [accessibleOnly, setAccessibleOnly] = useState(false);
   // Each scheme filed by its character; a generated one is its own section, with none.
@@ -516,18 +473,9 @@ function SchemePicker({
       name: nameOf(option),
     })),
   ];
-  const head = (name: string, count: number, why?: string) => (
+  const head = (name: string) => (
     <div className="studio-choices__head">
-      <span className="studio-group__name">
-        {name}
-        {tray ? null : (
-          <>
-            {' '}
-            <span className="studio-group__count">{count}</span>
-          </>
-        )}
-      </span>
-      {why && !tray ? <span className="studio-group__why">{why}</span> : null}
+      <span className="studio-group__name">{name}</span>
     </div>
   );
   return (
@@ -599,7 +547,7 @@ function SchemePicker({
                   const group = list.filter((option) => option.family === id);
                   return group.length > 0 ? (
                     <div key={id} className="studio-scheme-run">
-                      {head(name, group.length)}
+                      {head(name)}
                       {grid(group)}
                     </div>
                   ) : null;
@@ -614,7 +562,7 @@ function SchemePicker({
                 ) : null}
                 {generated.length > 0 ? (
                   <div className="studio-scheme-run">
-                    {head('Generated', generated.length, 'Made from one seed color')}
+                    {head('Generated')}
                     {grid(generated)}
                   </div>
                 ) : null}
@@ -630,11 +578,6 @@ function SchemePicker({
               {hits > 0 ? (
                 <div className="studio-listhead">
                   <span>{title}</span>
-                  {tray ? null : (
-                    <span>
-                      <b>{hits}</b> of {options.length}
-                    </span>
-                  )}
                 </div>
               ) : null}
               {grid(searching ? [...list, ...generated] : list)}
@@ -649,9 +592,7 @@ function SchemePicker({
               className="studio-textbutton studio-schemes__generated"
               onClick={() => setCharacter(ALL)}
             >
-              {tray
-                ? 'Generated from a seed color'
-                : `${generated.length} generated from a seed color`}
+              Generated from a seed color
             </button>
           ) : null
         }
@@ -664,9 +605,6 @@ function SchemePicker({
                 {checked ? <Check /> : null}
               </span>
               <span className="studio-choice__label studio-scheme__name">{option.label}</span>
-              {full?.accessible && !tray ? (
-                <span className="studio-scheme__tag">Accessible</span>
-              ) : null}
             </>
           );
         }}
@@ -747,7 +685,6 @@ export function SchemeChip({
 const rowOf = (option: CatalogOption | undefined) => (option ? typeRowOf(option) : null);
 
 /** "34 KB", for what a pack's fonts weigh. */
-const kbOf = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
 /**
  * A type still: the pack's own face, shot from its vendored files (P-5), as an alpha mask that
@@ -830,13 +767,13 @@ function TypeLine({ specimen, lazy }: { specimen: Specimen | null; lazy: boolean
  * What a type row's radio reads beyond its name: where its fonts come from, and what its pictures
  * show. A tray leaves out what they weigh, which About's Performance says (Studio v1.1, G6).
  */
-function typeDescription(option: CatalogOption, { sizes = true } = {}): string {
+function typeDescription(option: CatalogOption): string {
   const type = option.specimen?.kind === 'type' ? option.specimen : null;
   const row = rowOf(option);
   if (!type || !row) return '';
   if (row.source === 'system') return 'System fonts, nothing to download.';
-  const weight = type.fontBytes && sizes ? `, ${kbOf(type.fontBytes)}` : '';
-  const loads = `Web fonts${weight}, which the preview loads once you choose it.`;
+  // A tray leaves the download size to About's Performance (Studio v1.1, G6).
+  const loads = 'Web fonts, which the preview loads once you choose it.';
   if (!row.stills) return `${loads} ${row.label}: Studio shows no picture of it.`;
   const { aa, line } = row.stills;
   return `${loads} Its pictures show ${aa.caption} and ${line.caption}.`;
@@ -863,9 +800,8 @@ function TypePicker({
 }) {
   const ids = useId();
   // A tray shows names and drawings only (Studio v1.1, G6), and searches, as every tray does.
-  const tray = useContext(Presentation) === 'tray';
   const [query, setQuery] = useState('');
-  const searching = tray && query.trim() !== '';
+  const searching = query.trim() !== '';
   const [style, setStyle] = useState<string>(ALL);
   const styled = options.map((option) => ({ ...option, family: rowOf(option)?.style ?? null }));
   const byName = (a: CatalogOption, b: CatalogOption) => a.name.localeCompare(b.name, 'en');
@@ -878,33 +814,19 @@ function TypePicker({
   const web = shown.filter((option) => rowOf(option)?.source === 'self-hosted').sort(byName);
   // Every other one, a system pack or one with no specimen to tell, is set by name.
   const system = shown.filter((option) => rowOf(option)?.source !== 'self-hosted').sort(byName);
-  const head = (name: string, count: number, why: string) =>
-    tray ? (
-      <span className="studio-group__name">{name}</span>
-    ) : (
-      <>
-        <span className="studio-group__name">
-          {name} <span className="studio-group__count">{count}</span>
-        </span>
-        <span className="studio-group__why">{why}</span>
-      </>
-    );
+  const head = (name: string) => <span className="studio-group__name">{name}</span>;
   const choices: ChoiceOption[] = [
     ...extra,
     ...[...web, ...system].map((option, at) => ({
       id: option.id,
       label: option.name,
-      description: typeDescription(option, { sizes: !tray }),
+      description: typeDescription(option),
       ...(at === 0 && web.length > 0
         ? {
-            head: head(
-              'Web fonts',
-              web.length,
-              'Shown as pictures here. The preview loads a pack once you choose it.',
-            ),
+            head: head('Web fonts'),
           }
         : at === web.length
-          ? { head: head('On every device', system.length, 'System fonts, nothing to download') }
+          ? { head: head('On every device') }
           : {}),
     })),
   ];
@@ -915,17 +837,15 @@ function TypePicker({
     // name in the axis's row above and the sheet's head (the delta review's P2-a).
     <div className="studio-types" data-open="top">
       <div className="studio-picker__top">
-        {tray ? (
-          <Search
-            id={`${ids}-search`}
-            label="Find fonts"
-            placeholder="Find fonts, like serif or mono"
-            value={query}
-            onChange={setQuery}
-            count={searching ? `${hits} of ${options.length}` : null}
-            total={options.length}
-          />
-        ) : null}
+        <Search
+          id={`${ids}-search`}
+          label="Find fonts"
+          placeholder="Find fonts, like serif or mono"
+          value={query}
+          onChange={setQuery}
+          count={searching ? `${hits} of ${options.length}` : null}
+          total={options.length}
+        />
         <FamilyChips
           axis="typography"
           label="Type styles"
@@ -955,7 +875,6 @@ function TypePicker({
         render={(option, checked) => {
           const full = options.find((each) => each.id === option.id);
           const row = rowOf(full);
-          const type = full?.specimen?.kind === 'type' ? full.specimen : null;
           // The rail's first screen fetches its stills at once; the rest wait to scroll in.
           const lazy = !checked && (order.get(option.id) ?? 0) >= 4;
           return (
@@ -966,9 +885,9 @@ function TypePicker({
                   <span className="studio-choice__label">{option.label}</span>
                   {row?.source === 'self-hosted' ? (
                     // A tray leaves the download size to About's Performance (Studio v1.1, G6).
-                    row.stills && tray ? null : (
+                    row.stills ? null : (
                       <span className="studio-type__meta" aria-hidden="true">
-                        {row.stills ? (type?.fontBytes ? kbOf(type.fontBytes) : null) : row.label}
+                        {row.label}
                       </span>
                     )
                   ) : row ? (
@@ -1151,29 +1070,6 @@ function found(
 }
 
 /**
- * How far in from each end a focused chip's box stops, in rem: past the row's fade (1rem at its
- * start, 3rem at its end, studio.css) and its ring's 4px.
- */
-const FADE_START_REM = 1.5;
-const FADE_END_REM = 3.5;
-
-/**
- * Which ends of a row that scrolls across have more past them: `none` while it all shows,
- * `end` at its start, `start` at its end, `both` between. A right-to-left row's scrollLeft
- * runs negative, so it's read by its size. Half a pixel either way is the row's own rounding.
- */
-export function scrollEdges(
-  scrollLeft: number,
-  clientWidth: number,
-  scrollWidth: number,
-): 'none' | 'start' | 'end' | 'both' {
-  const past = Math.abs(scrollLeft);
-  const start = past > 0.5;
-  const end = past + clientWidth < scrollWidth - 0.5;
-  return start && end ? 'both' : start ? 'start' : end ? 'end' : 'none';
-}
-
-/**
  * An axis's family chips (the Studio mockup): All, then each family with its
  * count, one pressed at a time. A filter, not a choice, so they're toggle
  * buttons rather than another radio group.
@@ -1194,88 +1090,24 @@ function FamilyChips({
   /** The chips' counts, when they count something else than every option, as ready ones. */
   counted?: readonly FamilyCount[];
 }) {
-  const presentation = useContext(Presentation);
   const counts = counted ?? familyCounts(axis, options);
-  const row = useRef<HTMLDivElement>(null);
-  // Which ends of the row have more past them, so it fades only there: a chip at an end with
-  // nothing past it keeps its ring whole, never under the fade (the quality gate's perimeter).
-  useEffect(() => {
-    const element = row.current;
-    if (!element) return;
-    const mark = () => {
-      element.dataset.more = scrollEdges(
-        element.scrollLeft,
-        element.clientWidth,
-        element.scrollWidth,
-      );
-    };
-    // A chip that takes focus under a fade comes out from under it, its ring with it: focus
-    // alone doesn't scroll a chip that's in the row's box already, faded or not.
-    const clear = (event: FocusEvent) => {
-      const chip = event.target instanceof HTMLElement ? event.target : null;
-      if (!chip || chip.parentElement !== element) return;
-      const root = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const box = chip.getBoundingClientRect();
-      const at = element.getBoundingClientRect();
-      const over = box.right - (at.right - FADE_END_REM * root);
-      const under = at.left + FADE_START_REM * root - box.left;
-      // Instant whatever the row's scroll-behavior, so it never animates (reduced motion or
-      // not). It runs before the browser's own scroll into view on focus, which then has
-      // nothing to do: the chip is wholly in the row's box, clear of the fades, already.
-      const more = element.dataset.more ?? 'none';
-      if (over > 0 && (more === 'end' || more === 'both'))
-        element.scrollBy({ left: over, behavior: 'instant' });
-      else if (under > 0 && (more === 'start' || more === 'both'))
-        element.scrollBy({ left: -under, behavior: 'instant' });
-      mark();
-    };
-    mark();
-    element.addEventListener('scroll', mark, { passive: true });
-    element.addEventListener('focusin', clear);
-    const observer = new ResizeObserver(mark);
-    observer.observe(element);
-    for (const chip of Array.from(element.children)) observer.observe(chip);
-    return () => {
-      element.removeEventListener('scroll', mark);
-      element.removeEventListener('focusin', clear);
-      observer.disconnect();
-    };
-  }, [counts.length]);
   if (counts.length <= 1) return null;
-  if (presentation === 'tray') {
-    // A tray's family is a menu, All families first (Studio v1.1, §5.3.2).
-    return (
-      <label className="studio-family-menu">
-        <span className="studio-visually-hidden">{label}</span>
-        <select
-          className="studio-input studio-family-menu__select"
-          value={value}
-          onChange={(event) => onChange(event.currentTarget.value)}
-        >
-          {counts.map((family) => (
-            <option key={family.id} value={family.id}>
-              {family.id === ALL ? 'All families' : family.label}
-            </option>
-          ))}
-        </select>
-      </label>
-    );
-  }
+  // A tray's family is a menu, All families first (Studio v1.1, §5.3.2).
   return (
-    <div ref={row} className="studio-families" role="group" aria-label={label}>
-      {counts.map((family) => (
-        <button
-          key={family.id}
-          type="button"
-          className="studio-family"
-          aria-pressed={value === family.id}
-          onClick={() => onChange(family.id)}
-        >
-          {family.label}
-          <span className="studio-family__count">{family.count}</span>
-        </button>
-      ))}
-    </div>
+    <label className="studio-family-menu">
+      <span className="studio-visually-hidden">{label}</span>
+      <select
+        className="studio-input studio-family-menu__select"
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      >
+        {counts.map((family) => (
+          <option key={family.id} value={family.id}>
+            {family.id === ALL ? 'All families' : family.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -1297,7 +1129,6 @@ function Search({
   /** How many options there are, which a tray's search says it searches. */
   total?: number;
 }) {
-  const presentation = useContext(Presentation);
   return (
     <div className="studio-search">
       <label className="studio-visually-hidden" htmlFor={id}>
@@ -1308,7 +1139,7 @@ function Search({
         id={id}
         className="studio-search__input"
         type="search"
-        placeholder={presentation === 'tray' && total ? `Search all ${total}` : placeholder}
+        placeholder={total ? `Search all ${total}` : placeholder}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
         {...(count ? { 'aria-describedby': `${id}-count` } : {})}
@@ -1348,7 +1179,6 @@ function LanguageList({
 }) {
   const ids = useId();
   // A tray shows names and drawings only (Studio v1.1, G6): no counts.
-  const tray = useContext(Presentation) === 'tray';
   const [query, setQuery] = useState('');
   const [family, setFamily] = useState<string>(ALL);
   const searching = query.trim() !== '';
@@ -1379,13 +1209,7 @@ function LanguageList({
         label: option.name,
         ...(at === 0 && name
           ? {
-              head: tray ? (
-                <span className="studio-group__name">{name}</span>
-              ) : (
-                <span className="studio-group__name">
-                  {name} <span className="studio-group__count">{list.length}</span>
-                </span>
-              ),
+              head: <span className="studio-group__name">{name}</span>,
             }
           : {}),
       })),
@@ -1418,11 +1242,6 @@ function LanguageList({
               ? `Matching \u201c${query.trim()}\u201d`
               : FAMILIES.designLanguage.find(({ id }) => id === family)?.label}
           </span>
-          {tray ? null : (
-            <span>
-              <b>{hits}</b> of {options.length}
-            </span>
-          )}
         </p>
       ) : null}
       <RadioChoices
@@ -1450,220 +1269,9 @@ function LanguageList({
 
 // ---------------------------------------------------------------- recipes
 
-/**
- * The recipes: a strip of cards, each a miniature of its composition in its
- * own scheme, mode, and display font, then Surprise me. A card applies its
- * recipe to every axis that isn't kept.
- */
-export function RecipeStrip({
-  id,
-  recipes,
-  catalog,
-  onApply,
-  onSurprise,
-  disabled,
-}: {
-  /** The strip's id, which its head's previous and next scroll. */
-  id: string;
-  recipes: readonly Recipe[];
-  catalog: AppearanceCatalog;
-  onApply: (recipe: Recipe) => void;
-  onSurprise: () => void;
-  disabled?: boolean;
-}) {
-  const nameOf = (axis: CatalogAxis, id: string) =>
-    optionNote(catalog, axis, id).option?.name ?? id;
-  // Each recipe filed by its composition's family (the round 5b mockups), in the chips' order.
-  const compositions = compositionOptions(catalog);
-  const familyOfRecipe = (recipe: Recipe) =>
-    compositions.find((option) => option.id === recipe.selection.variant)?.family ?? null;
-  const counted: FamilyCount[] = [
-    { id: ALL, label: 'All', count: recipes.length },
-    ...FAMILIES.variant
-      .map(({ id: family, label }) => ({
-        id: family,
-        label,
-        count: recipes.filter((recipe) => familyOfRecipe(recipe) === family).length,
-      }))
-      .filter(({ count }) => count > 0),
-  ];
-  const [family, setFamily] = useState<string>(ALL);
-  const runs = [
-    ...FAMILIES.variant.map(({ id: family, label }) => ({
-      id: family,
-      label,
-      list: recipes.filter((recipe) => familyOfRecipe(recipe) === family),
-    })),
-    {
-      id: 'other',
-      label: null,
-      list: recipes.filter(
-        (recipe) => !FAMILIES.variant.some(({ id: each }) => each === familyOfRecipe(recipe)),
-      ),
-    },
-  ].filter(({ id: run, list }) => list.length > 0 && (family === ALL || run === family));
-  return (
-    <div className="studio-recipes">
-      <div className="studio-picker__top">
-        <FamilyChips
-          axis="variant"
-          label="Recipes by layout family"
-          options={[]}
-          counted={counted}
-          value={family}
-          onChange={setFamily}
-        />
-      </div>
-      <div id={id} className="studio-recipes__strip">
-        {runs.map(({ id: run, label, list }) => (
-          <div key={run} className="studio-recipes__run">
-            {label ? (
-              <p className="studio-choices__head" id={`${id}-${run}`}>
-                <span className="studio-group__name">
-                  {label} <span className="studio-group__count">{list.length}</span>
-                </span>
-              </p>
-            ) : null}
-            <ul
-              className="studio-recipes__list"
-              {...(label ? { 'aria-labelledby': `${id}-${run}` } : { 'aria-label': 'Recipes' })}
-            >
-              {list.map((recipe) => {
-                const palette = paletteOf(catalog, recipe.selection);
-                const type = typeOf(catalog, recipe.selection.typography);
-                const scheme = nameOf('colorScheme', recipe.selection.colorScheme);
-                const typography = nameOf('typography', recipe.selection.typography);
-                return (
-                  <li key={recipe.id} className="studio-recipe">
-                    <button
-                      type="button"
-                      className="studio-recipe__button"
-                      disabled={disabled}
-                      onClick={() => onApply(recipe)}
-                    >
-                      <span className="studio-recipe__art">
-                        <CompositionThumbnail id={recipe.selection.variant} palette={palette} />
-                        {/* Its type, in the recipe's own colours and a stack with no web font. */}
-                        <span
-                          className="studio-recipe__aa"
-                          aria-hidden="true"
-                          style={{
-                            background: palette.canvas,
-                            color: palette.text,
-                            fontFamily: type.display,
-                          }}
-                        >
-                          Aa
-                        </span>
-                      </span>
-                      <span className="studio-recipe__text">
-                        <span className="studio-recipe__name">{recipe.name}</span>
-                        {/* What it sets beyond its name, on one line (A P2-H): its scheme and type. */}
-                        <span className="studio-recipe__meta">
-                          {scheme}
-                          <span className="studio-recipe__type">, {typography}</span>
-                        </span>
-                        <span className="studio-visually-hidden">
-                          , {nameOf('variant', recipe.selection.variant)}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </div>
-      <button type="button" className="studio-surprise" disabled={disabled} onClick={onSurprise}>
-        <Icon name="shuffle" />
-        <span className="studio-surprise__name">Surprise me</span>
-        <span className="studio-surprise__hint">a recipe, keeping pinned axes</span>
-      </button>
-    </div>
-  );
-}
-
-/** The quiet tools in an axis's head: previous and next, Keep, and Reset. */
-export function AxisTools({
-  noun,
-  onStep,
-  kept,
-  onKeep,
-  onReset,
-  canReset,
-}: {
-  /** The axis, lower case, as each tool's name says it: "composition". */
-  noun: string;
-  onStep?: (step: -1 | 1) => void;
-  /** Whether the axis is kept from recipes and Surprise me, when it can be. */
-  kept?: boolean;
-  onKeep?: () => void;
-  onReset?: () => void;
-  /** Whether the axis is off its own value, so Reset has something to do. */
-  canReset?: boolean;
-}) {
-  return (
-    <span className="studio-axis__tools">
-      {onStep ? (
-        <>
-          <IconButton
-            icon="chevL"
-            label={`Previous ${noun}`}
-            className="studio-axis__step"
-            onClick={() => onStep(-1)}
-          />
-          <IconButton
-            icon="chevR"
-            label={`Next ${noun}`}
-            className="studio-axis__step"
-            onClick={() => onStep(1)}
-          />
-        </>
-      ) : null}
-      {onKeep ? (
-        <IconButton
-          icon="pin"
-          label={`Keep ${noun} when applying a recipe or Surprise me`}
-          pressed={kept === true}
-          className="studio-iconbutton--keep"
-          onClick={onKeep}
-        />
-      ) : null}
-      {onReset ? (
-        <IconButton icon="reset" label={`Reset ${noun}`} disabled={!canReset} onClick={onReset} />
-      ) : null}
-    </span>
-  );
-}
-
-/**
- * The option `step` away from `value` in `options`, wrapping, for an axis's previous and next.
- * A composition still in progress (A2) is never a step: from one, as a saved draft can hold,
- * the steps go to the ready ones.
- */
-export function stepOption(
-  options: readonly { id: string; status?: string }[],
-  value: string,
-  step: -1 | 1,
-): string | null {
-  const ready = options.filter((option) => option.status !== 'pending');
-  if (ready.length === 0) return null;
-  const at = ready.findIndex((option) => option.id === value);
-  const from = at < 0 ? (step === 1 ? -1 : 0) : at;
-  return ready[(from + step + ready.length) % ready.length]!.id;
-}
-
 /** Whether `option` is a composition still in progress (A2), which no one may pick. */
 export const inProgress = (option: { status?: string } | null | undefined): boolean =>
   option?.status === 'pending';
-
-/**
- * How many of `options` can be picked, for the rail's count beside an axis (S2): the ready
- * ones, by their status, so a composition counts once its lane signs it off.
- */
-export const readyCount = (options: readonly { id: string; status?: string }[]): number =>
-  options.filter((option) => !inProgress(option)).length;
 
 /** `options` with the ready ones first and those in progress after, each in their own order. */
 export function readyFirst<T extends { status?: string }>(options: readonly T[]): T[] {
@@ -1701,18 +1309,6 @@ export function CompositionThumbnail({
     </svg>
   );
 }
-
-/** What each composition family is, in a line, for its head (the round 5b mockups). */
-const FAMILY_LINES: Readonly<Record<string, string>> = Object.freeze({
-  print: 'Reads like a printed page',
-  technical: 'Looks like an instrument',
-  stage: 'One thing at a time',
-  surface: 'Everything at once, on one plane',
-});
-
-/** "1 ready, 2 in progress", or "3 ready". */
-const readyLine = (ready: number, pending: number) =>
-  pending > 0 ? `${ready} ready, ${pending} in progress` : `${ready} ready`;
 
 /**
  * The composition picker (the round 5b mockups, A2): family chips that count the ready ones,
@@ -1780,14 +1376,12 @@ function CompositionPicker({
 }) {
   const ids = useId();
   // A tray shows names and drawings only (Studio v1.1, G6), and searches, as every tray does.
-  const tray = useContext(Presentation) === 'tray';
   const [query, setQuery] = useState('');
-  const searching = tray && query.trim() !== '';
+  const searching = query.trim() !== '';
   const listed = compositionOptions(catalog);
   // A search looks across every family, the checked one kept, as the other pickers' do.
   const options = searching ? found(listed, { family: ALL, query }, value) : listed;
   const hits = searching ? catalogFilter(listed, { query }).length : listed.length;
-  const pending = options.filter((option) => inProgress(option));
   const counts = compositionFamilyCounts(listed);
   // Open on All, however many are ready (v1.1 G2).
   const [family, setFamily] = useState<string>(ALL);
@@ -1810,19 +1404,11 @@ function CompositionPicker({
     })),
   ];
   const familyName = (id: string) => FAMILIES.variant.find((each) => each.id === id)?.label ?? id;
-  const head = (name: string, count: number, why: string) =>
-    tray ? (
-      <div className="studio-choices__head">
-        <span className="studio-group__name">{name}</span>
-      </div>
-    ) : (
-      <div className="studio-choices__head">
-        <span className="studio-group__name">
-          {name} <span className="studio-group__count">{count}</span>
-        </span>
-        <span className="studio-group__why">{why}</span>
-      </div>
-    );
+  const head = (name: string) => (
+    <div className="studio-choices__head">
+      <span className="studio-group__name">{name}</span>
+    </div>
+  );
   const compareTile = (
     <button type="button" className="studio-compare-tile" onClick={onCompare}>
       <span className="studio-compare-tile__mosaic" aria-hidden="true">
@@ -1857,24 +1443,18 @@ function CompositionPicker({
       Compare compositions
     </button>
   );
-  // Families with nothing ready have no chip: the view says where theirs are (A P1-1).
-  const unready = FAMILIES.variant.filter(
-    ({ id }) => pending.some((option) => option.family === id) && !counts.some((c) => c.id === id),
-  );
   return (
     <div className="studio-compositions">
       <div className="studio-picker__top">
-        {tray ? (
-          <Search
-            id={`${ids}-search`}
-            label="Find a layout"
-            placeholder="Find a layout, like grid or editorial"
-            value={query}
-            onChange={setQuery}
-            count={searching ? `${hits} of ${listed.length}` : null}
-            total={listed.length}
-          />
-        ) : null}
+        <Search
+          id={`${ids}-search`}
+          label="Find a layout"
+          placeholder="Find a layout, like grid or editorial"
+          value={query}
+          onChange={setQuery}
+          count={searching ? `${hits} of ${listed.length}` : null}
+          total={listed.length}
+        />
         <FamilyChips
           axis="variant"
           label="Layout families, ready ones"
@@ -1895,15 +1475,7 @@ function CompositionPicker({
           </button>
         </div>
       ) : null}
-      {tray && shownFamily === ALL
-        ? null
-        : shownFamily === ALL
-          ? head('Ready', shownReady.length, 'Every composition you can use today')
-          : head(
-              familyName(family),
-              shownReady.length,
-              `${FAMILY_LINES[family] ?? ''}. ${readyLine(shownReady.length, shownPending.length)}`,
-            )}
+      {shownFamily === ALL ? null : head(familyName(family))}
       {/* The radio group holds the options alone, so its checked radio is its one Tab stop and
           Tab leaves it in one press. Compare, outside it, still takes the grid's odd cell (wide,
           the group is a subgrid of this grid), and the ones in progress under All follow it
@@ -1965,16 +1537,7 @@ function CompositionPicker({
                   >
                     <summary className="studio-later__summary">
                       <Icon name="chevD" className="studio-later__chevron" />
-                      {tray ? (
-                        <span className="studio-group__name">In progress</span>
-                      ) : (
-                        <>
-                          <span className="studio-group__name">
-                            In progress <span className="studio-group__count">{behind.length}</span>
-                          </span>
-                          <span className="studio-group__why">Not selectable yet</span>
-                        </>
-                      )}
+                      <span className="studio-group__name">In progress</span>
                     </summary>
                     {byFamily.map(({ id, name, list }) => (
                       <div key={id} className="studio-later__family">
@@ -2016,12 +1579,6 @@ function CompositionPicker({
           }}
         />
       </div>
-      {shownFamily !== ALL && unready.length > 0 && !tray ? (
-        <p className="studio-axis__hint">
-          {unready.map(({ label: name }) => name).join(' and ')}: none ready yet, so no filter.
-          They&apos;re under All, In progress.
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -2041,63 +1598,3 @@ const genericPlate: StudioThumbnail = (p) => (
 );
 
 // ---------------------------------------------------------------- the current look
-
-/** A small specimen of an axis's current value, for the rail's current-look bar. */
-export function AxisMini({
-  axis,
-  catalog,
-  selection,
-}: {
-  axis: CatalogAxis;
-  catalog: AppearanceCatalog;
-  selection: Partial<Selection>;
-}) {
-  const value = selection[axis] ?? '';
-  const option = optionNote(catalog, axis, value).option;
-  const palette = paletteOf(catalog, useShownSelection(selection));
-  const font = typeOf(catalog, selection.typography);
-  switch (axis) {
-    case 'variant':
-      return <CompositionThumbnail id={value} palette={palette} />;
-    case 'colorScheme':
-      return <SchemeChip specimen={option?.specimen ?? null} font={font.display} small />;
-    case 'typography': {
-      const type = option?.specimen?.kind === 'type' ? option.specimen : null;
-      return (
-        <span className="studio-look__type" style={{ fontFamily: font.display }}>
-          {type?.stills ? <Still still={type.stills.aa} lazy={false} /> : 'Aa'}
-        </span>
-      );
-    }
-    case 'designLanguage':
-      return <LanguageSpecimen specimen={option?.specimen ?? null} palette={palette} />;
-    case 'displayMode': {
-      const light = paletteOf(catalog, { ...selection, displayMode: 'light' });
-      const dark = paletteOf(catalog, { ...selection, displayMode: 'dark' });
-      const sides =
-        value === 'light'
-          ? [light]
-          : value === 'dark'
-            ? [dark]
-            : value === 'high-contrast'
-              ? [
-                  paletteFrom({
-                    canvas: '#ffffff',
-                    text: '#000000',
-                    accent: '#000000',
-                    secondary: '#000000',
-                  }),
-                ]
-              : [light, dark];
-      return (
-        <span className="studio-look__mode">
-          {sides.map((side, at) => (
-            <span key={at} style={{ background: side.canvas, color: side.text }}>
-              Aa
-            </span>
-          ))}
-        </span>
-      );
-    }
-  }
-}
