@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { isOwnerBackend } from '~/lib/studio/backend';
 import { fileNameOf, namesIn } from '~/lib/studio/documents';
+import { blockingCount, draftFindings } from '~/lib/studio/publication';
 import { sectionFor } from '~/lib/studio/sections';
 import { siteName } from '~/lib/studio/site-name';
 import type { FramePage } from '~/lib/studio/pages';
@@ -14,7 +15,9 @@ import { SignOut } from '../shell/sign-out';
 import { useLookState } from '../shell/use-look-state';
 import type { OwnerStudio } from '../shell/use-owner-studio';
 import { DeviceWidths, Segmented, StudioMark } from '../split/studio-split';
+import { ChecksPanel } from './checks-panel';
 import { MoreMenu, type MoreItem } from './more-menu';
+import { PublishButton } from './publish-button';
 import { StudioLayout } from './studio-layout';
 import { TopBar } from './top-bar';
 
@@ -88,7 +91,15 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     retryLoad,
     showProblemsInContent,
   } = studio;
-  const { section } = sectionFor(task, null);
+  // The section follows the task: #validation, Validation's from before, is Look with Checks open.
+  const { section, open } = sectionFor(task, null);
+  const checksOpen = open === 'checks';
+  const openChecks = () => {
+    window.location.hash = 'validation';
+  };
+  const closeChecks = () => {
+    window.location.hash = 'look';
+  };
   const editable = canWrite && session.conflict === null && session.orphan === null;
   const look = useLookState({
     draft: session.draft,
@@ -244,6 +255,13 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
 
   const panel = !ready ? (
     waiting
+  ) : checksOpen ? (
+    <ChecksPanel
+      draft={session.draft}
+      fileName={fileName}
+      onFix={() => showProblemsInContent()}
+      onClose={closeChecks}
+    />
   ) : section === 'history' ? (
     <section className="studio-dock-shell__section" aria-labelledby="studio-history-heading">
       <h2 id="studio-history-heading" className="studio-task__heading">
@@ -294,21 +312,13 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       </>
     ) : null;
 
-  const unsaved = shown ? shown.edits.length > 0 || dirty : dirty;
-  const publishReady =
-    mayPublish && editable && session.draft !== null && !unsaved && !session.saving;
   const publish = (
-    <button
-      type="button"
-      className="studio-barbutton studio-barbutton--primary"
-      aria-haspopup="dialog"
-      aria-disabled={publishReady ? undefined : true}
-      onClick={() => {
-        if (publishReady) setPublishing(true);
-      }}
-    >
-      Publish
-    </button>
+    <PublishButton
+      count={session.draft ? draftFindings(session.draft).length : 0}
+      blocking={session.draft ? blockingCount(session.draft) : 0}
+      onOpen={() => setPublishing(true)}
+      disabledReason={mayPublish ? null : "This session can't publish."}
+    />
   );
 
   const moreItems: MoreItem[] = shown
@@ -334,8 +344,9 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
           ),
         },
         { id: 'page', label: 'Page', content: pages },
+        { id: 'checks', label: 'Checks', onSelect: openChecks },
       ]
-    : [];
+    : [{ id: 'checks', label: 'Checks', onSelect: openChecks }];
 
   return (
     <>
@@ -367,7 +378,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         notices={notices}
         panel={panel}
         stage={stage}
-        stageHidden={!ready || section === 'history'}
+        stageHidden={!ready || section === 'history' || checksOpen}
         drawer={drawer}
       />
       {ready && mayPublish && ownerBackend ? (
@@ -381,6 +392,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             setNotice(report);
             await load(ownerBackend);
           }}
+          blockingFirst
+          onSeeAllChecks={openChecks}
         />
       ) : null}
     </>

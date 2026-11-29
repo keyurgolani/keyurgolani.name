@@ -11,7 +11,11 @@ import {
   newIdempotencyKey,
   publishBlocker,
   publishRequest,
+  draftFindings,
 } from '~/lib/studio/publication';
+import { fileNameOf } from '~/lib/studio/documents';
+import { plainWords } from '~/lib/studio/findings';
+import { checksOf } from '../dock/checks-panel';
 import { publishSummary } from '~/lib/studio/publish-summary';
 import { Icon } from '../split/icons';
 
@@ -32,6 +36,8 @@ export function PublishDialog({
   catalog,
   onClose,
   onMoved,
+  blockingFirst = false,
+  onSeeAllChecks,
 }: {
   open: boolean;
   backend: OwnerBackend;
@@ -40,6 +46,13 @@ export function PublishDialog({
   onClose: () => void;
   /** After the move: what to say, then the shell reads the draft and live state again. */
   onMoved: (report: string) => Promise<void>;
+  /**
+   * Studio v1.1 (§5.6): the findings that block publishing, one line each, first under the
+   * checks, since Publish stays available while one holds it.
+   */
+  blockingFirst?: boolean;
+  /** Studio v1.1's See all checks: the full findings list, after the dialog closes. */
+  onSeeAllChecks?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
@@ -103,6 +116,10 @@ export function PublishDialog({
       })
     : null;
   const held = !request || !summary || !summary.passes || busy;
+  // The findings, blocking ones first (Studio v1.1, §5.6), for the list under the checks.
+  const checks = blockingFirst && draft ? checksOf(draft, fileNameOf) : [];
+  const blocking = checks.filter(({ view }) => view.finding.severity !== 'warning');
+  const checkCount = draft ? draftFindings(draft).length : 0;
 
   async function publish() {
     if (held || !request) return;
@@ -164,6 +181,33 @@ export function PublishDialog({
           {summary.reason ? (
             <p id={`${ids}-why`} className="studio-publish__why">
               {summary.reason}
+            </p>
+          ) : null}
+          {blockingFirst && draft && blocking.length > 0 ? (
+            <ul className="studio-publish__blocking" aria-label="What blocks publishing">
+              {blocking.map(({ view, data }, index) => {
+                const plain = plainWords(view, data);
+                return (
+                  <li key={`${view.finding.document}${view.finding.pointer}${index}`}>
+                    <strong>{plain.where}:</strong> {plain.what}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {onSeeAllChecks && draft && checkCount > 0 ? (
+            <p className="studio-publish__all">
+              <button
+                type="button"
+                className="studio-textbutton"
+                onClick={() => {
+                  if (busy) return;
+                  onClose();
+                  onSeeAllChecks();
+                }}
+              >
+                See all checks
+              </button>
             </p>
           ) : null}
           <p className="studio-publish__progress" role="status">
