@@ -3,7 +3,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { command, seedDraft, signIn } from '../harness/preview-grants';
-import { openTask, optionsIn, pick, picker } from '../harness/studio-tasks';
+import { openTask, optionsIn, pick, picker, reveal } from '../harness/studio-tasks';
+import { saveState, shellReady } from '../harness/studio-dock';
 import { ownerApp } from '../harness/profile-matrix';
 
 // Keeping the owner's unsaved text (#8, Slice 8), against the built server
@@ -49,12 +50,6 @@ async function unlessGone(page: Page, work: () => Promise<unknown>): Promise<voi
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
-
-const line = (page: Page, label: string) =>
-  page
-    .locator('.studio-state__line')
-    .filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) })
-    .locator('dd');
 
 const portfolio = (page: Page) => page.getByLabel(/^portfolio\.(?:yml|json)$/);
 
@@ -121,19 +116,7 @@ test(
   async ({ page, app }) => {
     const draft = await seedDraft(app, 'Rowan Raced');
     const csrf = await signIn(page, app, secret.password);
-    await openTask(page, 'Appearance');
-    const form = page.getByRole('form', { name: 'Appearance' });
-    const composition = picker(form, 'Composition the site shows');
-    // The workspace renders its options once the draft is in: wait for two, as #124 does.
-    await expect(composition.locator('label[data-option]').nth(1)).toBeAttached();
-    const current = await composition
-      .locator('label:has(> input:checked)')
-      .getAttribute('data-option');
-    const target = (await optionsIn(composition)).find((value) => value !== current);
-    expect(target, 'another composition this build offers').toBeTruthy();
-    await pick(composition, target!);
-
-    // Hold the apply until the owner has typed and another save has landed.
+    // Hold the autosave's apply until the owner has typed and another save has landed.
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -147,7 +130,18 @@ test(
       await held;
       await route.continue();
     });
-    await page.getByRole('button', { name: 'Save draft' }).click();
+    await openTask(page, 'Appearance');
+    const composition = picker(page, 'Composition the site shows');
+    await reveal(composition);
+    // The workspace renders its options once the draft is in: wait for two, as #124 does.
+    await expect(composition.locator('label[data-option]').nth(1)).toBeAttached();
+    const current = await composition
+      .locator('label:has(> input:checked)')
+      .getAttribute('data-option');
+    const target = (await optionsIn(composition)).find((value) => value !== current);
+    expect(target, 'another composition this build offers').toBeTruthy();
+    await pick(composition, target!);
+    // Studio v1.1 autosaves the pick: its apply goes, and is held.
     await sent;
 
     await openTask(page, 'Content');
@@ -169,14 +163,14 @@ test(
     expect(other.status, JSON.stringify(other.body)).toBe(200);
     release();
 
-    await expect(page.locator('.studio-state__notice')).toHaveText(
-      `Not applied: version ${draft.version + 1} was saved first. Your changes are kept.`,
+    await expect(page.locator('.studio-status-region').getByRole('alert')).toHaveText(
+      `Not saved: version ${draft.version + 1} was saved first.`,
     );
     // The typed text stays, unsaved, beside the newer version, until the owner chooses.
     await expect(portfolio(page)).toHaveValue(typed);
-    await expect(line(page, 'This browser')).toHaveText(
-      'Unsaved changes that conflict with a newer saved draft. Choose which to keep.',
-    );
+    await expect(
+      page.getByRole('region', { name: `Version ${draft.version + 1} was saved first` }),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Keep my changes' })).toBeVisible();
     await expect(
       page.getByRole('button', { name: `Use version ${draft.version + 1}` }),
@@ -191,8 +185,8 @@ test(
   async ({ page, app }) => {
     await signIn(page, app, secret.password);
     await page.goto('/studio');
-    // In the workspace the state lines sit in its quiet section, read but not shown.
-    await expect(line(page, 'Draft')).toHaveText(/^Saved draft, version \d+\.$/);
+    // The shell has read the draft: the save state names its version.
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
     // The owner adapter's chunk, the one script that names its commands, is refused; the rest load.
     const refused: string[] = [];
     await page.route(/\/_next\/static\/chunks\/.*\.js/, (route) =>
@@ -213,8 +207,8 @@ test(
     await expect(alert).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'Reload Studio' })).toBeFocused();
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    // Each task link's fragment still names an element.
-    for (const id of ['content', 'appearance', 'history']) {
+    // Each section link's fragment still names an element.
+    for (const id of ['look', 'content', 'history']) {
       await expect(page.locator(`[id="${id}"]`)).toHaveCount(1);
     }
   },
@@ -267,13 +261,14 @@ test(
     const again = page.getByRole('button', { name: 'Try again' });
     await expect(again).toBeFocused();
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    // The task's heading stays, so the owner knows where they were.
-    await expect(page.getByRole('heading', { level: 2, name: 'Content' })).toBeVisible();
+    // The section stays marked, so the owner knows where they were.
+    await expect(
+      page.getByRole('navigation', { name: 'Studio sections' }).locator('a[aria-current="page"]'),
+    ).toBeVisible();
     // The store is back: Try again reads the draft, and focus goes to the task area.
     refuse = false;
     await again.press('Enter');
-    // In the split the state lines sit in the quiet section, so the line is read, not seen.
-    await expect(line(page, 'Draft')).toHaveText(/^Saved draft, version \d+\.$/);
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
     await expect(alert).toHaveCount(0);
     await expect(page.locator('#studio-main')).toBeFocused();
   },
@@ -285,7 +280,7 @@ test(
   async ({ page, app }) => {
     await signIn(page, app, secret.password);
     await page.goto('/studio');
-    await expect(line(page, 'Draft')).toHaveText(/^Saved draft, version \d+\.$/);
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
     // The owner adapter's chunk is held until Studio has said it couldn't load, past the shell's
     // own wait however late its clock starts, and only then arrives. A fixed delay raced that
     // clock: under load the page's entry evaluated late enough that a 7 second chunk was still
@@ -316,7 +311,7 @@ test(
     await expect(page.getByRole('button', { name: 'Reload Studio' })).toBeFocused();
     arrive();
     // It arrives: the draft loads, the alert goes, and focus doesn't fall to the page's body.
-    await expect(line(page, 'Draft')).toHaveText(/^Saved draft, version \d+\.$/, {
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/, {
       timeout: 20_000,
     });
     await expect(alert).toHaveCount(0);
@@ -372,7 +367,7 @@ test(
   async ({ page, app }) => {
     await signIn(page, app, secret.password);
     await page.goto('/studio');
-    await expect(page.locator('.studio-state__lines')).toBeAttached();
+    await shellReady(page);
     // The owner adapter's chunk is refused; the rest load (as :160 does, which a draft seeded before it reads).
     const refused: string[] = [];
     // The sign-in page's own chunks come through here too, after the sign-out (#214).

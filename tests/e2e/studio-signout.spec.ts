@@ -4,6 +4,7 @@ import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
 import { openTask } from '../harness/studio-tasks';
+import { shellReady } from '../harness/studio-dock';
 
 // Studio's Sign out (#8, Slice 1) can't lose a click (row 88), against the
 // built server with the password provider. The server renders the button,
@@ -109,11 +110,11 @@ async function landed(click: Promise<void>, what: string): Promise<void> {
   });
 }
 
-/** The Studio tasks link named `label`, which carries aria-current once it's the task. */
+/** The dock shell's section link for a classic task, which carries aria-current once it's the section. */
 const taskLink = (page: Page, label: string) =>
   page
-    .getByRole('navigation', { name: 'Studio tasks' })
-    .getByRole('link', { name: label, exact: true });
+    .getByRole('navigation', { name: 'Studio sections' })
+    .getByRole('link', { name: label === 'Appearance' ? 'Look' : label, exact: true });
 
 const signOutButton = (page: Page) => page.getByRole('button', { name: 'Sign out' });
 const couldNotSignOut = (page: Page) => page.getByText("Couldn't sign out. Try again.");
@@ -123,6 +124,8 @@ const journalText = (page: Page) => page.evaluate((key) => localStorage.getItem(
 
 /** Opens Content's source mode on a seeded draft and leaves unsaved text in the journal. */
 async function unsavedText(page: Page, saved: string): Promise<void> {
+  // Studio v1.1 autosaves text: a save that can't go keeps it unsaved, in the journal.
+  await page.route('**/api/studio/draft.save', (route) => route.abort('failed'));
   await openTask(page, 'Content');
   await page.getByRole('button', { name: 'Source', exact: true }).click();
   const portfolio = page.getByLabel(/^portfolio\.(?:yml|json)$/);
@@ -236,7 +239,7 @@ test(
     });
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto('/studio');
-    await expect(page.locator('.studio-state__lines')).toBeAttached();
+    await shellReady(page);
     await expect(signOutButton(page)).not.toHaveAttribute('aria-disabled', 'true');
     // React reports a hydration mismatch as a console error (#418, #423 or #425 in production).
     expect(errors.filter((text) => /hydrat|#41[89]|#42[35]/i.test(text))).toEqual([]);
@@ -264,11 +267,12 @@ test(
     // The load is out, so the owner adapter is in (main signs out only through it).
     await draftAsked.seen;
     await expect(taskLink(tab, 'Appearance')).toHaveAttribute('aria-current', 'page');
-    await expect(tab.locator('.studio-shell--workspace')).toHaveCount(0);
+    // Still loading: the shell is there, Sign out in its bar, the draft not yet read.
+    await expect(tab.locator('.studio-state__waiting')).toBeVisible();
     await signOutButton(tab).click();
     await expect(couldNotSignOut(tab)).toBeVisible();
     draft.release();
-    await expect(tab.locator('.studio-shell--workspace')).toHaveCount(1);
+    await expect(tab.locator('.studio-state__waiting')).toHaveCount(0);
     await expect
       .soft(couldNotSignOut(tab), 'the failure survives the swap to the workspace')
       .toBeVisible();
@@ -371,7 +375,7 @@ test(
     await signIn(page, app, secret.password);
     await page.goto('/studio#appearance');
     // Loaded: the state lines come once the owner adapter has read the draft.
-    await expect(page.locator('.studio-state__lines')).toBeAttached();
+    await shellReady(page);
     // Another tab of the site, which hears nothing on the channel and says what it's told.
     const other = await context.newPage();
     await other.goto('/studio/sign-in');

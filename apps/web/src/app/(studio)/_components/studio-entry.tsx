@@ -33,7 +33,6 @@ export function StudioEntry(props: StudioEntryProps) {
       appearance={props.appearance}
       preview={props.preview}
       pendingDiscard={props.pendingDiscard}
-      {...(props.shell ? { shell: props.shell } : {})}
     />
   );
 }

@@ -257,6 +257,29 @@ test(
 );
 
 test(
+  'text typed in Content and a Look pick right after both reach the draft, neither lost, each write under the version it read (OWN-5)',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    const draft = await open(page, app, 'Rowan Together');
+    const { writes } = record(page);
+    await openSection(page, 'Content');
+    await page.getByLabel('Tagline', { exact: true }).fill('Draws maps together.');
+    // To Look at once: leaving the field saves the text (its blur), then the pick saves.
+    await openSection(page, 'Look');
+    const { colors, other } = await otherScheme(page);
+    await pickInTray(colors, other);
+    await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 2}`);
+    await page.waitForTimeout(1500);
+    expect(writes).toHaveLength(2);
+    expect(await savedValue(page, 'colorScheme')).toBe(other);
+    const saved = await working(page);
+    expect(saved?.version).toBe(draft.version + 2);
+    expect(JSON.stringify(saved)).toContain('Draws maps together.');
+    await expect(page.getByRole('region', { name: /was saved first$/ })).toHaveCount(0);
+  },
+);
+
+test(
   'sign out flushes a pending autosave first',
   { annotation: [STUDIO] },
   async ({ page, app }) => {
@@ -278,7 +301,7 @@ async function tab(
 ) {
   const context = await browser.newContext({ baseURL: origin, storageState: state });
   const page = await context.newPage();
-  await page.goto('/studio?shell=dock#content');
+  await page.goto('/studio#content');
   await expect(page.getByLabel('Tagline', { exact: true })).toBeVisible();
   return { context, page };
 }
@@ -311,6 +334,47 @@ test(
     } finally {
       await a.context.close();
       await b.context.close();
+    }
+  },
+);
+
+test(
+  'a first pick while another tab started the draft first saves nothing over it, says so, and shows that draft',
+  { annotation: [STUDIO] },
+  async ({ browser, page, app }) => {
+    // No working draft: Studio opens over the live revision in both tabs.
+    await publish(app, await seedDraft(app, 'Rowan Race', SITE));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDockStudio(page, app, secret.password);
+    await grantFrame(page);
+    const other = await browser.newContext({
+      baseURL: app.origin,
+      storageState: await page.context().storageState(),
+    });
+    try {
+      const b = await other.newPage();
+      await b.setViewportSize({ width: 1440, height: 900 });
+      await b.goto('/studio');
+      await grantFrame(b);
+      // Tab B starts the draft with a pick of its own.
+      const theirs = await otherScheme(b);
+      await pickInTray(theirs.colors, theirs.other);
+      await expect(saveState(b)).toContainText(/Draft saved, version \d+/);
+      // Tab A, which hasn't heard, picks: the store already has a draft.
+      const mine = await otherScheme(page);
+      const pick = (await optionsInTray(mine.colors)).find(
+        (value) => value !== mine.chosen && value !== theirs.other,
+      )!;
+      await pickInTray(mine.colors, pick);
+      await expect(page.locator('.studio-status-region').getByRole('alert')).toContainText(
+        'Not saved: a draft was started in another tab first.',
+      );
+      await expect(saveState(page)).toContainText('Not saved');
+      // Nothing written over tab B's draft, and tab A now shows it, its Colors tab B's pick.
+      expect(await savedValue(page, 'colorScheme')).toBe(theirs.other);
+      await expect.poll(() => checkedInTray(mine.colors)).toBe(theirs.other);
+    } finally {
+      await other.close();
     }
   },
 );

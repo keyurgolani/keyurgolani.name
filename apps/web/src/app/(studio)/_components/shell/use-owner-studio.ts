@@ -57,7 +57,7 @@ import type { SaveResult } from '~/lib/studio/autosave';
 import type { DocumentName } from '~/lib/studio/documents';
 import type { FindingsLineHandle } from '../fields/findings-line';
 import { SIGN_OUT_IDLE, type SignOutState } from './sign-out';
-import type { PreviewSetup } from './appearance-workspace';
+import type { PreviewSetup } from './use-look-state';
 import { STUDIO_LOAD_TIMEOUT_MS } from '../load/late-alert';
 import { useStudioMounted } from '../load/load-boundary';
 
@@ -166,7 +166,8 @@ export function useOwnerStudio({
   // The page's load boundary hears that the shell arrived (row 88c).
   useStudioMounted();
   const tasks = useMemo(() => tasksFor(policy.allowed), [policy.allowed]);
-  const [task, setTask] = useState<TaskId>(tasks[0]?.id ?? 'content');
+  // Where a page lands before its script reads the URL (OWN-3): Appearance, Studio v1.1's Look.
+  const [task, setTask] = useState<TaskId>(() => landingTask(tasks, '', null));
   const [session, dispatch] = useReducer(draftSession, INITIAL_SESSION);
   const [backend, setBackend] = useState<StudioBackend | null>(null);
   // The owner adapter's chunk didn't arrive: Studio can't reach its store.

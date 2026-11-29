@@ -6641,3 +6641,11 @@ details[open] > summary .studio-info__chevron {
     width: auto;
   }
 }
+
+.studio-dock-shell__anchors {
+  position: absolute;
+  inset: 0 auto auto 0;
+  inline-size: 0;
+  block-size: 0;
+  overflow: hidden;
+}

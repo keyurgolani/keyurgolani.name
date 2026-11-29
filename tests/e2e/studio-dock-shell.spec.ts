@@ -1,11 +1,11 @@
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
-import { publish, seedDraft } from '../harness/preview-grants';
+import { publish, seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
 import { currentSection, openDockStudio, sections } from '../harness/studio-dock';
 import { axeFor } from '../quality/lib/axe';
 
-// Studio v1.1's dock shell behind ?shell=dock (Phase 1, Task 8): one top bar with Look, Content
+// Studio v1.1's dock shell, Owner Studio since Phase 1's flip: one top bar with Look, Content
 // and History, the classic task names still landing, History's timeline, axe, and Sign out with
 // and without script.
 
@@ -16,7 +16,21 @@ test.use({ appOptions: ownerApp(secret.hash) });
 test.describe.configure({ mode: 'serial' });
 
 test(
-  '?shell=dock lands a fresh tab on Look, its hash or the kept section wins, and every legacy task name lands (OWN-3)',
+  '/studio is the dock shell with no switch, and ?shell=classic is ignored',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Flip');
+    await signIn(page, app, secret.password);
+    await expect(page.locator('.studio-dock-shell')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Studio tasks' })).toHaveCount(0);
+    await page.goto('/studio?shell=classic');
+    await expect(page.locator('.studio-dock-shell')).toBeVisible();
+    await expect(page.locator('.studio-state__lines')).toHaveCount(0);
+  },
+);
+
+test(
+  'a fresh tab lands on Look, its hash or the kept section wins, and every legacy task name lands (OWN-3)',
   { annotation: [STUDIO] },
   async ({ page, app }) => {
     await seedDraft(app, 'Rowan Dock');
@@ -33,13 +47,13 @@ test(
       ['#validation', 'Look'],
       ['#look', 'Look'],
     ] as const) {
-      await page.goto(`/studio?shell=dock${hash}`);
+      await page.goto(`/studio${hash}`);
       await expect(currentSection(page), hash).toHaveText(section);
     }
     // No hash: the tab's kept one, here Look's, wins over a fresh tab's default.
-    await page.goto('/studio?shell=dock#history');
+    await page.goto('/studio#history');
     await expect(currentSection(page)).toHaveText('History');
-    await page.goto('/studio?shell=dock');
+    await page.goto('/studio');
     await expect(currentSection(page)).toHaveText('History');
   },
 );
@@ -92,7 +106,7 @@ test(
     });
     try {
       const bare = await context.newPage();
-      await bare.goto('/studio?shell=dock');
+      await bare.goto('/studio');
       // Inside <noscript>, which Playwright's text queries skip: the markup says it.
       expect(await bare.content()).toContain('Portfolio Studio needs JavaScript');
       await bare.locator('summary', { hasText: 'More' }).click();

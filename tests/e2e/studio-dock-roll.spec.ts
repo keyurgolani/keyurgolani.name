@@ -33,8 +33,6 @@ features:
 test.use({ appOptions: { ...ownerApp(secret.hash), siteText: SITE } });
 test.describe.configure({ mode: 'serial' });
 
-const AXES = ['variant', 'colorScheme', 'typography', 'designLanguage', 'displayMode'] as const;
-
 /** The working draft's site text, read from the open page as Studio reads it. */
 const siteText = (page: Page) =>
   page.evaluate(async () => {

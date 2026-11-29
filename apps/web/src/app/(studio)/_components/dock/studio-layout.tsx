@@ -45,6 +45,12 @@ export function StudioLayout({
       {topBar}
       <StatusRegion polite={status.polite} assertive={status.assertive} />
       <main className="studio-dock-shell__main" id="studio-main" tabIndex={-1}>
+        {/* Each section link's fragment names an element, with or without the shell's script. */}
+        <span className="studio-dock-shell__anchors">
+          {['look', 'content', 'history'].map((id) => (
+            <span key={id} id={id} tabIndex={-1} />
+          ))}
+        </span>
         <noscript>
           <style>{'.studio-state__waiting { display: none; }'}</style>
           {noScript}

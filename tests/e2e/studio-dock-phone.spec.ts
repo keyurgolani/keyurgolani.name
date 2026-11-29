@@ -164,7 +164,7 @@ test(
     });
     try {
       const bare = await context.newPage();
-      await bare.goto('/studio?shell=dock');
+      await bare.goto('/studio');
       await bare.getByRole('button', { name: 'Sign out', exact: true }).click();
       await expect(bare).toHaveURL(/\/studio\/sign-in\?state=signed_out/);
     } finally {

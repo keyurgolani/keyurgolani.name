@@ -2,6 +2,8 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { ownerApp } from '../harness/profile-matrix';
+import { saveNow, saveState, shellReady } from '../harness/studio-dock';
+import { openTask } from '../harness/studio-tasks';
 
 // The content task's structured fields over #3's working draft (#8, Slice
 // 4), against the built server with the password provider: a field edit is
@@ -15,14 +17,15 @@ const secret = ownerSecret();
 test.use({ appOptions: ownerApp(secret.hash) });
 test.describe.configure({ mode: 'serial' });
 
-const line = (page: Page, label: string) =>
-  page
-    .locator('.studio-state__line')
-    .filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) })
-    .locator('dd');
-
-const draftVersion = async (page: Page) =>
-  Number(/\d+/.exec((await line(page, 'Draft').textContent()) ?? '')![0]);
+/** The working draft's version, read as Studio reads it, or null with none. */
+const draftVersion = (page: Page) =>
+  page.evaluate(async () => {
+    const response = await fetch('/api/studio/draft.getWorking');
+    return (
+      ((await response.json()) as { data: { draft: { version: number } | null } }).data.draft
+        ?.version ?? null
+    );
+  });
 
 const portfolio = (page: Page) => page.getByLabel(/^portfolio\.(?:yml|json)$/);
 const mode = (page: Page, name: 'Fields' | 'Source') =>
@@ -49,12 +52,11 @@ async function content(browser: Browser, origin: string): Promise<Page> {
   const context = await browser.newContext({ baseURL: origin, storageState: signedIn });
   const page = await context.newPage();
   await page.goto('/studio#content');
-  const draft = line(page, 'Draft');
-  await expect(draft).toHaveText(/^(?:Saved draft, version \d+\.|No saved draft yet\.)$/);
-  if ((await draft.textContent()) === 'No saved draft yet.') {
+  await shellReady(page);
+  if ((await draftVersion(page)) === null) {
     await page.getByRole('button', { name: 'Start a draft' }).click();
   }
-  await expect(draft).toHaveText(/^Saved draft, version \d+\.$/);
+  await expect.poll(() => draftVersion(page)).not.toBeNull();
   return page;
 }
 
@@ -73,13 +75,15 @@ test(
     // Source mode: a safe extension field under the identity, saved.
     await mode(page, 'Source').click();
     const text = await portfolio(page).inputValue();
+    const before = (await draftVersion(page))!;
     expect(text).toContain('  name: Rowan Fixture\n');
     await portfolio(page).fill(
       text.replace('  name: Rowan Fixture\n', `  name: Rowan Fixture\n${EXTENSION}`),
     );
-    await page.getByRole('button', { name: 'Save draft' }).click();
-    await expect(line(page, 'This browser')).toHaveText('No unsaved changes.');
-    const version = await draftVersion(page);
+    await saveNow(page);
+    await expect.poll(() => draftVersion(page)).toBe(before + 1);
+    await expect(saveState(page)).toContainText(`Draft saved, version ${before + 1}`);
+    const version = before + 1;
 
     // Back in the fields: the extension is named and left alone, and an edit is unsaved here.
     await mode(page, 'Fields').click();
@@ -89,13 +93,9 @@ test(
     const tagline = identity(page).getByLabel('Tagline', { exact: true });
     await expect(tagline).toHaveValue('Builds calm software for testing harnesses.');
     await tagline.fill('Builds calmer software for testing harnesses.');
-    await expect(line(page, 'This browser')).toHaveText(
-      'Unsaved changes, kept in this browser until you save.',
-    );
-    await expect(line(page, 'Publish')).toHaveText('Not ready to publish: it has unsaved changes.');
 
     const save = page.waitForRequest((request) => request.url().endsWith('/api/studio/draft.save'));
-    await page.getByRole('button', { name: 'Save draft' }).click();
+    await saveNow(page);
     const sent = (await save).postDataJSON() as {
       expectedVersion: number;
       documents: { portfolio: { sourceText: string } };
@@ -111,8 +111,8 @@ test(
           '  tagline: Builds calmer software for testing harnesses.\n',
         ),
     );
-    await expect(line(page, 'Draft')).toHaveText(`Saved draft, version ${version + 1}.`);
-    await expect(line(page, 'This browser')).toHaveText('No unsaved changes.');
+    await expect(saveState(page)).toContainText(`Draft saved, version ${version + 1}`);
+    await expect(saveState(page)).toContainText('Draft saved');
 
     // A reload keeps the tab's mode; source mode then shows exactly the saved text.
     await page.reload();
@@ -134,10 +134,9 @@ test(
     await mode(page, 'Fields').click();
     const name = identity(page).getByLabel('Name (required)', { exact: true });
     await name.fill('');
-    await page.getByRole('button', { name: 'Save draft' }).click();
-    await expect(line(page, 'This browser')).toHaveText('No unsaved changes.');
-    await expect(line(page, 'Checks')).toHaveText(
-      /^Validation failed: \d+ findings? in the saved draft blocks? publishing\.$/,
+    await saveNow(page);
+    await expect(page.locator('[data-slot="publish"] button')).toHaveAccessibleName(
+      /^Publish, \d+ checks? found$/,
     );
     // Beside the field, in words: what's wrong and what to do.
     const field = identity(page).locator('.studio-fields__field[data-pointer="/identity/name"]');
@@ -146,26 +145,27 @@ test(
       'Change it in the Name field of Identity',
     );
 
-    // The one summary, in the validation task, which the workspace's Checks chip links to.
-    await page.locator('.studio-states [data-state="checks"] a').click();
+    // The one summary, Checks (Studio v1.1): the finding a line, its details on request.
+    await openTask(page, 'Validation');
     const entry = page
-      .locator('.studio-validation__list li')
+      .locator('.studio-checks__item')
       .filter({ has: page.locator('dd', { hasText: /^name$/ }) });
     await expect(entry).toHaveCount(1);
+    await entry.getByText('Details', { exact: true }).click();
     await expect(entry.locator('dt')).toHaveText(['Document', 'Item', 'Field', 'Cause', 'Next']);
     await expect(entry.locator('dd')).toHaveText([
       /^portfolio\.yml(?:, line \d+)?$/,
       'Identity',
       'name',
       /is blank/,
-      /Change it in the Name field of Identity, or in source mode, portfolio\.yml(?:, line \d+)?\.$/,
+      /Change it in the Name field of Identity/,
     ]);
 
     // Fixed in the field, the error goes on the next save.
     await page.getByRole('link', { name: 'Content', exact: true }).click();
     await identity(page).getByLabel('Name (required)', { exact: true }).fill('Rowan Fixture');
-    await page.getByRole('button', { name: 'Save draft' }).click();
-    await expect(line(page, 'This browser')).toHaveText('No unsaved changes.');
+    await saveNow(page);
+    await expect(saveState(page)).toContainText('Draft saved');
     await expect(
       identity(page).locator(
         '.studio-fields__field[data-pointer="/identity/name"] .studio-fields__finding',

@@ -29,9 +29,7 @@ import { StudioEntry } from '../_components/studio-entry';
 
 export const metadata = { title: 'Portfolio Studio' };
 
-type Query = Promise<Record<string, string | string[] | undefined>>;
-
-async function Studio({ searchParams }: { searchParams: Query }) {
+async function Studio() {
   const owner =
     requireDeploymentConfig().profile === 'demo'
       ? requireDemoPage('sandbox.view')
@@ -70,8 +68,6 @@ async function Studio({ searchParams }: { searchParams: Query }) {
         appearance={appearanceCatalog()}
         preview={preview}
         pendingDiscard={await pendingDiscard()}
-        // Studio v1.1's dock shell, while the branch builds it beside the classic one.
-        shell={(await searchParams).shell === 'dock' ? 'dock' : 'classic'}
       />
     </StudioLoadBoundary>
   );

@@ -27,6 +27,8 @@ export const DEMO_FRAME = 'iframe:not([data-twin="leaving"])';
  * history, and checks the link marks it as the current page.
  */
 export async function openTask(page: Page, label: string): Promise<void> {
+  // Owner Studio since v1.1: the dock shell, its sections in place of the tasks.
+  if ((await page.locator('.studio-dock-shell').count()) > 0) return openDockSection(page, label);
   await attached(page, page.locator('.studio-state__lines'), `${label}: the shell loads the draft`);
   const navigation = page.getByRole('navigation', { name: 'Studio tasks' });
   const link = navigation.getByRole('link', { name: label, exact: true });
@@ -39,6 +41,37 @@ export async function openTask(page: Page, label: string): Promise<void> {
   await expect(
     page.locator(`nav[aria-label="Studio tasks"] a.studio-shell__task[href="${href}"]`).first(),
   ).toHaveAttribute('aria-current', 'page');
+}
+
+/** Each classic task, as the dock shell has it: its section, or Checks (Studio v1.1). */
+const DOCK_SECTION: Readonly<Record<string, string>> = {
+  Appearance: 'Look',
+  Content: 'Content',
+  'Case studies': 'Content',
+  'Case studies and artifacts': 'Content',
+  Media: 'Content',
+  Site: 'Content',
+  'Publish history': 'History',
+  History: 'History',
+  Validation: 'Checks',
+};
+
+/** Opens the dock shell's section for a classic task, once the shell has read the draft. */
+async function openDockSection(page: Page, label: string): Promise<void> {
+  const section = DOCK_SECTION[label] ?? label;
+  await expect(page.locator('.studio-state__waiting')).toHaveCount(0);
+  if (section === 'Checks') {
+    await page.evaluate(() => {
+      window.location.hash = 'validation';
+    });
+    await shows(page, page.getByRole('region', { name: 'Checks' }), `${label}: Checks shows`);
+    return;
+  }
+  const link = page
+    .getByRole('navigation', { name: 'Studio sections' })
+    .getByRole('link', { name: section, exact: true });
+  await link.click();
+  await expect(link).toHaveAttribute('aria-current', 'page');
 }
 
 /** Waits for `target`, and on failure, logs the step and the main region's text. */
@@ -73,8 +106,29 @@ async function logMain(page: Page, step: string): Promise<void> {
  * An Appearance picker's radio group, by its accessible name, shown or in a
  * closed section of the rail's accordion, which pick() opens.
  */
-export const picker = (scope: Page | Locator, name: string) =>
-  scope.getByRole('radiogroup', { name, exact: true, includeHidden: true });
+export const picker = (scope: Page | Locator, name: string): Locator => {
+  const setting = DOCK_SETTING[name];
+  if (!setting) return scope.getByRole('radiogroup', { name, exact: true, includeHidden: true });
+  // In the dock shell the picker is its setting's tray's, named in the owner's words.
+  const group = scope.getByRole('radiogroup', {
+    name: new RegExp(`^(?:${name}|${setting} the site shows)$`),
+    includeHidden: true,
+  });
+  trays.set(group, { page: 'page' in scope ? scope.page() : scope, setting });
+  return group;
+};
+
+/** Each Appearance picker's setting in the dock shell (Studio v1.1, §5.3.1). */
+const DOCK_SETTING: Readonly<Record<string, string>> = {
+  'Composition the site shows': 'Layout',
+  'Color scheme the site shows': 'Colors',
+  'Typography the site shows': 'Fonts',
+  'Design language the site shows': 'Style',
+  'Display mode the site shows': 'Light & dark',
+};
+
+/** The dock setting whose tray holds a picker() group, for reveal(). */
+const trays = new WeakMap<Locator, { page: Page; setting: string }>();
 
 /** The value a picker has checked, by its option's data-option: each option is a label around a native radio. */
 export const checkedIn = (group: Locator) =>
@@ -123,6 +177,16 @@ export const heldIn = (group: Locator) =>
  */
 export async function reveal(group: Locator): Promise<void> {
   if (await group.isVisible()) return;
+  const tray = trays.get(group);
+  if (tray && (await tray.page.getByRole('navigation', { name: 'Look' }).count()) > 0) {
+    // The dock shell: the setting's tray opens it.
+    const open = tray.page
+      .getByRole('group', { name: 'Settings' })
+      .getByRole('button', { name: new RegExp(`^${tray.setting}\\s*:`) });
+    if ((await open.getAttribute('aria-expanded')) !== 'true') await open.click();
+    await expect(group).toBeVisible();
+    return;
+  }
   const fold = group.locator('xpath=ancestor::details[contains(@class, "studio-split__fold")]');
   if ((await fold.count()) > 0) await fold.locator(':scope > summary').click();
   await expect(group).toBeVisible();

@@ -14,7 +14,7 @@ export async function openDockStudio(
   hash = '',
 ): Promise<void> {
   await signIn(page, app, password);
-  await page.goto(`/studio?shell=dock${hash}`);
+  await page.goto(`/studio${hash}`);
   await expect(page.locator('.studio-dock-shell')).toBeVisible();
 }
 
@@ -108,4 +108,15 @@ export async function markFrame(page: Page): Promise<() => Promise<boolean>> {
   await frame!.evaluate(() => Object.assign(window, { kgnSame: true }));
   return () =>
     frame!.evaluate(() => (window as { kgnSame?: boolean }).kgnSame === true).catch(() => false);
+}
+
+/** Owner Studio has read the draft: the dock shell shows, and nothing says it's loading. */
+export async function shellReady(page: Page, options: { timeout?: number } = {}): Promise<void> {
+  await expect(page.locator('.studio-dock-shell')).toBeVisible(options);
+  await expect(page.locator('.studio-state__waiting')).toHaveCount(0, options);
+}
+
+/** The draft saves now, as a field's blur saves it (Studio v1.1 has no Save draft). */
+export async function saveNow(page: Page): Promise<void> {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }

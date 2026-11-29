@@ -165,12 +165,12 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     const created = createAutosave({
       run: () => latestSave.current(latestEdits.current),
       onState: (next) => {
-        setSaveState(next);
-        // Each save said once, politely; a failure assertively, until the next save.
-        if (next.kind === 'saving' || next.kind === 'pending') return;
+        // A run with nothing to write leaves a failure showing: what failed is still unsaved.
+        setSaveState((now) => (next.kind === 'idle' && now.kind === 'failed' ? now : next));
+        // Each save said once, politely; a failure assertively, until a save goes through.
         const words = saveStateWords(next);
-        if (words.assertive) setAlert(words.announce ?? '');
-        else {
+        if (next.kind === 'failed') setAlert(words.announce ?? '');
+        if (next.kind === 'saved') {
           setAlert('');
           if (words.announce) setNotice(words.announce);
         }
@@ -215,6 +215,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     if (!move) return;
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      // Under an open dialog, Publish's or Sign out's, nothing behind it moves (C-M2).
+      if (document.querySelector('dialog[open]')) return;
       const target = event.target as HTMLElement | null;
       if (
         target?.closest(
@@ -306,8 +308,9 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     />
   ) : null;
 
+  // History has no stage of its own: Look's frame and its grant go while it shows.
   const stage =
-    !ready || !shown ? (
+    section === 'history' ? null : !ready || !shown ? (
       look.pending && ready ? (
         <p className="studio-task__pending" aria-busy={look.pending.busy ? true : undefined}>
           {look.pending.message}
