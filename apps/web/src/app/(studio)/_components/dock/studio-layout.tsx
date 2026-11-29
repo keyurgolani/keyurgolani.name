@@ -61,11 +61,13 @@ export function StudioLayout({
         ) : null}
       </main>
       {dock ? (
-        <nav className="studio-dock" aria-label="Look">
-          {dock}
-        </nav>
+        <div className="studio-dock-area">
+          {tray ? <div className="studio-dock-area__tray">{tray}</div> : null}
+          <nav className="studio-dock" aria-label="Look">
+            {dock}
+          </nav>
+        </div>
       ) : null}
-      {tray}
     </div>
   );
 }

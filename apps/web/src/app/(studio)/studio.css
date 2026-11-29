@@ -5864,6 +5864,8 @@ details[open] > summary .studio-info__chevron {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
+  /* Not the classic shell's header, nav and main areas, wide or narrow. */
+  grid-template-areas: none;
   block-size: 100vh;
   block-size: 100dvh;
   overflow: hidden;
@@ -6046,12 +6048,184 @@ details[open] > summary .studio-info__chevron {
   background: var(--st-bg);
 }
 
+/* The dock (§5.3.1): a floating bar at the bottom centre, Roll first, Looks, then the five
+   settings with their values and locks. At 200% text or narrow widths it wraps to more rows
+   rather than cut a setting. A tray rises from it over the stage's lower part. */
+.studio-dock-area {
+  position: relative;
+  z-index: 8;
+  display: grid;
+  justify-items: center;
+  padding: 0 0.75rem 0.75rem;
+}
+
 .studio-dock {
+  max-inline-size: 100%;
+}
+
+.studio-dock__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.375rem;
+  border: 1px solid var(--st-rule);
+  border-radius: 0.75rem;
+  background: var(--st-raise);
+  box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.35);
+}
+
+.studio-dock__whole {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.studio-dock__roll,
+.studio-dock__looks {
+  min-block-size: 2.75rem;
+  padding-inline: 1rem;
+}
+
+.studio-dock__settings {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem 0.75rem;
+  gap: 0.25rem;
+}
+
+.studio-dock__setting {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--st-rule);
+  border-radius: var(--st-r-control);
+  background: var(--st-bg);
+}
+
+.studio-dock__open {
+  display: grid;
+  justify-items: start;
+  min-block-size: 2.75rem;
+  padding: 0.25rem 0.625rem;
+  border: 0;
+  border-radius: var(--st-r-control) 0 0 var(--st-r-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.studio-dock__open:hover,
+.studio-dock__open[aria-expanded='true'] {
+  background: var(--st-hover);
+}
+
+.studio-dock__open[aria-expanded='true'] {
+  box-shadow: inset 0 -2px 0 var(--st-ink);
+}
+
+.studio-dock__label {
+  color: var(--st-ink-2);
+  font-size: var(--st-t-xs);
+  font-weight: 600;
+}
+
+.studio-dock__value {
+  max-inline-size: 11rem;
+  overflow: hidden;
+  font-size: var(--st-t-s);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-dock__lock {
+  align-self: stretch;
+  border-inline-start: 1px solid var(--st-rule);
+  border-radius: 0 var(--st-r-control) var(--st-r-control) 0;
+}
+
+.studio-dock__lock[aria-pressed='true'] {
+  background: var(--st-ink);
+  color: var(--st-on-ink);
+}
+
+/* A tray (§5.3.2): over the stage's lower part, its own scroll, the dock still in reach. */
+.studio-dock-area__tray {
+  position: absolute;
+  inset-block-end: calc(100% - 0.25rem);
+  inset-inline: 0;
+  display: grid;
+  justify-items: center;
+  padding-inline: 0.75rem;
+  pointer-events: none;
+}
+
+.studio-tray {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  inline-size: min(64rem, 100%);
+  max-block-size: min(34rem, 58vh);
+  border: 1px solid var(--st-rule);
+  border-radius: 0.75rem;
+  background: var(--st-raise);
+  box-shadow: 0 -12px 36px -14px rgb(0 0 0 / 0.4);
+  pointer-events: auto;
+}
+
+.studio-tray:focus-visible {
+  outline: 2px solid var(--st-focus);
+  outline-offset: 2px;
+}
+
+.studio-tray__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.625rem 0.75rem 0.5rem 1rem;
+  border-bottom: 1px solid var(--st-rule);
+}
+
+.studio-tray__title {
+  margin: 0;
+  font-size: var(--st-t-l);
+}
+
+.studio-tray__value {
+  color: var(--st-ink-2);
+  font-size: var(--st-t-s);
+}
+
+.studio-tray__tools {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-inline-start: auto;
+}
+
+.studio-tray__about {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  color: var(--st-ink-2);
+  font-size: var(--st-t-s);
+}
+
+.studio-tray__body {
+  min-block-size: 0;
+  overflow: auto;
+  padding: 0.75rem 1rem 1rem;
+}
+
+/* In a tray, a card is its name (§5.3.2): the signature line waits behind ⓘ. */
+.studio-tray .studio-choice__sub {
+  display: none;
+}
+
+.studio-family-menu__select {
+  inline-size: auto;
+  min-block-size: 2rem;
 }
 
 /* More (⋯): a details element, so it opens without script; its panel hangs under the bar. */
@@ -6174,4 +6348,36 @@ details[open] > summary .studio-info__chevron {
   color: var(--st-ink-2);
   font-size: var(--st-t-s);
   cursor: pointer;
+}
+
+/* In a tray the pickers have the tray's width, not the rail's: more, smaller cards a row, and
+   Compare is the tray header's (§5.3.2). The compositions leave the rail's subgrid, which counts
+   two columns. */
+.studio-tray .studio-compositions__grid {
+  display: block;
+}
+
+.studio-tray .studio-picker--compositions,
+.studio-tray .studio-thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: 0.75rem;
+}
+
+.studio-tray .studio-picker--compositions > .studio-thumbs {
+  display: contents;
+}
+
+.studio-tray .studio-picker--compositions > .studio-pends {
+  grid-column: 1 / -1;
+}
+
+.studio-tray .studio-compare-tile,
+.studio-tray .studio-compare-link,
+.studio-tray .studio-compare-phone {
+  display: none;
+}
+
+.studio-tray .studio-scheme-grid {
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
 }

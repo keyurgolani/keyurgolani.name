@@ -1,6 +1,8 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { useEffect, useState } from 'react';
+import type { CatalogAxis } from '~/lib/studio/appearance';
 import { isOwnerBackend } from '~/lib/studio/backend';
 import { fileNameOf, namesIn } from '~/lib/studio/documents';
 import { blockingCount, draftFindings } from '~/lib/studio/publication';
@@ -16,10 +18,12 @@ import { useLookState } from '../shell/use-look-state';
 import type { OwnerStudio } from '../shell/use-owner-studio';
 import { DeviceWidths, Segmented, StudioMark } from '../split/studio-split';
 import { ChecksPanel } from './checks-panel';
+import { Dock, type DockOpen } from './dock';
 import { MoreMenu, type MoreItem } from './more-menu';
 import { PublishButton } from './publish-button';
 import { StudioLayout } from './studio-layout';
 import { TopBar } from './top-bar';
+import { Tray } from './tray';
 
 // Owner Studio in the dock shell (Studio v1.1, §5.1–5.6): one top bar over the preview, the
 // three sections Look, Content and History, and the Look's dock. It renders useOwnerStudio's
@@ -114,6 +118,34 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     inContent: section === 'content',
   });
   const shown = look.pending ? null : look;
+  // The dock's open tray, one at a time, and the settings Roll and Looks keep.
+  const [tray, setTray] = useState<DockOpen>(null);
+  const [locks, setLocks] = useState<ReadonlySet<CatalogAxis>>(() => new Set());
+  // Ctrl/Cmd+Z and Shift (or Ctrl+Y) step the Look's history, outside a field the browser undoes.
+  const move = shown?.move;
+  useEffect(() => {
+    if (!move) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest(
+          'input:not([type="radio"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]',
+        )
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        event.preventDefault();
+        move(event.shiftKey ? 'redo' : 'undo');
+      } else if (key === 'y' && event.ctrlKey) {
+        event.preventDefault();
+        move('redo');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [move]);
   const ownerBackend = backend && isOwnerBackend(backend) ? backend : null;
   const mayPublish = policy.allowed.includes('publish') && ownerBackend !== null;
 
@@ -198,6 +230,13 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         <div className="studio-dock-shell__frame-top">{pages}</div>
         {/* The frame scales to this room, width and height, as the split's stage area has it. */}
         <div className="studio-dock-shell__room" data-fit-room>
+          {shown.intent ? (
+            // Over the frame's top, not announced: a hover preview is a glance.
+            <p className="studio-split__intent studio-split__intent--over" aria-hidden="true">
+              Previewing <b>{shown.nameOf(shown.intent.axis, shown.intent.value)}</b>. Click to keep
+              it, or press Esc.
+            </p>
+          ) : null}
           <LookStage
             look={shown}
             catalog={appearance}
@@ -348,6 +387,54 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       ]
     : [{ id: 'checks', label: 'Checks', onSelect: openChecks }];
 
+  const onLook = ready && shown !== null && section === 'look' && !checksOpen;
+  const dock = onLook ? (
+    <Dock
+      catalog={appearance}
+      selection={shown.state.selection}
+      locks={locks}
+      onLock={(axis, locked) =>
+        setLocks((now) => {
+          const next = new Set(now);
+          if (locked) next.add(axis);
+          else next.delete(axis);
+          return next;
+        })
+      }
+      open={tray}
+      onOpen={setTray}
+      roll={{ onRoll: () => {}, disabledReason: null }}
+      disabled={!editable}
+    />
+  ) : null;
+  const trayAxis = onLook && tray !== null && tray !== 'looks' ? tray : null;
+  const trayElement =
+    trayAxis && shown ? (
+      <Tray
+        axis={trayAxis}
+        catalog={appearance}
+        value={shown.state.selection[trayAxis]}
+        selection={shown.state.selection}
+        disabled={!editable}
+        onPick={(value) =>
+          shown.change(
+            { ...shown.state, selection: { ...shown.state.selection, [trayAxis]: value } },
+            trayAxis,
+          )
+        }
+        onIntent={shown.point(trayAxis)}
+        onClose={() => setTray(null)}
+        {...(trayAxis === 'variant' && shown.canCompare
+          ? {
+              onCompare: () => {
+                setTray(null);
+                shown.startCompare('grid', 'variant');
+              },
+            }
+          : {})}
+      />
+    ) : null;
+
   return (
     <>
       <StudioLayout
@@ -380,6 +467,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         stage={stage}
         stageHidden={!ready || section === 'history' || checksOpen}
         drawer={drawer}
+        dock={dock}
+        tray={trayElement}
       />
       {ready && mayPublish && ownerBackend ? (
         <PublishDialog

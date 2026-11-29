@@ -1,6 +1,15 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { Box, Headline, mix, type StudioThumbnail } from '@portfolio/kit/studio-thumbnail';
 import { STUDIO_THUMBNAILS } from '~/lib/generated/registry.thumbnails';
 import {
@@ -66,7 +75,18 @@ export interface AxisPickerProps {
   readonly onIntent?: (value: string | null) => void;
   /** Opens Compare on the compositions, for the composition picker's Compare tile or link. */
   readonly onCompare?: () => void;
+  /**
+   * Where the picker sits: the split's rail, or Studio v1.1's tray (§5.3.2), where its family is
+   * a menu that opens on All families, its search reads "Search all N", and what the checked
+   * option is waits behind the tray's ⓘ (`about`).
+   */
+  readonly presentation?: 'rail' | 'tray';
+  /** In a tray, whether its ⓘ is open, so the checked option's About shows. */
+  readonly about?: boolean;
 }
+
+/** Which presentation the pickers under an AxisPicker draw: the rail's or a tray's. */
+const Presentation = createContext<'rail' | 'tray'>('rail');
 
 /** A composition's signature, which its manifest gives Studio, for the line under its name. */
 export const signatureOf = (catalog: AppearanceCatalog, id: string): string | null =>
@@ -138,6 +158,8 @@ export function AxisPicker(props: AxisPickerProps) {
     selection = {},
     children,
     onCompare,
+    presentation = 'rail',
+    about = false,
   } = props;
   // Only an axis the ruling lets preview hears the pointer, whatever a caller hands in.
   const onIntent = HOVER_PREVIEW.has(axis) ? props.onIntent : undefined;
@@ -243,15 +265,17 @@ export function AxisPicker(props: AxisPickerProps) {
       )
     : undefined;
   return (
-    <>
+    <Presentation.Provider value={presentation}>
       {picker}
       {children}
       {note.option ? (
-        <OptionInfo axis={axis} option={note.option} lead={lead} />
+        presentation === 'tray' && !about ? null : (
+          <OptionInfo axis={axis} option={note.option} lead={lead} />
+        )
       ) : (
         <p className="studio-picker__fallback">{unoffered(note.fallback ?? '')}</p>
       )}
-    </>
+    </Presentation.Provider>
   );
 }
 
@@ -508,6 +532,7 @@ function SchemePicker({
           value={query}
           onChange={setQuery}
           count={searching ? `${hits} of ${options.length}` : null}
+          total={options.length}
         />
         <FamilyChips
           axis="colorScheme"
@@ -1114,6 +1139,7 @@ function FamilyChips({
   /** The chips' counts, when they count something else than every option, as ready ones. */
   counted?: readonly FamilyCount[];
 }) {
+  const presentation = useContext(Presentation);
   const counts = counted ?? familyCounts(axis, options);
   const row = useRef<HTMLDivElement>(null);
   // Which ends of the row have more past them, so it fades only there: a chip at an end with
@@ -1161,6 +1187,25 @@ function FamilyChips({
     };
   }, [counts.length]);
   if (counts.length <= 1) return null;
+  if (presentation === 'tray') {
+    // A tray's family is a menu, All families first (Studio v1.1, §5.3.2).
+    return (
+      <label className="studio-family-menu">
+        <span className="studio-visually-hidden">{label}</span>
+        <select
+          className="studio-input studio-family-menu__select"
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+        >
+          {counts.map((family) => (
+            <option key={family.id} value={family.id}>
+              {family.id === ALL ? 'All families' : family.label} ({family.count})
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
   return (
     <div ref={row} className="studio-families" role="group" aria-label={label}>
       {counts.map((family) => (
@@ -1186,6 +1231,7 @@ function Search({
   value,
   onChange,
   count,
+  total,
 }: {
   id: string;
   label: string;
@@ -1193,7 +1239,10 @@ function Search({
   value: string;
   onChange: (value: string) => void;
   count: string | null;
+  /** How many options there are, which a tray's search says it searches. */
+  total?: number;
 }) {
+  const presentation = useContext(Presentation);
   return (
     <div className="studio-search">
       <label className="studio-visually-hidden" htmlFor={id}>
@@ -1204,7 +1253,7 @@ function Search({
         id={id}
         className="studio-search__input"
         type="search"
-        placeholder={placeholder}
+        placeholder={presentation === 'tray' && total ? `Search all ${total}` : placeholder}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
         {...(count ? { 'aria-describedby': `${id}-count` } : {})}
@@ -1293,6 +1342,7 @@ function LanguageList({
           value={query}
           onChange={setQuery}
           count={searching ? `${hits} of ${options.length}` : null}
+          total={options.length}
         />
         <FamilyChips
           axis="designLanguage"

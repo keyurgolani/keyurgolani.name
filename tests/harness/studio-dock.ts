@@ -39,3 +39,73 @@ export const saveState = (page: Page): Locator => page.locator('[data-slot="save
 /** The status region's polite line. */
 export const status = (page: Page): Locator =>
   page.locator('.studio-status-region').getByRole('status');
+
+/** A dock setting's button, by the owner's word for it: its name reads "Colors : Warm Parchment". */
+export const setting = (
+  page: Page,
+  name: 'Layout' | 'Colors' | 'Fonts' | 'Style' | 'Light & dark',
+): Locator =>
+  page
+    .getByRole('group', { name: 'Settings' })
+    .getByRole('button', { name: new RegExp(`^${name}\\s*:\\s*\\S`) });
+
+/** Opens a setting's tray from the dock and returns it. */
+export async function openTray(
+  page: Page,
+  name: 'Layout' | 'Colors' | 'Fonts' | 'Style' | 'Light & dark',
+): Promise<Locator> {
+  const button = setting(page, name);
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+  const tray = page.getByRole('dialog', { name, exact: true });
+  await expect(tray).toBeVisible();
+  return tray;
+}
+
+/** Every value a tray's picker lists, ready ones, by data-option. */
+export const optionsInTray = (tray: Locator): Promise<string[]> =>
+  tray
+    .locator('[role="radiogroup"] label[data-option]')
+    .evaluateAll((labels) => labels.map((label) => label.getAttribute('data-option') ?? ''));
+
+/** The value a tray's picker has checked. */
+export const checkedInTray = (tray: Locator): Promise<string | null> =>
+  tray.locator('label:has(> input:checked)').first().getAttribute('data-option');
+
+/** Picks `value` in a tray, by its card. */
+export async function pickInTray(tray: Locator, value: string): Promise<void> {
+  const card = tray.locator(`label[data-option="${value}"]`);
+  await card.scrollIntoViewIfNeeded();
+  await card.click();
+  await expect(card.locator('> input')).toBeChecked();
+}
+
+/** The frame's document's presentation boundary attribute, or null while it loads. */
+export async function inFrame(page: Page, attribute: string): Promise<string | null> {
+  const frame = await (await page.locator('iframe').first().elementHandle())?.contentFrame();
+  if (!frame) return null;
+  return frame
+    .locator('[data-variant]')
+    .first()
+    .getAttribute(attribute, { timeout: 500 })
+    .catch(() => null);
+}
+
+/** Records the page's draft writes and grant mints from now on. */
+export function record(page: Page): { writes: string[]; mints: string[] } {
+  const writes: string[] = [];
+  const mints: string[] = [];
+  page.on('request', (request) => {
+    const name = new URL(request.url()).pathname.split('/').pop() ?? '';
+    if (/^draft\.(?:applyEdits|save|create)$/.test(name)) writes.push(name);
+    if (name === 'preview.grant.mint') mints.push(name);
+  });
+  return { writes, mints };
+}
+
+/** Marks the frame's document, so a reload of it shows as the mark gone. */
+export async function markFrame(page: Page): Promise<() => Promise<boolean>> {
+  const frame = await (await page.locator('iframe').first().elementHandle())!.contentFrame();
+  await frame!.evaluate(() => Object.assign(window, { kgnSame: true }));
+  return () =>
+    frame!.evaluate(() => (window as { kgnSame?: boolean }).kgnSame === true).catch(() => false);
+}
