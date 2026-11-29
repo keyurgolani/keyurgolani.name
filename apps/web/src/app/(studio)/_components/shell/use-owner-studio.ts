@@ -22,6 +22,7 @@ import {
   expectedVersion,
   INITIAL_SESSION,
   isDirty,
+  startedOver,
   type DraftSession,
 } from '~/lib/studio/draft-session';
 import {
@@ -369,9 +370,12 @@ export function useOwnerStudio({
     // starts the draft with it (Studio v1.1, §5.4.4).
     let liveDocuments: SourceDocuments | null = null;
     const liveRevisionId = live.kind === 'read' ? live.value.liveRevisionId : null;
+    // A read that failed isn't nothing live (the review's M10): Content says so, with Try again.
+    let liveFailed = draft.value === null && live.kind === 'failed';
     if (draft.value === null && liveRevisionId && isOwnerBackend(from)) {
       const revision = await from.revision(liveRevisionId);
       if (leavingNow()) return;
+      if (revision.kind === 'failed') liveFailed = true;
       if (revision.kind === 'read' && revision.value) {
         const { portfolio, site, media } = revision.value.documents;
         const own = (document: { format: 'yaml' | 'json'; sourceText: string }) => ({
@@ -391,6 +395,8 @@ export function useOwnerStudio({
       live: live.kind === 'read' ? live.value : null,
       journal: found,
       liveDocuments,
+      liveFrom: liveDocuments ? liveRevisionId : null,
+      liveFailed,
     });
   }, []);
 
@@ -783,6 +789,15 @@ export function useOwnerStudio({
       return { ok: false, reason: started.message };
     }
     if (started.kind !== 'saved') return { ok: false, reason: 'the session ended' };
+    // Another tab published or rolled back since this tab read the live text (the Phase 2
+    // review's I4): the draft starts from what's live now, and this tab's text, edited from the
+    // older revision, meets it as a conflict, nothing written over it.
+    if (startedOver(current, started.draft)) {
+      const { draftId, version, documents } = started.draft;
+      dispatch({ type: 'saved', draft: started.draft });
+      dispatch({ type: 'conflicted', theirs: { draftId, version, documents } });
+      return { ok: false, reason: 'the live site changed since this tab read it' };
+    }
     if (edits.length > 0) {
       editedAt.current = Date.now();
       dispatch({ type: 'edited', name: 'site', sourceText: folded.documents.site.sourceText });

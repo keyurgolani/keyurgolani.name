@@ -7,7 +7,8 @@
 export type RefTarget = 'work' | 'evidence' | 'chronology';
 
 export type Shape =
-  | { readonly kind: 'text'; readonly long: boolean }
+  /** `suggest`: the values the schema names, such as a work's media, any other text accepted too. */
+  | { readonly kind: 'text'; readonly long: boolean; readonly suggest?: readonly string[] }
   | { readonly kind: 'choice'; readonly options: readonly string[] }
   | { readonly kind: 'number' }
   | { readonly kind: 'switch' }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { composeSchemas, references } from '@portfolio/schema';
+import { contentShape } from '~/server/content-shape';
 import { REFERENCE_PLACES, referenceAt, shapeAt, type ContentShape } from './content-shape';
 
 // Where a reference sits and what it names (Studio v1.1, §5.4.5): the validator's own list,
@@ -122,4 +123,10 @@ test('shapeAt reads a section by its kind, and a list item by its list', () => {
     'no evidence shape here',
   );
   assert.equal(shapeAt(shape, EVERY_REFERENCE, '/nothing'), null);
+});
+
+test("a work's medium is text that suggests the platform's media, an extension's own accepted too", () => {
+  const medium = shapeAt(contentShape(), {}, '/works/0/medium');
+  assert.equal(medium?.kind, 'text');
+  assert.ok((medium as { suggest?: readonly string[] }).suggest?.includes('software'));
 });

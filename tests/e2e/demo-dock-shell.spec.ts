@@ -1,6 +1,7 @@
 import { expect, test } from '../harness/fixtures';
 import { demoSections, openDemoDock, openMore, SAMPLE_HOSTS } from '../harness/demo-dock';
 import { DEMO_APP } from '../harness/profile-matrix';
+import { toggleReducedMotionByKeyboard } from '../harness/studio-dock';
 
 // Demo Studio in the dock shell (Studio v1.1, §5.7): Look and Content, no History; the mark's tag
 // the sandbox line; Undo, Redo and the widths; no save state, Publish or Sign out; More holds
@@ -110,5 +111,15 @@ test(
       await expect(page.locator('.studio-dock-shell'), path).toBeVisible();
       await expect(page.locator('.studio-split'), path).toHaveCount(0);
     }
+  },
+);
+
+test(
+  "More's Reduced motion, once pressed, keeps its box, its check and its place in the Tab order, and turns back off from the keyboard (the review's I7)",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDemoDock(page);
+    await toggleReducedMotionByKeyboard(page);
   },
 );

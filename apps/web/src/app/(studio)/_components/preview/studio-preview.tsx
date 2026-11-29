@@ -105,6 +105,8 @@ export interface StudioPreviewProps {
     readonly onRoute?: (route: string) => void;
     /** Shows the problems that keep the saved draft from a preview: Content's findings. */
     readonly onShowProblems?: () => void;
+    /** Called each time the frame settles after a load, as a text save's reload ends (6d). */
+    readonly onSettled?: () => void;
     /** The task that lists them, when it isn't the workspace's own: "Content". */
     readonly problemsIn?: string;
   };
@@ -179,11 +181,13 @@ export function StudioPreview({
   const hydrated = useHydrated();
   /** The control that asked for a new load, which gets focus back once the frame settles. */
   const cause = useRef<HTMLElement | null>(null);
+  const settled = view?.onSettled;
   const onSettled = useCallback(() => {
     const control = cause.current;
     cause.current = null;
     if (control && document.activeElement !== control) control.focus();
-  }, []);
+    settled?.();
+  }, [settled]);
 
   // The page's frame takes its own controls' appearance override; the split's, the workspace's.
   const [own, setOwn] = useState<AppearanceSelection | null>(null);

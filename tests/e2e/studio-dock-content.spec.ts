@@ -91,12 +91,20 @@ async function openEntry(page: Page, name: string) {
 }
 
 test(
-  'Content opens on the list: You, Works, then each section with its summary, and Find a field',
+  'Content opens on the list: You, Works, Evidence, Chronology, then each section with its summary, and Find a field',
   { annotation: [STUDIO] },
   async ({ page, app }) => {
     await open(page, app, 'Rowan List');
-    await expect(entryNames(page)).toHaveText(['You', 'Works', 'Hero', 'About', 'Now']);
-    await expect(drawer(page).locator('.studio-drawer__entry-summary').nth(2)).toHaveText(
+    await expect(entryNames(page)).toHaveText([
+      'You',
+      'Works',
+      'Evidence',
+      'Chronology',
+      'Hero',
+      'About',
+      'Now',
+    ]);
+    await expect(drawer(page).locator('.studio-drawer__entry-summary').nth(4)).toHaveText(
       'I build calm software.',
     );
     await expect(drawer(page).getByRole('searchbox', { name: 'Find a field' })).toBeVisible();
@@ -118,7 +126,7 @@ test(
     await expect(drawer(page).getByLabel('Tagline', { exact: true })).toHaveCount(0);
     await expect(page.getByTestId('preview-focus')).toBeVisible();
     await drawer(page).getByRole('link', { name: 'All sections' }).click();
-    await expect(entryNames(page)).toHaveCount(5);
+    await expect(entryNames(page)).toHaveCount(7);
   },
 );
 
@@ -185,7 +193,7 @@ test(
     await expect(drawer(page).getByRole('heading', { name: 'About', exact: true })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/#content$/);
-    await expect(entryNames(page)).toHaveCount(5);
+    await expect(entryNames(page)).toHaveCount(7);
     await page.goto('/studio#content/section%3Anow');
     await expect(drawer(page).getByRole('heading', { name: 'Now', exact: true })).toBeVisible();
   },
@@ -196,7 +204,15 @@ test(
   { annotation: [STUDIO] },
   async ({ page, app }) => {
     await open(page, app, 'Rowan Phone Drawer', { size: { width: 390, height: 844 } });
-    await expect(entryNames(page)).toHaveText(['You', 'Works', 'Hero', 'About', 'Now']);
+    await expect(entryNames(page)).toHaveText([
+      'You',
+      'Works',
+      'Evidence',
+      'Chronology',
+      'Hero',
+      'About',
+      'Now',
+    ]);
     await openEntry(page, 'Hero');
     const tagline = drawer(page).getByLabel('Tagline', { exact: true });
     await tagline.scrollIntoViewIfNeeded();
@@ -270,5 +286,80 @@ test(
     await expect(panel).toBeHidden();
     await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
     await expect.poll(async () => (await workingPortfolio(page)) ?? '').toContain('My tagline.');
+  },
+);
+
+test(
+  "a first text edit after another tab published writes nothing over what's live now, and keeps the text as a conflict (the review's I4)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await liveOnly(app, 'Rowan Publish Race');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDockStudio(page, app, secret.password, '#content/you');
+    const tagline = drawer(page).getByLabel('Tagline', { exact: true });
+    await expect(tagline).toHaveValue('Draws calm maps.');
+    // Another tab publishes a newer revision before this one's first edit.
+    await publish(
+      app,
+      await seedDraft(
+        app,
+        'Rowan Publish Race',
+        SITE,
+        portfolio('Rowan Publish Race').replace('Draws calm maps.', 'Their tagline.'),
+      ),
+    );
+    await tagline.fill('My tagline.');
+    await saveNow(page);
+    const panel = page.getByRole('region', { name: /^Version \d+ was saved first$/ });
+    await expect(panel).toBeVisible();
+    // The draft holds what's live now; this tab's text, edited from the older one, stays here.
+    await expect.poll(async () => (await workingPortfolio(page)) ?? '').toContain('Their tagline.');
+    expect(await workingPortfolio(page)).not.toContain('My tagline.');
+    await expect(tagline).toHaveValue('My tagline.');
+  },
+);
+
+test(
+  "a live revision that fails to read says so, with Try again, never that nothing is live (the review's M10)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await liveOnly(app, 'Rowan Live Fails');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/api/studio/revision.get**', (route) => route.abort());
+    await openDockStudio(page, app, secret.password, '#content');
+    await expect(page.getByText("The live revision couldn't be read")).toBeVisible();
+    await expect(page.getByText('Nothing is live yet')).toHaveCount(0);
+    await page.unroute('**/api/studio/revision.get**');
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(drawer(page).getByRole('button', { name: /^You\b/ })).toBeVisible();
+  },
+);
+
+test(
+  "a text save shows Updating the preview… on the frame until it reloads on the new text (the review's 6d)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Cue', SITE, portfolio('Rowan Cue'));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDockStudio(page, app, secret.password, '#content/you');
+    const cue = page.locator('.studio-dock-shell__updating');
+    await expect(cue).toHaveCount(0);
+    // A local frame reloads in a moment, so the cue is caught as it comes, not polled for.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { cueSeen: string[] }).cueSeen = seen;
+      new MutationObserver(() => {
+        const text = document.querySelector('.studio-dock-shell__updating')?.textContent;
+        if (text && !seen.includes(text)) seen.push(text);
+      }).observe(document.body, { subtree: true, childList: true });
+    });
+    const tagline = drawer(page).getByLabel('Tagline', { exact: true });
+    await tagline.fill('Draws calmer maps.');
+    await tagline.press('Tab');
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { cueSeen: string[] }).cueSeen))
+      .toEqual(['Updating the preview…']);
+    // Gone once the frame settles on the new text.
+    await expect(cue).toHaveCount(0, { timeout: 15_000 });
   },
 );

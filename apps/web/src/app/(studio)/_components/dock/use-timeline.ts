@@ -4,9 +4,11 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { DocumentName, SourceDocuments } from '~/lib/studio/documents';
 import {
   EMPTY_TIMELINE,
+  lookChange,
   record,
   stepBack,
   stepForward,
+  versionClears,
   type Step,
   type Timeline,
 } from '~/lib/studio/timeline';
@@ -22,6 +24,8 @@ import {
 interface LookHistory {
   readonly past: readonly unknown[];
   readonly future: readonly unknown[];
+  /** How many entries it has made, past its cap too (history.ts). */
+  readonly commits: number;
 }
 
 export interface TimelineControls {
@@ -45,6 +49,8 @@ export function useTimeline({
   draftKey,
   ownVersion,
   putText,
+  resetKey = 0,
+  textLocked = false,
 }: {
   /** Whether Undo and Redo may act: the draft editable, a section that shows what they change. */
   enabled: boolean;
@@ -59,6 +65,13 @@ export function useTimeline({
   ownVersion: (made: { readonly draftId: string; readonly version: number }) => boolean;
   /** Puts `sourceText` in the editor as `name`'s text, as typing would, saved as typing is. */
   putText: (name: DocumentName, sourceText: string) => void;
+  /**
+   * Changes when the editor's text is replaced whole, not by an edit (Demo's Reset demo and an
+   * import): every step clears, so Undo never brings back what was cleared (the review's I5).
+   */
+  resetKey?: string | number;
+  /** Whether the text is read-only now (Demo's reference): Undo and Redo leave a text step be. */
+  textLocked?: boolean;
 }): TimelineControls {
   const [timeline, setTimeline] = useState<Timeline>(EMPTY_TIMELINE);
   // The text each document holds now, kept in step with every edit as it's made, before React
@@ -76,21 +89,23 @@ export function useTimeline({
   // isn't one. A history that resets (another tab's version) clears the steps.
   const past = history?.past.length ?? 0;
   const future = history?.future.length ?? 0;
-  const seen = useRef({ past, future });
+  const commits = history?.commits ?? 0;
+  const seen = useRef({ past, future, commits });
   const lookMoving = useRef(false);
   // Before paint, so a step is there to undo as soon as the pick shows: Ctrl/Cmd+Z pressed at
   // once never finds the timeline a step behind.
   useLayoutEffect(() => {
     const before = seen.current;
-    seen.current = { past, future };
+    const now = { past, future, commits };
+    seen.current = now;
     if (lookMoving.current) {
       lookMoving.current = false;
       return;
     }
-    if (past > before.past) setTimeline((now) => record(now, { kind: 'look' }));
-    else if (past === 0 && future === 0 && (before.past > 0 || before.future > 0))
-      setTimeline(EMPTY_TIMELINE);
-  }, [past, future]);
+    const change = lookChange(before, now);
+    if (change === 'step') setTimeline((current) => record(current, { kind: 'look' }));
+    else if (change === 'clear') setTimeline(EMPTY_TIMELINE);
+  }, [past, future, commits]);
 
   // Another tab's version clears the steps: Undo never writes an old text over theirs. Checked
   // as the version changes, while rendering, as React adjusts state to a changed value.
@@ -98,8 +113,14 @@ export function useTimeline({
   const [lastVersion, setLastVersion] = useState(version);
   if (lastVersion !== version) {
     setLastVersion(version);
-    if (lastVersion !== null && version !== null && draftKey && !ownVersion(draftKey))
+    if (versionClears(lastVersion, version, draftKey !== null && ownVersion(draftKey)))
       setTimeline(EMPTY_TIMELINE);
+  }
+  // Text replaced whole (Reset demo, an import) clears every step too.
+  const [lastReset, setLastReset] = useState(resetKey);
+  if (lastReset !== resetKey) {
+    setLastReset(resetKey);
+    setTimeline(EMPTY_TIMELINE);
   }
 
   const edited = useCallback((name: DocumentName, after: string, step: boolean) => {
@@ -153,22 +174,23 @@ export function useTimeline({
     return true;
   };
 
+  const back = stepBack(timeline);
+  const forward = stepForward(timeline);
+  // A text step waits while the text is read-only: it would write into what can't be edited.
+  const canUndo = enabled && back !== null && !(textLocked && back.step.kind === 'text');
+  const canRedo = enabled && forward !== null && !(textLocked && forward.step.kind === 'text');
   const undo = () => {
-    if (!enabled) return;
-    const back = stepBack(timeline);
-    if (!back || !apply(back.step, 'undo')) return;
+    if (!canUndo || !back || !apply(back.step, 'undo')) return;
     setTimeline(back.timeline);
   };
   const redo = () => {
-    if (!enabled) return;
-    const forward = stepForward(timeline);
-    if (!forward || !apply(forward.step, 'redo')) return;
+    if (!canRedo || !forward || !apply(forward.step, 'redo')) return;
     setTimeline(forward.timeline);
   };
 
   return {
-    canUndo: enabled && timeline.past.length > 0,
-    canRedo: enabled && timeline.future.length > 0,
+    canUndo,
+    canRedo,
     undo,
     redo,
     edited,

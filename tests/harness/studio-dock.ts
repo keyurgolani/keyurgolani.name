@@ -226,3 +226,39 @@ export async function startDraft(page: Page): Promise<void> {
   await page.reload();
   await shellReady(page);
 }
+
+/**
+ * Turns More's Reduced motion on, then off, from the keyboard alone, and checks that the pressed
+ * item keeps its box, its place in the Tab order and its check (the Phase 2 review's I7): opens
+ * More with Enter on its summary, Tabs to the item, presses Enter, and does it again.
+ */
+export async function toggleReducedMotionByKeyboard(page: Page): Promise<void> {
+  const summary = page.locator('details.studio-more > summary');
+  const item = page.getByRole('button', { name: 'Reduced motion', exact: true });
+  for (const pressed of ['true', 'false'] as const) {
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('details.studio-more')).toHaveAttribute('open', '');
+    let reached = false;
+    for (let step = 0; step < 20 && !reached; step += 1) {
+      await page.keyboard.press('Tab');
+      reached = await item.evaluate((element) => element === document.activeElement);
+    }
+    expect(reached, `Tab reaches Reduced motion, ${pressed === 'true' ? 'off' : 'on'}`).toBe(true);
+    const box = (await item.boundingBox())!;
+    expect(box.width).toBeGreaterThan(0);
+    expect(box.height).toBeGreaterThan(0);
+    // Its focus ring shows.
+    expect(await item.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe(
+      'none',
+    );
+    await page.keyboard.press('Enter');
+    // More closes as the item acts: read it where it is, hidden or not.
+    const held = page.locator('details.studio-more [data-item="motion"] button');
+    await expect(held).toHaveAttribute('aria-pressed', pressed);
+    if (pressed === 'true')
+      expect(
+        await held.evaluate((element) => getComputedStyle(element, '::before').content),
+      ).toContain('✓');
+  }
+}

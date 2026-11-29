@@ -175,19 +175,20 @@ test.describe("the host's focus ring on a phone", () => {
   );
 
   test(
-    "Studio's own 404 and error pages ring in Studio's stylesheet's ring",
+    "Studio's own error page rings in Studio's stylesheet's ring",
     { annotation: [{ type: 'route', description: '/studio/[...]' }, READ_ONLY] },
     async ({ page }) => {
       // Only Studio's layout loads studio.css, and this read-only server
       // serves no Studio, so the compiled sheet is loaded into a page of its
-      // own, with the markup Studio's not-found.tsx renders in its layout.
+      // own, with the markup Studio's error page renders in its layout (Studio has no 404 page
+      // of its own: an unknown /studio path gets the site's, so the Phase 2 review's 6b deleted it).
       const web = qualityWeb();
       const sheets = cssFiles(path.join(web, '.next', 'static'))
         .map((file) => readFileSync(file, 'utf8'))
         .filter((css) => css.includes('--studio-sentinel'));
       expect(sheets.length, "Studio's compiled stylesheet").toBeGreaterThan(0);
       await page.setContent(
-        `<style>${sheets.join('\n')}</style><body class="studio"><main class="studio-chrome"><h1>Page not found</h1><p><a href="/">Go to the home page</a></p></main></body>`,
+        `<style>${sheets.join('\n')}</style><body class="studio"><main class="studio-chrome"><h1>Something went wrong</h1><p><a href="/">Go to the home page</a></p></main></body>`,
       );
       await page.keyboard.press('Tab');
       expect(await page.evaluate(() => document.activeElement?.textContent)).toBe(

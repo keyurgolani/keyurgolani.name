@@ -48,3 +48,32 @@ export function stepForward(
   if (!step) return null;
   return { step, timeline: { past: [...timeline.past, step], future: rest } };
 }
+
+/** What the timeline reads of the Look's history: its entries, and how many it has made. */
+export interface LookCount {
+  readonly past: number;
+  readonly future: number;
+  readonly commits: number;
+}
+
+/**
+ * What a change in the Look's history means for the timeline: a new pick (`step`), counted by
+ * its commits so the history's cap never hides one (the Phase 2 review's M1); a history that
+ * started over (`clear`); or nothing, as Undo and Redo moving through it.
+ */
+export function lookChange(before: LookCount, now: LookCount): 'step' | 'clear' | null {
+  if (now.commits > before.commits) return 'step';
+  if (now.commits < before.commits) return 'clear';
+  if (now.past === 0 && now.future === 0 && (before.past > 0 || before.future > 0)) return 'clear';
+  return null;
+}
+
+/**
+ * Whether a change of the working draft's version clears the timeline: a version another tab
+ * saved, and the draft going away (a discard, a publish), so Undo never writes an old text over
+ * theirs or starts a new draft with it (the Phase 2 review's M2). This tab's own saves keep it.
+ */
+export function versionClears(last: string | null, now: string | null, own: boolean): boolean {
+  if (last === now || last === null) return false;
+  return now === null || !own;
+}

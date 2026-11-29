@@ -13,9 +13,12 @@ import {
   referrerLine,
   referrers,
   removeItem,
+  renameId,
   rowSummary,
   setTitle,
   setValue,
+  stepItem,
+  UNSAFE_LIST,
   type ListEdit,
 } from './list-edits';
 
@@ -209,11 +212,11 @@ test('refChoices lists the items of the target kind by title, never by id', () =
 });
 
 test('rowSummary is one line of what the item shows first', () => {
-  assert.equal(rowSummary({ id: 'atlas', title: 'Atlas', summary: 'A map.' }, WORK), 'Atlas');
-  assert.equal(rowSummary({ url: 'https://example.com', label: '' }, WORK), 'https://example.com');
-  assert.equal(rowSummary({ statement: 'Line one\nLine two' }, WORK), 'Line one…');
-  assert.equal(rowSummary('Just text', { kind: 'text', long: false }), 'Just text');
-  assert.equal(rowSummary({}, WORK), '');
+  assert.equal(rowSummary({ id: 'atlas', title: 'Atlas', summary: 'A map.' }), 'Atlas');
+  assert.equal(rowSummary({ url: 'https://example.com', label: '' }), 'https://example.com');
+  assert.equal(rowSummary({ statement: 'Line one\nLine two' }), 'Line one…');
+  assert.equal(rowSummary('Just text'), 'Just text');
+  assert.equal(rowSummary({}), '');
 });
 
 test('Move down, then Move up, gives the file back byte for byte', () => {
@@ -248,12 +251,11 @@ test('after a move, the comment inside an item is still inside it, and the one a
   );
 });
 
-test("a group header above a group's first item moves with that item", () => {
+test('a divider at the top of a list stays there: Move down of the first item leaves it above the next', () => {
   const moved = text(moveItem(yaml(BLOCK), '/works', 0, 1));
-  // Atlas, with "# ── Amazon ──" above it, now follows beacon.
-  const beacon = moved.indexOf('  - id: beacon');
-  const header = moved.indexOf('  # ── Amazon ──');
-  assert.ok(beacon < header && header < moved.indexOf('  - id: atlas'));
+  // "# ── Amazon ──" sits under `works:`, a divider: beacon now heads the list beneath it.
+  assert.ok(moved.includes('works:\n  # ── Amazon ──\n  - id: beacon\n'), moved);
+  assert.ok(moved.indexOf('  - id: beacon') < moved.indexOf('  - id: atlas'));
 });
 
 test("Remove takes the item's comments with it, and putting the text back restores them", () => {
@@ -450,5 +452,242 @@ test('a new item in a block list is written in block style, as its neighbours ar
   const lines = text(
     addItem(yaml(BLOCK), '/works/1/highlights', { kind: 'text', long: false }, data(BLOCK)),
   );
-  assert.ok(lines.includes('    medium: software\n    highlights: [""]\n'), lines);
+  // A new list follows the same list in the items beside it: atlas writes highlights as a block.
+  assert.ok(lines.includes('    medium: software\n    highlights:\n      - ""\n'), lines);
+  // With nothing beside it to follow, a new list of text is a flow list.
+  const tags = text(
+    addItem(yaml(BLOCK), '/works/1/tags', { kind: 'text', long: false }, data(BLOCK)),
+  );
+  assert.ok(tags.includes('    medium: software\n    tags: [""]\n'), tags);
+});
+
+/**
+ * Lists written as the owner's are (the Phase 2 review's I1 and M4): works and sections set apart
+ * by blank lines, a divider under the key and one after a blank line, evidence items side by side
+ * with a note block directly above one of them.
+ */
+const OWNERLIKE = `schemaVersion: 3
+locale: en
+direction: ltr
+identity:
+  name: Rowan Test
+works:
+  # ── Amazon ──
+  - id: payments
+    title: Payments
+    medium: software
+    highlights:
+      - Wrote the plan
+
+  - id: campaign
+    title: Campaign
+    medium: software
+
+  # ── Built in the open (every repo below is public) ──
+  - id: site
+    title: Site
+    medium: software
+    tools: [TypeScript, React]
+
+  - id: claw
+    title: Claw
+    medium: software
+
+  - id: rounds
+    title: Rounds
+    medium: software
+
+evidence:
+  # The first all-metric evidence section is the proof strip.
+  - id: years
+    type: metric
+    title: Years
+  - id: photos
+    type: metric
+    title: Photos
+  # Testimonials, verbatim. TODO(you): ask each person.
+  - id: lead
+    type: testimonial
+    statement: Eager.
+sections:
+  - kind: lede
+    id: about
+    body: Hi.
+
+  - kind: works
+    id: work
+    title: Work
+`;
+
+const ids = (text: string, list: string) =>
+  ((data(text) as Record<string, { id: string }[]>)[list] ?? []).map(({ id }) => id);
+
+test('blank lines between items stay where they are: Move down then Move up of every adjacent pair gives the file back byte for byte', () => {
+  const doc = yaml(OWNERLIKE);
+  for (const [list, count] of [
+    ['/works', 5],
+    ['/evidence', 3],
+    ['/sections', 2],
+  ] as const) {
+    for (let index = 0; index < count - 1; index += 1) {
+      const down = stepItem(doc, list, index, 1);
+      const back = stepItem(
+        yaml(text(down)),
+        list,
+        (down as { pointer: string }).pointer.endsWith(`/${index}`) ? index : index + 1,
+        -1,
+      );
+      assert.equal(text(back), OWNERLIKE, `${list} ${index} down, then up`);
+    }
+  }
+  // The last two works, as the review's openforge and rounds: the blank line between them stays.
+  const swapped = text(moveItem(doc, '/works', 3, 4));
+  assert.deepEqual(ids(swapped, 'works'), ['payments', 'campaign', 'site', 'rounds', 'claw']);
+  assert.ok(
+    swapped.includes(
+      '    medium: software\n\n  - id: claw\n    title: Claw\n    medium: software\n\nevidence:',
+    ),
+    swapped,
+  );
+  assert.equal(text(moveItem(yaml(swapped), '/works', 4, 3)), OWNERLIKE);
+});
+
+test('removing the last item leaves one blank line before the next key, as the file had', () => {
+  const removed = text(removeItem(yaml(OWNERLIKE), '/works/4'));
+  assert.ok(removed.includes('    title: Claw\n    medium: software\n\nevidence:\n'), removed);
+  assert.ok(!removed.includes('\n\n\nevidence:'));
+});
+
+test("removing a group's first item leaves its divider above the next item", () => {
+  // As the review's payments-agent-platform: "# ── Amazon ──" stays, above campaign.
+  const removed = text(removeItem(yaml(OWNERLIKE), '/works/0'));
+  assert.ok(removed.includes('works:\n  # ── Amazon ──\n  - id: campaign\n'), removed);
+  // A divider after a blank line stays too, when the item under it goes.
+  const second = text(removeItem(yaml(OWNERLIKE), '/works/2'));
+  assert.ok(
+    second.includes(
+      '    medium: software\n\n  # ── Built in the open (every repo below is public) ──\n  - id: claw\n',
+    ),
+    second,
+  );
+});
+
+test('Move up across a divider crosses only the divider: the item joins the group above, the divider stays above the rest, and Move down puts it back', () => {
+  // As the review's keyurgolani-name: [A, header, B, C] with B moved up is [A, B, header, C].
+  const up = stepItem(yaml(OWNERLIKE), '/works', 2, -1);
+  assert.ok(up.ok);
+  assert.equal(up.pointer, '/works/2');
+  const moved = up.sourceText;
+  assert.deepEqual(ids(moved, 'works'), ids(OWNERLIKE, 'works'));
+  const site = moved.indexOf('  - id: site');
+  const header = moved.indexOf('  # ── Built in the open');
+  assert.ok(
+    moved.indexOf('  - id: campaign') < site &&
+      site < header &&
+      header < moved.indexOf('  - id: claw'),
+  );
+  assert.equal(text(stepItem(yaml(moved), '/works', 2, 1)), OWNERLIKE);
+});
+
+test("a comment block with no blank line above it is its item's own and moves with it; a block at the top of a list stays", () => {
+  const up = text(stepItem(yaml(OWNERLIKE), '/evidence', 2, -1));
+  assert.deepEqual(ids(up, 'evidence'), ['years', 'lead', 'photos']);
+  assert.ok(
+    up.includes(
+      '    title: Years\n  # Testimonials, verbatim. TODO(you): ask each person.\n  - id: lead\n',
+    ),
+    up,
+  );
+  const down = text(stepItem(yaml(OWNERLIKE), '/evidence', 0, 1));
+  assert.ok(
+    down.includes(
+      'evidence:\n  # The first all-metric evidence section is the proof strip.\n  - id: photos\n',
+    ),
+    down,
+  );
+});
+
+test("a drag across a divider lands beside the item it's dropped by, in that item's group", () => {
+  const dragged = text(moveItem(yaml(OWNERLIKE), '/works', 2, 1));
+  assert.deepEqual(ids(dragged, 'works'), ['payments', 'site', 'campaign', 'claw', 'rounds']);
+  const campaign = dragged.indexOf('  - id: campaign');
+  assert.ok(dragged.indexOf('  - id: site') < campaign);
+  assert.ok(campaign < dragged.indexOf('  # ── Built in the open'));
+});
+
+test('an emptied block list refills as a block list, and an emptied flow list as a flow list, as the same list beside it is written', () => {
+  // Campaign writes highlights as a block and claw writes tools inline, as the owner's works do.
+  const before = OWNERLIKE.replace(
+    '    title: Campaign\n    medium: software\n',
+    '    title: Campaign\n    medium: software\n    highlights:\n      - Kept it up\n',
+  ).replace(
+    '    title: Claw\n    medium: software\n',
+    '    title: Claw\n    medium: software\n    tools: [Go]\n',
+  );
+  const emptied = text(removeItem(yaml(before), '/works/0/highlights/0'));
+  assert.ok(emptied.includes('    highlights: []\n'), emptied);
+  const refilled = text(
+    addItem(yaml(emptied), '/works/0/highlights', { kind: 'text', long: false }, data(emptied)),
+  );
+  assert.ok(
+    refilled.includes('    title: Payments\n    medium: software\n    highlights:\n      - ""\n'),
+    refilled,
+  );
+  let tools = text(removeItem(yaml(before), '/works/2/tools/1'));
+  tools = text(removeItem(yaml(tools), '/works/2/tools/0'));
+  assert.ok(tools.includes('    tools: []\n'), tools);
+  const again = text(
+    addItem(yaml(tools), '/works/2/tools', { kind: 'text', long: false }, data(tools)),
+  );
+  assert.ok(again.includes('    tools: [""]\n'), again);
+});
+
+test('a new work in a list set apart by blank lines gets the blank line its neighbours have', () => {
+  const added = text(addItem(yaml(OWNERLIKE), '/works', WORK, data(OWNERLIKE)));
+  assert.ok(
+    added.includes(
+      '    title: Rounds\n    medium: software\n\n  - id: work-1\n    title: ""\n    medium: ""\n\nevidence:',
+    ),
+    added,
+  );
+});
+
+test("an edit the text can't take safely is refused with Edit as file, and nothing is applied", () => {
+  const anchored = yaml('works:\n  - id: a\n    tools: &u [p]\n  - id: b\n    tools: *u\n');
+  for (const refused of [
+    moveItem(anchored, '/works', 1, 0),
+    removeItem(anchored, '/works/0'),
+    moveItem(yaml('m:\n  - - a\n    - b\n  - - c\n'), '/m/0', 0, 1),
+    moveItem(yaml('featured: [a, # about a\n  b, c]\n'), '/featured', 0, 1),
+  ]) {
+    assert.equal(refused.ok, false);
+    assert.equal((refused as { message: string }).message, UNSAFE_LIST);
+  }
+});
+
+test("a new work takes the medium most works have, else the schema's first, so it's valid once titled (the review's I6)", () => {
+  const SUGGESTED: Shape = {
+    kind: 'object',
+    fields: (WORK as Extract<Shape, { kind: 'object' }>).fields.map((field) =>
+      field.key === 'medium'
+        ? {
+            ...field,
+            shape: { kind: 'text', long: false, suggest: ['interface', 'software', 'music'] },
+          }
+        : field,
+    ),
+  };
+  const added = text(addItem(yaml(OWNERLIKE), '/works', SUGGESTED, data(OWNERLIKE)));
+  assert.ok(added.includes('  - id: work-1\n    title: ""\n    medium: software\n'), added);
+  const none = 'schemaVersion: 3\nlocale: en\ndirection: ltr\nidentity:\n  name: Rowan\n';
+  const first = text(addItem(yaml(none), '/works', SUGGESTED, data(none)));
+  assert.ok(first.includes('    medium: interface\n'), first);
+});
+
+test('renaming an id updates every reference to it in one edit, and nothing else', () => {
+  const before = `${OWNERLIKE}featured: [site, claw]\nproof: [years]\n`;
+  const renamed = text(renameId(yaml(before), '/works/2/id', 'site-v2', data(before)));
+  assert.ok(renamed.includes('  - id: site-v2\n'));
+  assert.ok(renamed.includes('featured: [site-v2, claw]\n'), renamed);
+  assert.equal(renamed.replace('site-v2', 'site').replace('site-v2', 'site'), before);
 });

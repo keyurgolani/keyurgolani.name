@@ -52,11 +52,7 @@ export function FileEditor({
           names={names}
           fileName={fileName}
           readOnly={readOnly}
-          dirty={false}
-          saving={false}
           onEdit={onEdit}
-          onSave={() => {}}
-          saveInBar
         />
       </div>
     </section>

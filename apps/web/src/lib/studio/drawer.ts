@@ -1,9 +1,10 @@
 import { labelOf } from './content-shape';
-import type { BoundField, FieldGroup } from './fields';
+import type { FieldGroup } from './fields';
 import type { PlacedFinding } from './findings';
 
 // The Content drawer's model (Studio v1.1, §5.4.1): the portfolio's field groups as the drawer
 // lists them. You first (the document, its identity and its page metadata), then Works, then
+// Evidence and Chronology (every record's home, the Phase 2 review's I3), then
 // each section in page order, each with one line of what a visitor reads there first, its
 // most-used fields first, its findings, and its place in the URL: #content for the list,
 // #content/<entry> for one entry open, #content/file for Edit as file. Each entry holds the lists
@@ -66,6 +67,58 @@ function oneLine(text: string): string {
 const valueOf = (group: FieldGroup | undefined, key: string): string =>
   group?.fields.find((field) => field.spec.key === key)?.value.trim() ?? '';
 
+/** What names a record or an item in one line: its title, its name, else what it says. */
+function nameOf(item: unknown): string {
+  if (typeof item === 'string') return oneLine(item);
+  if (!isRecord(item)) return '';
+  for (const key of ['title', 'name', 'label', 'statement']) {
+    const value = item[key];
+    if (typeof value === 'string' && value.trim() !== '') return oneLine(value);
+  }
+  return '';
+}
+
+/** The first three of `names`, as one line, "…" when more follow. */
+const firstThree = (names: readonly string[]): string => {
+  const shown = names.filter((name) => name !== '');
+  return shown.length > 3 ? `${shown.slice(0, 3).join(', ')}…` : oneLine(shown.join(', '));
+};
+
+/** The first three records' names in the list `key` names (`ids` picks and orders them), as one line. */
+function firstTitles(data: unknown, key: string, ids?: readonly unknown[]): string {
+  const records = isRecord(data) && Array.isArray(data[key]) ? data[key] : [];
+  const picked = ids
+    ? ids.flatMap((id) => records.filter((record) => isRecord(record) && record.id === id))
+    : records;
+  return firstThree(picked.map(nameOf));
+}
+
+/**
+ * What a section lists, in one line (the Phase 2 review's M9): the first records a works,
+ * evidence or chronology section names, a practice part's first groups, a list's first lines.
+ */
+function listedSummary(section: Record<string, unknown>, data: unknown): string {
+  const items = Array.isArray(section.items) ? section.items : undefined;
+  switch (section.kind) {
+    case 'works':
+    case 'evidence':
+      return items ? firstTitles(data, section.kind, items) : '';
+    case 'chronology':
+      return firstTitles(data, 'chronology', items);
+    case 'practice': {
+      const practice = isRecord(data) && isRecord(data.practice) ? data.practice : {};
+      const part = typeof section.part === 'string' ? practice[section.part] : undefined;
+      return Array.isArray(part) ? firstThree(part.map(nameOf)) : '';
+    }
+    case 'focus':
+    case 'fun-facts':
+    case 'custom':
+      return items ? firstThree(items.map(nameOf)) : '';
+    default:
+      return '';
+  }
+}
+
 /** A section's kind, from its group's facts. */
 const kindOf = (group: FieldGroup): string =>
   group.facts.find(({ label }) => label === 'Kind')?.value ?? '';
@@ -76,8 +129,11 @@ const idOf = (group: FieldGroup): string | null => {
   return id && id !== 'none' ? id : null;
 };
 
-/** What a visitor reads first in a section, by its kind; its subtitle, else its kind in words. */
-function sectionSummary(group: FieldGroup): string {
+/**
+ * What a visitor reads first in a section, by its kind; its subtitle; what it lists; else its
+ * kind in words.
+ */
+function sectionSummary(group: FieldGroup, section: unknown, data: unknown): string {
   const kind = kindOf(group);
   const first =
     kind === 'hero'
@@ -89,7 +145,8 @@ function sectionSummary(group: FieldGroup): string {
           : kind === 'cta'
             ? valueOf(group, 'description')
             : '';
-  return oneLine(first || valueOf(group, 'subtitle') || kindWords(kind || 'section'));
+  const listed = isRecord(section) ? listedSummary(section, data) : '';
+  return oneLine(first || valueOf(group, 'subtitle') || listed || kindWords(kind || 'section'));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -117,18 +174,24 @@ function sectionLists(
   firstEvidence: boolean,
 ): DrawerList[] {
   const own = (key: string) => list(`/sections/${at}/${key}`);
+  // A section's items, named for what they are (the Phase 2 review's M9), never "Items".
+  const items = (label: string): DrawerList => ({ pointer: `/sections/${at}/items`, label });
   switch (section.kind) {
     case 'hero':
       return [own('ctas')];
     case 'works':
-      return [own('items')];
+      return [items('Works')];
     case 'evidence':
-      return firstEvidence ? [own('items'), list('/proof')] : [own('items')];
+      return firstEvidence ? [items('Evidence'), list('/proof')] : [items('Evidence')];
     case 'chronology':
       // A chronology section with no items of its own shows every entry.
-      return section.items === undefined ? [list('/chronology')] : [own('items')];
+      return section.items === undefined
+        ? [{ pointer: '/chronology', label: 'Entries' }]
+        : [items('Entries')];
     case 'focus':
+      return [items('Areas')];
     case 'fun-facts':
+      return [items('Facts')];
     case 'custom':
       return [own('items')];
     case 'github':
@@ -221,6 +284,26 @@ function entriesByGroup(
         ...(firstEvidence < 0 ? [list('/proof')] : []),
       ],
     },
+    // Every record has a home of its own (the Phase 2 review's I3): evidence and chronology entries
+    // no section names, private ones among them, are reached and removed here.
+    {
+      key: 'evidence',
+      name: 'Evidence',
+      summary: firstTitles(data, 'evidence'),
+      groups: [],
+      anchor: null,
+      findings: [],
+      lists: [list('/evidence')],
+    },
+    {
+      key: 'chronology',
+      name: 'Chronology',
+      summary: firstTitles(data, 'chronology'),
+      groups: [],
+      anchor: null,
+      findings: [],
+      lists: [list('/chronology')],
+    },
   ];
   for (const group of groups) {
     if (!group.key.startsWith('section:') && !group.key.startsWith('section#')) continue;
@@ -229,7 +312,7 @@ function entriesByGroup(
     entries.push({
       key: group.key,
       name: valueOf(group, 'title') || kindWords(kindOf(group) || 'section'),
-      summary: sectionSummary(group),
+      summary: sectionSummary(group, section, data),
       groups: [group],
       anchor: idOf(group),
       findings: placed.filter((finding) => finding.group === group.pointer),
@@ -266,6 +349,9 @@ function rowsWithin(item: string, pointer: string): string[] {
   return rows;
 }
 
+/** The entries that are a record list's own home: rows there come after a section's. */
+export const RECORD_HOMES: ReadonlySet<string> = new Set(['evidence', 'chronology']);
+
 /** The list that holds each kind of record a section names. */
 const RECORDS: Readonly<Record<string, string>> = {
   works: 'works',
@@ -286,6 +372,8 @@ export function rowFor(
 ): RowPlace | null {
   let best: { entry: string; list: string } | null = null;
   for (const entry of entries) {
+    // A record's own entry (Evidence, Chronology) is its home only when no section names it.
+    if (RECORD_HOMES.has(entry.key)) continue;
     for (const { pointer: list } of entry.lists) {
       if (!pointer.startsWith(`${list}/`) || !isIndex(segments(pointer)[segments(list).length]))
         continue;
@@ -297,13 +385,20 @@ export function rowFor(
     const rows = [first, ...rowsWithin(first, pointer)];
     return { entry: best.entry, row: rows.at(-1)!, rows };
   }
-  // A record a section names: its row in the first section that names it.
+  // A record a section names: its row in the first section that names it; else its own entry's.
   const [kind, index] = segments(pointer);
   if (!kind || !RECORDS[kind] || !isIndex(index) || !isRecord(data)) return null;
+  const home = (): RowPlace | null => {
+    const entry = entries.find(({ key }) => key === kind && RECORD_HOMES.has(key));
+    if (!entry) return null;
+    const first = `/${kind}/${index}`;
+    const rows = [first, ...rowsWithin(first, pointer)];
+    return { entry: entry.key, row: rows.at(-1)!, rows };
+  };
   const records = data[kind];
   const record = Array.isArray(records) ? records[Number(index)] : undefined;
   const id = isRecord(record) && typeof record.id === 'string' ? record.id : null;
-  if (!id || !Array.isArray(data.sections)) return null;
+  if (!id || !Array.isArray(data.sections)) return home();
   const item = `/${kind}/${index}`;
   for (const entry of entries) {
     for (const { pointer: list } of entry.lists) {
@@ -317,18 +412,7 @@ export function rowFor(
       return { entry: entry.key, row: rows.at(-1)!, rows };
     }
   }
-  return null;
-}
-
-/** An entry's fields: the most-used first, the rest under More fields. */
-export function splitFields(group: FieldGroup): {
-  readonly first: readonly BoundField[];
-  readonly more: readonly BoundField[];
-} {
-  return {
-    first: group.fields.filter(({ spec }) => spec.primary),
-    more: group.fields.filter(({ spec }) => !spec.primary),
-  };
+  return home();
 }
 
 /** Content's route in a URL fragment, with or without its "#"; null when it isn't Content's. */

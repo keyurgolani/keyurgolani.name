@@ -84,42 +84,42 @@ test('each finding names its document, stable item, field, cause, and next actio
         item: 'Identity',
         field: 'nickname',
         cause: '/identity/nickname is wrong.',
-        next: 'Fix it. Change it in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in Edit as file, portfolio.yml.',
       },
       {
         file: 'portfolio.yml',
         item: 'Section about (lede)',
         field: 'body',
         cause: '/sections/0/body is wrong.',
-        next: 'Fix it. Change it in the Body field of Section about (lede), or in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in the Body field of Section about (lede), or in Edit as file, portfolio.yml.',
       },
       {
         file: 'portfolio.yml',
         item: 'links, item 1',
         field: 'url',
         cause: '/links/0/url is wrong.',
-        next: 'Fix it. Change it in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in Edit as file, portfolio.yml.',
       },
       {
         file: 'portfolio.yml',
         item: 'The whole document',
         field: null,
         cause: ' is wrong.',
-        next: 'Fix it. Change it in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in Edit as file, portfolio.yml.',
       },
       {
         file: 'portfolio.yml',
         item: 'Identity',
         field: 'name',
         cause: '/identity/name is wrong.',
-        next: 'Fix it. Change it in the Name field of Identity, or in source mode, portfolio.yml, line 5.',
+        next: 'Fix it. Change it in the Name field of Identity, or in Edit as file, portfolio.yml, line 5.',
       },
       {
         file: 'portfolio.yml',
         item: 'Work fixture-garden',
         field: 'title',
         cause: '/works/0/title is wrong.',
-        next: 'Fix it. Change it in the Title field of Work fixture-garden, or in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in the Title field of Work fixture-garden, or in Edit as file, portfolio.yml.',
       },
     ],
   );
@@ -329,12 +329,12 @@ test('an unknown key reads as code, and the fix line says the one thing to do an
     "The key `no such key` isn't a field here. Custom data goes under extensions, keyed by an npm package name.",
   );
   // The pointer sentence and the repeat of the message are gone: only where to change it.
-  assert.equal(key.next, 'Change it in source mode, portfolio.yml, line 815.');
+  assert.equal(key.next, 'Change it in Edit as file, portfolio.yml, line 815.');
   // A remediation that says something new stays, before where.
   const name = words.find(({ what }) => what === 'The name is blank.')!;
   assert.equal(
     name.next,
-    'Give the site a name. Change it in the Name field of Identity, or in source mode, portfolio.yml.',
+    'Give the site a name. Change it in the Name field of Identity, or in Edit as file, portfolio.yml.',
   );
 });
 

@@ -3,6 +3,7 @@ import { expect, test } from '../harness/fixtures';
 import { openDemoDock, openMore, query, SAMPLE_HOSTS } from '../harness/demo-dock';
 import { DEMO_APP } from '../harness/profile-matrix';
 import { checkedInTray, openTray, optionsInTray, pickInTray, status } from '../harness/studio-dock';
+import { DEMO_FRAME, pick, picker } from '../harness/studio-tasks';
 
 // Demo's Look in the dock shell (Studio v1.1, §5.7): the owner's dock over Demo's own catalog,
 // trays opening on All, Looks and Roll over Demo's looks and modes, locks kept under Demo's own
@@ -114,7 +115,7 @@ test('Compare opens from the Layout tray', { annotation: [DEMO, STUDIO] }, async
 });
 
 test(
-  'pointing at Fonts or Style fetches no font (P-5)',
+  'pointing at Fonts or Style changes nothing and fetches no font; only a click commits, and the frame loads its fonts then (P-5)',
   { annotation: [DEMO, STUDIO] },
   async ({ page }) => {
     await open(page);
@@ -122,12 +123,110 @@ test(
     page.on('request', (request) => {
       if (/\.(woff2?|ttf|otf)(\?|$)/.test(request.url())) fonts.push(request.url());
     });
+    const iframe = page.locator(DEMO_FRAME).first();
+    await expect(iframe).toHaveAttribute('src', /^\/sample\?/);
+    const src = await iframe.getAttribute('src');
+    const type = await openTray(page, 'Fonts');
+    const chosen = await checkedInTray(type);
+    const target = (await optionsInTray(type)).find((value) => value !== chosen)!;
     for (const name of ['Fonts', 'Style'] as const) {
       const tray = await openTray(page, name);
       const cards = tray.locator('label[data-option]');
       for (let at = 0; at < Math.min(4, await cards.count()); at += 1) await cards.nth(at).hover();
     }
     await page.waitForTimeout(500);
+    // Pointing changed nothing: the pick, the frame's document, and no line says it previews.
     expect(fonts).toEqual([]);
+    expect(await iframe.getAttribute('src')).toBe(src);
+    expect(await checkedInTray(await openTray(page, 'Fonts'))).toBe(chosen);
+    await expect(page.locator('.studio-split__intent')).toHaveCount(0);
+    // The positive control: a click takes the pack in the same document, and loads its fonts.
+    await pickInTray(await openTray(page, 'Fonts'), target);
+    const frame = await (await iframe.elementHandle())!.contentFrame();
+    await expect(frame!.locator('[data-variant]').first()).toHaveAttribute(
+      'data-typography',
+      target,
+    );
+    expect(await iframe.getAttribute('src')).toBe(src);
+    await expect.poll(() => fonts.length).toBeGreaterThan(0);
+  },
+);
+
+test(
+  "the bar's device widths set Demo's frame's true width, scaled to fit the stage and never cropped",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    for (const [width, height] of [
+      [1440, 900],
+      [1024, 768],
+      [1280, 720],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await openDemoDock(page);
+      const iframe = page.locator(DEMO_FRAME).first();
+      await expect(iframe).toHaveAttribute('src', /^\/sample\?/);
+      const widths = picker(page, 'Device width');
+      for (const [id, wide] of [
+        ['mobile', 390],
+        ['tablet', 1024],
+        ['desktop', 1440],
+      ] as const) {
+        await pick(widths, id);
+        await expect(iframe).toHaveCSS('width', `${wide}px`);
+        const [frame, room] = await Promise.all([
+          iframe.boundingBox(),
+          page.locator('.studio-dock-shell__room').boundingBox(),
+        ]);
+        const at = `${id} in ${width}x${height}`;
+        expect(frame!.x, at).toBeGreaterThanOrEqual(room!.x - 1);
+        expect(frame!.x + frame!.width, at).toBeLessThanOrEqual(room!.x + room!.width + 1);
+        expect(frame!.y + frame!.height, at).toBeLessThanOrEqual(room!.y + room!.height + 1);
+      }
+    }
+  },
+);
+
+test(
+  "the Fonts tray shows web-font packs as Studio's own stills, each a small hashed PNG, and Studio's document loads no font (the review's M11)",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    const fonts: string[] = [];
+    page.context().on('request', (request) => {
+      if (request.resourceType() === 'font' || /\.woff2?(?:$|\?)/.test(request.url()))
+        fonts.push(request.url());
+    });
+    const stills: { url: string; bytes: number; type: string }[] = [];
+    page.on('response', async (response) => {
+      if (new URL(response.url()).pathname.startsWith('/_portfolio/studio/')) {
+        const body = await response.body().catch(() => Buffer.alloc(0));
+        stills.push({
+          url: response.url(),
+          bytes: body.length,
+          type: response.headers()['content-type'] ?? '',
+        });
+      }
+    });
+    await open(page);
+    const tray = await openTray(page, 'Fonts');
+    await expect(tray.locator('img.studio-still').first()).toBeVisible();
+    await expect.poll(() => stills.length).toBeGreaterThan(0);
+    for (const still of stills) {
+      expect(still.type).toBe('image/png');
+      expect(still.bytes).toBeGreaterThan(0);
+      expect(still.bytes).toBeLessThanOrEqual(4096);
+      expect(new URL(still.url).pathname).toMatch(
+        /^\/_portfolio\/studio\/[a-z0-9-]+-(?:aa|line)\.[0-9a-f]{12}\.png$/,
+      );
+    }
+    // The frame's own pack fonts aside, nothing in Studio's document is a font.
+    expect(fonts.filter((url) => !url.includes('/_portfolio/font/'))).toEqual([]);
+    expect(
+      await page.evaluate(() =>
+        performance
+          .getEntriesByType('resource')
+          .filter((entry) => /\.woff2?(?:$|\?)/.test(entry.name))
+          .map((entry) => entry.name),
+      ),
+    ).toEqual([]);
   },
 );

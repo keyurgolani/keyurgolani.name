@@ -8,18 +8,22 @@ import {
   type Node as YamlNode,
   type YAMLSeq,
 } from 'yaml';
-import { placeAt, REFERENCE_PLACES, type RefTarget, type Shape } from './content-shape';
+import { REFERENCE_PLACES, type RefTarget, type Shape } from './content-shape';
 import type { SourceDocument } from './documents';
 import { kindWords } from './drawer';
 
 // Every list edit as a pure edit of the document's text (Studio v1.1, §5.4.5): add, remove,
 // move and set by pointer, so nothing else in the file changes. Add and set are #4's applyEdits,
-// which changes only what it sets. In YAML, an item's comments are part of it: its span runs
-// from the comment lines directly above its dash, at its indent, through its last line and the
-// comments indented under it, and a move or a remove cuts and pastes that span as text, so Move
-// down then Move up gives the file back byte for byte and a note never lands on another item. A
-// flow list (`[a, b]`) stays one: add, remove and set are applyEdits', a move swaps the items'
-// source text. A JSON document has no comments: its moves set the list.
+// which changes only what it sets. In YAML a block list's layout is read as spans and separators
+// (§5.4.5 call 13, as amended after the Phase 2 review): an item's span is its own comment block,
+// the one directly above its dash with no blank line above it, through its last line; between
+// spans lie blank lines and dividers, comment blocks a blank line sets apart, or the one under the
+// list's key, which stay where they are. A move swaps spans and leaves the separators in place,
+// so Move down then Move up gives the file back byte for byte; next to a divider, Move up or Move
+// down crosses the divider alone. A flow list (`[a, b]`) stays one: add, remove and set are
+// applyEdits', a move swaps the items' source text. A JSON document has no comments: its moves
+// set the list. Every text edit is read back and compared with what it meant; one that doesn't
+// match is refused, with nothing applied.
 
 export type ListEdit =
   | { readonly ok: true; readonly sourceText: string; readonly pointer: string }
@@ -132,8 +136,24 @@ function minted(id: unknown): boolean {
 
 // ---------------------------------------------------------------- what a new item holds
 
-/** A new value of `shape`: an object its required fields, a choice its first option, text ''. */
-function emptyOf(shape: Shape, id: string | null): unknown {
+/** The value of `key` most of `siblings` hold, or null when none holds one. */
+function mostHeld(siblings: readonly unknown[], key: string): string | null {
+  const counts = new Map<string, number>();
+  for (const sibling of siblings) {
+    const value = isRecord(sibling) ? sibling[key] : undefined;
+    if (typeof value === 'string' && value !== '') counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  for (const [value, count] of counts) if (best === null || count > counts.get(best)!) best = value;
+  return best;
+}
+
+/**
+ * A new value of `shape`: an object its required fields, a choice its first option, text '' or,
+ * where the schema suggests values (a work's medium), the one most of `siblings` hold, else its
+ * first, so a new item is as valid as it can be before its title is typed (the review's I6).
+ */
+function emptyOf(shape: Shape, id: string | null, siblings: readonly unknown[] = []): unknown {
   switch (shape.kind) {
     case 'object': {
       const value: Record<string, unknown> = {};
@@ -143,7 +163,10 @@ function emptyOf(shape: Shape, id: string | null): unknown {
           continue;
         }
         if (!field.required) continue;
-        value[field.key] = emptyOf(field.shape, null);
+        const suggest = field.shape.kind === 'text' ? field.shape.suggest : undefined;
+        value[field.key] = suggest
+          ? (mostHeld(siblings, field.key) ?? suggest[0] ?? '')
+          : emptyOf(field.shape, null);
       }
       return value;
     }
@@ -173,8 +196,9 @@ export function addItem(
 ): ListEdit {
   const taken = idsIn(data);
   const hasId = of.kind === 'object' && of.fields.some((field) => field.shape.kind === 'id');
-  const item = value ?? emptyOf(of, hasId ? fallbackId(listPointer, taken) : null);
   const list = valueAtPath(data, pathOf(listPointer));
+  const siblings = Array.isArray(list) ? list : [];
+  const item = value ?? emptyOf(of, hasId ? fallbackId(listPointer, taken) : null, siblings);
   if (Array.isArray(list)) {
     return blockItem(
       edit(
@@ -214,7 +238,10 @@ export function addRecord(
   const records = valueAtPath(data, pathOf(recordList));
   const made = edit(
     document,
-    [append(recordList, emptyOf(of, id)), append(listPointer, id)],
+    [
+      append(recordList, emptyOf(of, id, Array.isArray(records) ? records : [])),
+      append(listPointer, id),
+    ],
     `${recordList}/${Array.isArray(records) ? records.length : 0}`,
   );
   const blocked = blockItem(made, document);
@@ -288,6 +315,74 @@ export function setTitle(
   return edit(document, edits, itemPointer);
 }
 
+// ---------------------------------------------------------------- reading the text back
+
+/** What a list edit couldn't do safely, said with where to do it instead (the review's I2, M3). */
+export const UNSAFE_LIST =
+  "This list is written in a way the list editor can't change without touching other text. Make the change in Edit as file.";
+
+/** Plain data equality, for what a re-read finds against what an edit meant. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, index) => same(item, b[index]));
+  }
+  if (isRecord(a) && isRecord(b)) {
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    return keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key]));
+  }
+  return false;
+}
+
+/** The document's data, read as a list edit reads it, or undefined when it doesn't read. */
+function readBack(text: string, format: SourceDocument['format']): unknown {
+  try {
+    if (format === 'json') return JSON.parse(text) as unknown;
+    const parsed = parseDocument(text);
+    if (parsed.errors.length > 0) return undefined;
+    return parsed.toJS({ maxAliasCount: 100 }) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `edited`, when its text reads back as `meant` (the data the edit was to make) and nothing else
+ * in the document changed; UNSAFE_LIST otherwise, with nothing applied. A text edit that cuts and
+ * pastes spans can't move an alias past its anchor, mangle a list inside a list, or leave the
+ * rest of the document different without this saying so (the review's I2).
+ */
+function checked(edited: ListEdit, document: SourceDocument, meant: unknown): ListEdit {
+  if (!edited.ok) return edited;
+  const back = readBack(edited.sourceText, document.format);
+  return back !== undefined && same(back, meant) ? edited : { ok: false, message: UNSAFE_LIST };
+}
+
+/** The document's data with the list at `path` changed by `change`, or undefined. */
+function withList(
+  document: SourceDocument,
+  path: readonly (string | number)[],
+  change: (list: unknown[]) => unknown[],
+): unknown {
+  const data = readBack(document.sourceText, document.format);
+  if (data === undefined) return undefined;
+  const copy = structuredClone(data);
+  if (path.length === 0) return Array.isArray(copy) ? change(copy) : undefined;
+  const parent = valueAtPath(copy, path.slice(0, -1));
+  const key = path.at(-1)!;
+  const list = Array.isArray(parent)
+    ? parent[Number(key)]
+    : isRecord(parent)
+      ? parent[key]
+      : undefined;
+  if (!Array.isArray(list)) return undefined;
+  if (Array.isArray(parent)) parent[Number(key)] = change(list);
+  else (parent as Record<string, unknown>)[String(key)] = change(list);
+  return copy;
+}
+
 // ---------------------------------------------------------------- block style for new items
 
 /** The column `at` is in. */
@@ -299,11 +394,33 @@ function blockLines(value: unknown): string[] {
 }
 
 /**
+ * The style the same list has in the items beside this one: `works[n].highlights` written as a
+ * block in another work is written as a block here too (the review's M5). Null when no sibling
+ * holds a list there.
+ */
+function siblingStyle(doc: ReturnType<typeof parseDocument>, path: readonly (string | number)[]) {
+  const key = path.at(-1);
+  const index = path.at(-2);
+  if (typeof key !== 'string' || typeof index !== 'number') return null;
+  const parent = doc.getIn(path.slice(0, -2), true);
+  if (!isSeq(parent)) return null;
+  for (let at = 0; at < parent.items.length; at += 1) {
+    if (at === index) continue;
+    const list = doc.getIn([...path.slice(0, -2), at, key], true);
+    if (isSeq(list) && list.items.length > 0) return list.flow ? 'flow' : 'block';
+  }
+  return null;
+}
+
+/**
  * An item applyEdits just added, in the style of the list it joined (§5.4.5 call 14). applyEdits
- * writes every new value as one inline line; in a block list whose items are block maps, a new
- * map is written as a block too, and a list of maps made where none was, under a block key, is a
- * block list. A flow list, and a list of text, keep applyEdits' inline style. `edited.pointer` is
- * the new item's; only its own text changes.
+ * writes every new value as one inline line:
+ * - in a block list whose items are block maps, a new map is written as a block too, with the
+ *   blank line before it that the list's items are set apart by;
+ * - a list made now, or refilled from `[]`, of this one item, is a block list under a block key
+ *   when its siblings write the same list as a block, or, with none to follow, when it's a map;
+ * - a flow list, and a new list of text with nothing to follow, keep applyEdits' inline style.
+ * `edited.pointer` is the new item's; only its own text changes, which a re-read checks.
  */
 function blockItem(edited: ListEdit, before: SourceDocument): ListEdit {
   if (!edited.ok || before.format !== 'yaml') return edited;
@@ -314,22 +431,36 @@ function blockItem(edited: ListEdit, before: SourceDocument): ListEdit {
   const doc = parseDocument(text);
   const seq = doc.getIn(path.slice(0, -1), true);
   const item = doc.getIn(path, true);
-  if (!isSeq(seq) || !isMap(item) || !item.flow || !item.range || !seq.range) return edited;
+  if (!isSeq(seq) || !item || !(item as YamlNode).range || !seq.range) return edited;
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  const lines = blockLines(item.toJSON());
+  const meant = readBack(text, 'yaml');
   if (!seq.flow) {
+    if (!isMap(item) || !item.flow) return edited;
     // Joining a block list: a block map, unless the item before it is written inline.
     const previous = seq.items[index - 1];
     if (isMap(previous) && previous.flow) return edited;
-    const [start, end] = item.range;
+    const [start, end] = item.range!;
     const indent = ' '.repeat(columnOf(text, start));
-    return {
-      ...edited,
-      sourceText: text.slice(0, start) + lines.join(`${eol}${indent}`) + text.slice(end),
-    };
+    let out =
+      text.slice(0, start) + blockLines(item.toJSON()).join(`${eol}${indent}`) + text.slice(end);
+    // The blank line the list's items are set apart by, when every one of them is.
+    const prior = seqAt(before, toPointer(path.slice(0, -1)));
+    const layout =
+      prior && !prior.flow ? blockLayout(before.sourceText, prior.items as YamlNode[]) : null;
+    if (
+      layout &&
+      layout.seps.length > 0 &&
+      layout.seps.every((sep) => blankPart(before.sourceText, sep) !== '')
+    ) {
+      const line = lineStart(out, start);
+      out = out.slice(0, line) + eol + out.slice(line);
+    }
+    return checked({ ...edited, sourceText: out }, before, meant);
   }
-  // A list made now, of this one map, under a block key: `key:` then a block list.
+  // A list made now, or refilled from `[]`, holding this one item, under a block key.
   if (seq.items.length !== 1) return edited;
+  const style = siblingStyle(doc, path.slice(0, -1));
+  if (style === 'flow' || (style === null && !isMap(item))) return edited;
   const parent = doc.getIn(path.slice(0, -2), true) ?? doc.contents;
   if (!isMap(parent) || parent.flow) return edited;
   const pair = parent.items.find((each) => isPair(each) && each.value === seq);
@@ -337,11 +468,13 @@ function blockItem(edited: ListEdit, before: SourceDocument): ListEdit {
   if (!key) return edited;
   const indent = ' '.repeat(columnOf(text, key[0]) + 2);
   const colon = text.lastIndexOf(':', seq.range[0]);
+  const lines = blockLines((item as YamlNode & { toJSON(): unknown }).toJSON());
   const body = `${eol}${indent}- ${lines.join(`${eol}${indent}  `)}`;
-  return {
-    ...edited,
-    sourceText: text.slice(0, colon + 1) + body + text.slice(seq.range[1]),
-  };
+  return checked(
+    { ...edited, sourceText: text.slice(0, colon + 1) + body + text.slice(seq.range[1]) },
+    before,
+    meant,
+  );
 }
 
 // ---------------------------------------------------------------- spans, in YAML
@@ -357,17 +490,35 @@ const lineEnd = (text: string, at: number) => {
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 
+/** One line's text, without its line break. */
+const lineAt = (text: string, start: number) =>
+  text.slice(start, lineEnd(text, start)).replace(/\r?\n$/, '');
+
 interface Span {
   readonly start: number;
   readonly end: number;
 }
 
 /**
- * Each item's span in a block list whose items' nodes are `items`: from the comment lines
- * directly above its dash, at the dash's indent, through the line before the next item's
- * span, the last item through its last line and the lines indented under it.
+ * How a block list's text is laid out (§5.4.5 call 13, as the coordinator amended it after the
+ * Phase 2 review's I1 and M4):
+ * - `spans[i]`: item i's own text, from its own comment lines (the block directly above its dash,
+ *   at its indent, with no blank line above it) through its last line that isn't blank, the lines
+ *   indented under it included;
+ * - `seps[i]`: what lies between item i and item i+1: blank lines, then any divider, a comment
+ *   block at the dash's indent that a blank line sets apart from the item above, which stays
+ *   where it is when items move;
+ * - `lead`: what lies above the first item, under the list's key; a comment block there is a
+ *   divider too (the owner's "# ── Amazon ──" under `works:`), never the first item's own.
+ * Null when an item's dash can't be found.
  */
-function blockSpans(text: string, items: readonly YamlNode[]): Span[] | null {
+interface Layout {
+  readonly spans: readonly Span[];
+  readonly seps: readonly Span[];
+  readonly lead: Span;
+}
+
+function blockLayout(text: string, items: readonly YamlNode[]): Layout | null {
   const dashes: { line: number; indent: number }[] = [];
   for (const item of items) {
     const range = item.range;
@@ -381,33 +532,18 @@ function blockSpans(text: string, items: readonly YamlNode[]): Span[] | null {
       at -= 1;
     if (text[at] !== '-') return null;
     const line = lineStart(text, at);
+    // A dash that isn't the first thing on its line is a list inside a list's item: not ours.
+    if (text.slice(line, at).trim() !== '') return null;
     dashes.push({ line, indent: at - line });
   }
-  const starts = dashes.map(({ line, indent }) => {
-    // Comment lines directly above, at the dash's own indent.
-    let start = line;
-    for (;;) {
-      if (start === 0) break;
-      const above = lineStart(text, start - 1);
-      const content = text.slice(above, start).replace(/\r?\n$/, '');
-      if (content.trimStart().startsWith('#') && indentOf(content) === indent) start = above;
-      else break;
-    }
-    return start;
-  });
-  const spans: Span[] = [];
-  for (let index = 0; index < items.length; index += 1) {
-    if (index + 1 < items.length) {
-      spans.push({ start: starts[index]!, end: starts[index + 1]! });
-      continue;
-    }
-    // The last: its lines, and those under it, indented past its dash; blank lines between.
-    const { indent } = dashes[index]!;
-    let end = lineEnd(text, dashes[index]!.line);
+  if (dashes.length === 0) return null;
+  // Each item's last line that isn't blank, its line break included.
+  const ends = dashes.map(({ line, indent }) => {
+    let end = lineEnd(text, line);
     let kept = end;
     while (end < text.length) {
+      const content = lineAt(text, end);
       const next = lineEnd(text, end);
-      const content = text.slice(end, next).replace(/\r?\n$/, '');
       if (content.trim() === '') {
         end = next;
         continue;
@@ -416,10 +552,51 @@ function blockSpans(text: string, items: readonly YamlNode[]): Span[] | null {
       end = next;
       kept = end;
     }
-    spans.push({ start: starts[index]!, end: kept });
+    return kept;
+  });
+  // Each item's own comment lines, directly above its dash with no blank line above them; the
+  // first item has none: a block at the top of the list is a divider.
+  const starts = dashes.map(({ line, indent }, index) => {
+    if (index === 0) return line;
+    let start = line;
+    while (start > ends[index - 1]!) {
+      const above = lineStart(text, start - 1);
+      const content = lineAt(text, above);
+      if (content.trimStart().startsWith('#') && indentOf(content) === indent) start = above;
+      else break;
+    }
+    // A block set apart by a blank line above it is a divider, not the item's own.
+    return start === line || start === ends[index - 1] ? start : line;
+  });
+  // The lead: blank and comment lines at the dash's indent above the first item.
+  let lead = starts[0]!;
+  while (lead > 0) {
+    const above = lineStart(text, lead - 1);
+    const content = lineAt(text, above);
+    if (
+      content.trim() === '' ||
+      (content.trimStart().startsWith('#') && indentOf(content) === dashes[0]!.indent)
+    )
+      lead = above;
+    else break;
   }
-  return spans;
+  const spans = starts.map((start, index) => ({ start, end: ends[index]! }));
+  const seps = spans
+    .slice(0, -1)
+    .map((span, index) => ({ start: span.end, end: spans[index + 1]!.start }));
+  return { spans, seps, lead: { start: lead, end: starts[0]! } };
 }
+
+/** A separator's leading blank lines. */
+function blankPart(text: string, sep: Span): string {
+  let at = sep.start;
+  while (at < sep.end && lineAt(text, at).trim() === '') at = lineEnd(text, at);
+  return text.slice(sep.start, Math.min(at, sep.end));
+}
+
+/** A separator's divider: what follows its blank lines, '' when it has none. */
+const dividerPart = (text: string, sep: Span) =>
+  text.slice(sep.start + blankPart(text, sep).length, sep.end);
 
 /** The list at `listPointer` as yaml's node, with the document's text, or null. */
 function seqAt(document: SourceDocument, listPointer: string): YAMLSeq | null {
@@ -428,35 +605,192 @@ function seqAt(document: SourceDocument, listPointer: string): YAMLSeq | null {
   return isSeq(node) ? (node as YAMLSeq) : null;
 }
 
-/** A text ending in a line break, so a span pasted after it starts a line of its own. */
-const withBreak = (text: string) => (text.endsWith('\n') || text === '' ? text : `${text}\n`);
+/** Whether a flow list's text holds a comment between its items, which no reorder can keep in place. */
+function flowHasComment(text: string, seq: YAMLSeq): boolean {
+  const [open, close] = seq.range ?? [0, 0];
+  const items = seq.items as YamlNode[];
+  let at = open;
+  for (const item of items) {
+    if (!item.range) return true;
+    if (text.slice(at, item.range[0]).includes('#')) return true;
+    at = item.range[1];
+  }
+  return text.slice(at, close).includes('#');
+}
 
-/** Removes the item at `itemPointer`, its comments with it. */
+/**
+ * Removes the item at `itemPointer`, its own comments with it. In a block list its span goes
+ * with the blank lines below it, or, when a divider is below it, those above it, so a divider
+ * stays where it is, above the next item (the review's M4). The last item of a list, or a flow
+ * list's, is applyEdits' delete, which leaves `[]` or keeps the flow's separators.
+ */
 export function removeItem(document: SourceDocument, itemPointer: string): ListEdit {
   const path = pathOf(itemPointer);
   const index = path.at(-1);
-  const listPointer = toPointer(path.slice(0, -1));
+  const listPath = path.slice(0, -1);
+  const listPointer = toPointer(listPath);
+  const meant =
+    typeof index === 'number'
+      ? withList(document, listPath, (list) => list.filter((_, at) => at !== index))
+      : undefined;
   if (document.format === 'yaml' && typeof index === 'number') {
     const seq = seqAt(document, listPointer);
-    // A block list keeps more than this item: its span goes. The last one, or a flow list's,
-    // is applyEdits' delete, which leaves `[]` or keeps the flow's separators.
     if (seq && !seq.flow && seq.items.length > 1) {
-      const spans = blockSpans(document.sourceText, seq.items as YamlNode[]);
-      const span = spans?.[index];
-      if (span) {
-        const text = document.sourceText;
-        return {
+      const text = document.sourceText;
+      const layout = blockLayout(text, seq.items as YamlNode[]);
+      if (!layout || index >= layout.spans.length) return { ok: false, message: UNSAFE_LIST };
+      const span = layout.spans[index]!;
+      const below = layout.seps[index];
+      const above = layout.seps[index - 1];
+      let cut: Span;
+      if (below && dividerPart(text, below) === '') cut = { start: span.start, end: below.end };
+      else if (above && dividerPart(text, above) === '')
+        cut = { start: above.start, end: span.end };
+      else cut = span;
+      return checked(
+        {
           ok: true,
-          sourceText: text.slice(0, span.start) + text.slice(span.end),
+          sourceText: text.slice(0, cut.start) + text.slice(cut.end),
           pointer: listPointer,
-        };
-      }
+        },
+        document,
+        meant,
+      );
     }
   }
-  return edit(document, [{ pointer: itemPointer, op: 'delete' }], listPointer);
+  return checked(
+    edit(document, [{ pointer: itemPointer, op: 'delete' }], listPointer),
+    document,
+    meant,
+  );
 }
 
-/** Moves the item at `from` in the list at `listPointer` to `to`, its comments with it. */
+/** `text` with `middle` in place of `at`. */
+const splice = (text: string, at: Span, middle: string) =>
+  text.slice(0, at.start) + middle + text.slice(at.end);
+
+/**
+ * One step of the item at `index` in a block list, `by` -1 (up) or 1 (down), as Move up and Move
+ * down make it (§5.4.5 call 13, amended): next to a divider, the item crosses the divider alone
+ * and keeps its place in the list ([A, header, B, C] with B moved up is [A, B, header, C]): the
+ * separators above and below it trade places. Otherwise it swaps with its neighbour, the blank
+ * lines between them staying where they were. Either way Move down then Move up gives the file
+ * back byte for byte. Returns the text and the item's index after the step, or null at an end.
+ */
+function blockStep(
+  text: string,
+  layout: Layout,
+  index: number,
+  by: -1 | 1,
+): { text: string; index: number } | null {
+  const { spans, seps, lead } = layout;
+  const span = spans[index]!;
+  const own = text.slice(span.start, span.end);
+  const piece = (at: Span) => text.slice(at.start, at.end);
+  if (by === -1) {
+    if (index === 0) return null;
+    const above = seps[index - 1]!;
+    if (dividerPart(text, above) !== '') {
+      const below = seps[index];
+      if (below)
+        return {
+          text: splice(
+            text,
+            { start: above.start, end: below.end },
+            piece(below) + own + piece(above),
+          ),
+          index,
+        };
+      // The last item: the divider goes below it, at the list's end, set apart as before.
+      const blank = blankPart(text, above);
+      const divider = dividerPart(text, above).replace(/(\r?\n)(\s*\r?\n)+$/, '$1');
+      return {
+        text: splice(text, { start: above.start, end: span.end }, blank + own + blank + divider),
+        index,
+      };
+    }
+    const previous = spans[index - 1]!;
+    return {
+      text: splice(
+        text,
+        { start: previous.start, end: span.end },
+        own + piece(above) + piece(previous),
+      ),
+      index: index - 1,
+    };
+  }
+  if (index === spans.length - 1) return null;
+  const below = seps[index]!;
+  if (dividerPart(text, below) !== '') {
+    if (index > 0) {
+      const above = seps[index - 1]!;
+      return {
+        text: splice(
+          text,
+          { start: above.start, end: below.end },
+          piece(below) + own + piece(above),
+        ),
+        index,
+      };
+    }
+    // The first item: the divider joins the top of the list, above it.
+    return {
+      text: splice(
+        text,
+        { start: lead.start, end: below.end },
+        piece(lead) + dividerPart(text, below) + own + blankPart(text, below),
+      ),
+      index,
+    };
+  }
+  const next = spans[index + 1]!;
+  return {
+    text: splice(text, { start: span.start, end: next.end }, piece(next) + piece(below) + own),
+    index: index + 1,
+  };
+}
+
+/** Move up or Move down: one step of the item at `index`, `by` -1 or 1. The pointer is where it is after. */
+export function stepItem(
+  document: SourceDocument,
+  listPointer: string,
+  index: number,
+  by: -1 | 1,
+): ListEdit {
+  if (document.format === 'yaml') {
+    const seq = seqAt(document, listPointer);
+    if (seq && !seq.flow) {
+      const layout = blockLayout(document.sourceText, seq.items as YamlNode[]);
+      if (!layout) return { ok: false, message: UNSAFE_LIST };
+      const step = blockStep(document.sourceText, layout, index, by);
+      if (!step) return { ok: false, message: `${listPointer} has no item ${index + by}.` };
+      const meant = withList(document, pathOf(listPointer), (list) =>
+        reorder(list, index, step.index),
+      );
+      return checked(
+        { ok: true, sourceText: step.text, pointer: `${listPointer}/${step.index}` },
+        document,
+        meant,
+      );
+    }
+  }
+  return moveItem(document, listPointer, index, index + by);
+}
+
+/** `list` with the item at `from` moved to `to`. */
+function reorder<T>(list: readonly T[], from: number, to: number): T[] {
+  const order = list.slice();
+  const [taken] = order.splice(from, 1);
+  order.splice(to, 0, taken!);
+  return order;
+}
+
+/**
+ * Moves the item at `from` in the list at `listPointer` to `to`, as a drag does, its own comments
+ * with it: in a block list step by step, crossing each divider on the way, so it lands beside the
+ * item it was dropped by, in that item's group. A flow list swaps its items' source text, its
+ * separators staying (refused when a comment sits between its items); JSON sets the list.
+ */
 export function moveItem(
   document: SourceDocument,
   listPointer: string,
@@ -466,6 +800,7 @@ export function moveItem(
   if (from === to)
     return { ok: true, sourceText: document.sourceText, pointer: `${listPointer}/${to}` };
   const moved = `${listPointer}/${to}`;
+  const meant = withList(document, pathOf(listPointer), (list) => reorder(list, from, to));
   if (document.format === 'yaml') {
     const seq = seqAt(document, listPointer);
     if (!seq) return { ok: false, message: `${listPointer} is no list.` };
@@ -475,46 +810,87 @@ export function moveItem(
     const text = document.sourceText;
     const items = seq.items as YamlNode[];
     if (seq.flow) {
+      if (flowHasComment(text, seq)) return { ok: false, message: UNSAFE_LIST };
       // Each item's own source text, reordered, back into the same places: separators stay.
-      const ranges = items.map((item) => item.range);
-      if (ranges.some((range) => !range))
-        return { ok: false, message: 'An item has no place in the text.' };
-      const own = ranges.map((range) => text.slice(range![0], range![1]));
-      const order = own.slice();
-      const [taken] = order.splice(from, 1);
-      order.splice(to, 0, taken!);
+      const ranges = items.map((item) => item.range!);
+      const own = reorder(
+        ranges.map((range) => text.slice(range[0], range[1])),
+        from,
+        to,
+      );
       let out = text;
       for (let index = ranges.length - 1; index >= 0; index -= 1) {
         const [start, end] = ranges[index]!;
-        out = out.slice(0, start) + order[index] + out.slice(end);
+        out = out.slice(0, start) + own[index] + out.slice(end);
       }
-      return { ok: true, sourceText: out, pointer: moved };
+      return checked({ ok: true, sourceText: out, pointer: moved }, document, meant);
     }
-    const spans = blockSpans(text, items);
-    if (!spans) return { ok: false, message: "An item's place in the text couldn't be read." };
-    const pieces = spans.map(({ start, end }) => withBreak(text.slice(start, end)));
-    const order = pieces.slice();
-    const [taken] = order.splice(from, 1);
-    order.splice(to, 0, taken!);
-    const first = spans[0]!.start;
-    const last = spans.at(-1)!.end;
-    // The last span's line break comes back only if the text had one there.
-    let middle = order.join('');
-    if (!text.slice(first, last).endsWith('\n')) middle = middle.replace(/\n$/, '');
-    return {
-      ok: true,
-      sourceText: text.slice(0, first) + middle + text.slice(last),
-      pointer: moved,
-    };
+    let out = text;
+    let at = from;
+    const by = to > from ? 1 : -1;
+    // Each step crosses a divider or passes an item; a list holds fewer of each than this.
+    for (let guard = 0; at !== to && guard < count * 2 + 2; guard += 1) {
+      const now = seqAt({ ...document, sourceText: out }, listPointer);
+      const layout = now && !now.flow ? blockLayout(out, now.items as YamlNode[]) : null;
+      if (!layout) return { ok: false, message: UNSAFE_LIST };
+      const step = blockStep(out, layout, at, by);
+      if (!step) return { ok: false, message: UNSAFE_LIST };
+      out = step.text;
+      at = step.index;
+    }
+    if (at !== to) return { ok: false, message: UNSAFE_LIST };
+    return checked({ ok: true, sourceText: out, pointer: moved }, document, meant);
   }
   // JSON: the list set in its new order.
   const parsed = JSON.parse(document.sourceText) as unknown;
   const list = valueAtPath(parsed, pathOf(listPointer));
   if (!Array.isArray(list)) return { ok: false, message: `${listPointer} is no list.` };
-  const order = list.slice();
-  const [taken] = order.splice(from, 1);
-  order.splice(to, 0, taken);
-  return edit(document, [{ pointer: listPointer, op: 'set', value: order }], moved);
+  return edit(
+    document,
+    [{ pointer: listPointer, op: 'set', value: reorder(list, from, to) }],
+    moved,
+  );
+}
+
+/**
+ * Renames the id at `idPointer` to `next` and every reference to the old id with it, in one edit
+ * (Task 7's ruling as the Phase 2 review turned it: Rename and update N references is the default,
+ * so nothing is left dangling for the findings to flag).
+ */
+export function renameId(
+  document: SourceDocument,
+  idPointer: string,
+  next: string,
+  data: unknown,
+): ListEdit {
+  const old = valueAtPath(data, pathOf(idPointer));
+  const edits: { pointer: string; op: 'set'; value: unknown }[] = [
+    { pointer: idPointer, op: 'set', value: next },
+  ];
+  if (typeof old === 'string' && old !== '')
+    for (const { pointer } of referrers(data, old)) edits.push({ pointer, op: 'set', value: next });
+  return edit(document, edits, idPointer.slice(0, idPointer.lastIndexOf('/')));
+}
+
+/**
+ * Whether a record in its own list (Evidence, Chronology) shows on no page (the Phase 2 review's
+ * I3): private, or named by no list or section. A chronology section with no items of its own
+ * shows every entry.
+ */
+export function offPage(data: unknown, listPointer: string, item: unknown): boolean {
+  if (listPointer !== '/evidence' && listPointer !== '/chronology') return false;
+  if (!isRecord(item) || typeof item.id !== 'string') return false;
+  if (item.visibility === 'private') return true;
+  const sections = isRecord(data) && Array.isArray(data.sections) ? data.sections : [];
+  if (
+    listPointer === '/chronology' &&
+    sections.some(
+      (section) =>
+        isRecord(section) && section.kind === 'chronology' && section.items === undefined,
+    )
+  )
+    return false;
+  return referrers(data, item.id).length === 0;
 }
 
 // ---------------------------------------------------------------- references
@@ -652,8 +1028,7 @@ function oneLine(text: string): string {
 const SUMMARY_KEYS = ['title', 'name', 'label', 'statement', 'text', 'summary', 'url'] as const;
 
 /** One line of what an item shows first. */
-export function rowSummary(item: unknown, of: Shape): string {
-  void of;
+export function rowSummary(item: unknown): string {
   if (typeof item === 'string') return oneLine(item);
   if (!isRecord(item)) return '';
   for (const key of SUMMARY_KEYS) {
@@ -661,9 +1036,4 @@ export function rowSummary(item: unknown, of: Shape): string {
     if (typeof value === 'string' && value.trim() !== '') return oneLine(value);
   }
   return '';
-}
-
-/** What a reference at `pointer` names, for a chooser: the place's target, or null. */
-export function targetAt(data: unknown, pointer: string): RefTarget | null {
-  return placeAt(data, pathOf(pointer))?.to ?? null;
 }

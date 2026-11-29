@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HISTORY_LIMIT } from './history';
-import { EMPTY_TIMELINE, record, stepBack, stepForward, type Step } from './timeline';
+import {
+  EMPTY_TIMELINE,
+  record,
+  stepBack,
+  stepForward,
+  type Step,
+  lookChange,
+  versionClears,
+} from './timeline';
 
 // One Undo across Look and Content (Studio v1.1, §5.4.3): a timeline of steps, a Look's pick
 // or a text change, walked back and forward in the order they happened.
@@ -40,4 +48,18 @@ test('the past keeps the newest HISTORY_LIMIT steps', () => {
     timeline = record(timeline, text(String(at), String(at + 1)));
   assert.equal(timeline.past.length, HISTORY_LIMIT);
   assert.deepEqual(timeline.past[0], text('5', '6'), 'the oldest five went');
+});
+
+test('a pick past the Look history cap is still a step, and a history that starts over clears (the review M1)', () => {
+  const at = (past: number, future: number, commits: number) => ({ past, future, commits });
+  assert.equal(lookChange(at(100, 0, 100), at(100, 0, 101)), 'step');
+  assert.equal(lookChange(at(3, 0, 3), at(2, 1, 3)), null, 'Undo moving through it');
+  assert.equal(lookChange(at(3, 0, 7), at(0, 0, 0)), 'clear');
+});
+
+test('the draft going away, or another tab saving, clears the timeline; this tab saving keeps it (the review M2)', () => {
+  assert.equal(versionClears('d:3', 'd:4', true), false, 'this tab saved');
+  assert.equal(versionClears('d:3', 'd:4', false), true, 'another tab saved');
+  assert.equal(versionClears('d:3', null, true), true, 'a discard or a publish ended it');
+  assert.equal(versionClears(null, 'd:1', true), false, 'the first edit started it');
 });

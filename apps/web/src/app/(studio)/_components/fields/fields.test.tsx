@@ -81,16 +81,13 @@ function render(): string {
       draft={saved}
       fileName={fileName}
       readOnly={false}
-      dirty={false}
-      saving={false}
       onEdit={() => {}}
-      onSave={() => {}}
       onSource={() => {}}
     />,
   );
 }
 
-test('a finding shows beside its field, and one no field holds beside its item, each with its cause and what to do', () => {
+test("a finding shows beside its field with its cause and what to do; one no field holds is the drawer's findings list's, not the fields'", () => {
   const html = render();
   const name = block(html, 'div', '/identity/name');
   assert.match(name, /<label[^>]*>Name \(required\)<\/label>/);
@@ -99,11 +96,8 @@ test('a finding shows beside its field, and one no field holds beside its item, 
   assert.ok(!name.includes('/identity/name is'));
   assert.ok(name.includes('Give the portfolio a name. Change it in the Name field of Identity'));
   assert.ok(!name.includes('nickname'));
-  // The unknown key has no field: it shows on the identity, before its fields.
-  const identity = block(html, 'fieldset', '/identity');
-  const stray = identity.indexOf('The nickname is not allowed here.');
-  assert.ok(stray > 0);
-  assert.ok(stray < identity.indexOf('data-pointer="/identity/name"'));
+  // The unknown key has no field: the drawer lists it first in the entry (content-drawer.test).
+  assert.ok(!html.includes('The nickname is not allowed here.'));
   // The work has none.
   assert.ok(!block(html, 'fieldset', '/works/0').includes('studio-fields__finding'));
 });
@@ -119,10 +113,7 @@ test('a field changed since the check says so beside its finding', () => {
       draft={saved}
       fileName={fileName}
       readOnly={false}
-      dirty
-      saving={false}
       onEdit={() => {}}
-      onSave={() => {}}
       onSource={() => {}}
     />,
   );
@@ -137,10 +128,7 @@ test("a document that doesn't read shows why, and no field", () => {
       draft={saved}
       fileName={fileName}
       readOnly={false}
-      dirty
-      saving={false}
       onEdit={() => {}}
-      onSave={() => {}}
       onSource={() => {}}
     />,
   );
@@ -166,14 +154,17 @@ test('the one summary lists every finding with its document, item, field, cause,
     ['Item', 'Identity'],
     ['Field', 'nickname'],
     ['Cause', '/identity/nickname is not allowed here.'],
-    ['Next', 'Custom data goes under extensions. Change it in source mode, portfolio.yml, line 6.'],
+    [
+      'Next',
+      'Custom data goes under extensions. Change it in Edit as file, portfolio.yml, line 6.',
+    ],
   ]);
   assert.deepEqual(facts(items[2]!), [
     ['Document', 'site.yml, line 3'],
     ['Item', 'appearance'],
     ['Field', 'variant'],
     ['Cause', 'No composition is registered as missing-variant.'],
-    ['Next', 'Pick a registered composition. Change it in source mode, site.yml, line 3.'],
+    ['Next', 'Pick a registered composition. Change it in Edit as file, site.yml, line 3.'],
   ]);
   assert.ok(items[1]!.includes('Change it in the Name field of Identity'));
   const dirty = renderToStaticMarkup(<FindingsSummary draft={all} dirty fileName={fileName} />);
@@ -189,16 +180,13 @@ function renderOver(saved: ReturnType<typeof draft>, working: string): string {
       draft={saved}
       fileName={fileName}
       readOnly={false}
-      dirty
-      saving={false}
       onEdit={() => {}}
-      onSave={() => {}}
       onSource={() => {}}
     />,
   );
 }
 
-test("after source mode swaps two works, each work's findings show on that work, not on the one in its old place", () => {
+test("after Edit as file swaps two works, each work's findings show on that work, not on the one in its old place", () => {
   const head = 'schemaVersion: 3\nlocale: en\ndirection: ltr\nidentity:\n  name: Rowan\nworks:\n';
   const a = '  - id: work-a\n    title: A\n    medium: software\n';
   const b = '  - id: work-b\n    title: ""\n    medium: software\n    nickname: Bee\n';
@@ -209,22 +197,16 @@ test("after source mode swaps two works, each work's findings show on that work,
     ],
   });
   const html = renderOver(saved, `${head}${b.replace('Bee', 'B')}${a}`);
-  const first = block(html, 'fieldset', '/works/0');
-  assert.ok(first.includes('Work work-b'));
-  assert.ok(first.includes('Work b has a blank title.'));
-  assert.ok(first.includes('Work b has a stray key.'));
-  assert.ok(!block(html, 'fieldset', '/works/1').includes('studio-fields__finding'));
-  // The stray key's item changed since the check, so its note says so; the title didn't.
+  assert.ok(block(html, 'div', '/works/0/title').includes('Work b has a blank title.'));
+  assert.ok(!block(html, 'div', '/works/1/title').includes('studio-fields__finding'));
+  // The title didn't change since the check, so its note doesn't say it did.
   assert.ok(
     block(html, 'div', '/works/0/title').indexOf('You changed this after that check.') === -1,
   );
-  const note = first.slice(first.indexOf('Work b has a stray key.'));
-  assert.ok(note.slice(0, note.indexOf('</div>')).includes('You changed this after that check.'));
-  // Deleted in source mode, work b's findings leave the fields (the drawer's You lists them:
+  // Deleted in Edit as file, work b's findings leave the fields (the drawer lists them:
   // content-drawer.test.tsx).
   const gone = renderOver(saved, `${head}${a}`);
-  const document = block(gone, 'fieldset', '');
-  assert.ok(!document.includes('Work b has a blank title.'));
+  assert.ok(!gone.includes('Work b has a blank title.'));
 });
 
 test('markup in a finding, an id, or a slug renders as text, in the fields and in the summary', () => {
@@ -257,10 +239,7 @@ test('a JSON portfolio a field edit would rewrite says so, and its fields are re
       draft={saved}
       fileName={fileName}
       readOnly={false}
-      dirty={false}
-      saving={false}
       onEdit={() => {}}
-      onSave={() => {}}
       onSource={() => {}}
     />,
   );
@@ -268,22 +247,30 @@ test('a JSON portfolio a field edit would rewrite says so, and its fields are re
   assert.match(block(html, 'div', '/identity/name'), /<input[^>]* readOnly=""/);
 });
 
-test('with Save draft in a bar, as autosave has it (Studio v1.1), the form says nothing of saving later or of nothing to save', () => {
-  for (const dirty of [false, true]) {
-    const html = renderToStaticMarkup(
-      <StructuredFields
-        documents={sourceOf(saved)}
-        draft={saved}
-        fileName={fileName}
-        readOnly={false}
-        dirty={dirty}
-        saving={false}
-        onEdit={() => {}}
-        onSave={() => {}}
-        onSource={() => {}}
-        saveInBar
-      />,
-    );
-    assert.doesNotMatch(html, /until you save|Nothing to save|Save draft/, `dirty ${dirty}`);
-  }
+test("nothing Studio renders says source mode, Start a draft, Save draft or then save (Studio v1.1's words)", async () => {
+  const { readdirSync, readFileSync, statSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const src = fileURLToPath(new URL('../../../../', import.meta.url));
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const at = join(dir, name);
+      if (statSync(at).isDirectory()) walk(at);
+      else if (/\.tsx?$/.test(name) && !/\.test\./.test(name)) files.push(at);
+    }
+  };
+  for (const dir of ['lib/studio', 'lib/demo', 'app/(studio)']) walk(join(src, dir));
+  const retired = /source mode|start a draft|save draft|then save/i;
+  const found = files.flatMap((file) => {
+    // Comments go: only what renders, or is said, counts.
+    const code = readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    return code
+      .split('\n')
+      .filter((line) => retired.test(line))
+      .map((line) => `${file.slice(src.length)}: ${line.trim()}`);
+  });
+  assert.deepEqual(found, []);
 });

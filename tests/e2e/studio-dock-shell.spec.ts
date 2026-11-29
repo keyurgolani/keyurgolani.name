@@ -2,7 +2,12 @@ import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { publish, seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
-import { currentSection, openDockStudio, sections } from '../harness/studio-dock';
+import {
+  currentSection,
+  openDockStudio,
+  sections,
+  toggleReducedMotionByKeyboard,
+} from '../harness/studio-dock';
 import { axeFor } from '../quality/lib/axe';
 
 // Studio v1.1's dock shell, Owner Studio since Phase 1's flip: one top bar with Look, Content
@@ -138,5 +143,16 @@ test(
       0,
     );
     await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0);
+  },
+);
+
+test(
+  "More's Reduced motion, once pressed, keeps its box, its check and its place in the Tab order, and turns back off from the keyboard (the review's I7)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Pressed');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDockStudio(page, app, secret.password);
+    await toggleReducedMotionByKeyboard(page);
   },
 );

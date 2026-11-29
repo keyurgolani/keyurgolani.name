@@ -119,7 +119,7 @@ const WORK_FIELDS: readonly FieldSpec[] = [
     label: 'Visibility',
     kind: 'choice',
     options: [
-      { value: '', label: 'Left out (public)' },
+      { value: '', label: 'Default (public)' },
       { value: 'public', label: 'Public' },
       { value: 'private', label: 'Private' },
     ],
@@ -297,7 +297,7 @@ export function readDocument(document: SourceDocument): ReadDocument {
 
 /** Why a field edit refuses a JSON document rewritesJson() finds. */
 export const JSON_REWRITE =
-  'This document has formatting a field edit would rewrite, such as how a number, an escape, a list, or a line break is written. Make the change in source mode.';
+  'This document has formatting a field edit would rewrite, such as how a number, an escape, a list, or a line break is written. Make the change in Edit as file.';
 
 /**
  * Whether a field edit would rewrite more of a JSON document than its value:
@@ -329,7 +329,10 @@ export type FieldEdit =
  */
 export function editField(document: SourceDocument, field: BoundField, value: string): FieldEdit {
   if (!field.editable) {
-    return { ok: false, message: "This field holds a value fields can't edit. Use source mode." };
+    return {
+      ok: false,
+      message: "This field holds a value fields can't edit. Change it in Edit as file.",
+    };
   }
   if (rewritesJson(document)) return { ok: false, message: JSON_REWRITE };
   if (value === field.value) return { ok: true, sourceText: document.sourceText };
@@ -349,7 +352,7 @@ export function editField(document: SourceDocument, field: BoundField, value: st
   } catch {
     return {
       ok: false,
-      message: "This change couldn't be made here. Make it in source mode.",
+      message: "This change couldn't be made here. Make it in Edit as file.",
     };
   }
 }

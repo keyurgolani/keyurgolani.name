@@ -31,7 +31,13 @@ import { optionNote, type AppearanceCatalog, type CatalogAxis } from '~/lib/stud
 import { TEXT_PAUSE_MS } from '~/lib/studio/autosave';
 import type { StudioPolicy } from '~/lib/studio/backend';
 import type { ContentShape } from '~/lib/studio/content-shape';
-import { sameDocuments, type DocumentName, type SourceDocuments } from '~/lib/studio/documents';
+import {
+  sameDocuments,
+  type DocumentName,
+  type DraftFinding,
+  type SourceDocuments,
+  type StudioDraft,
+} from '~/lib/studio/documents';
 import { commit, historyOf, redo, undo, undoShortcut, type History } from '~/lib/studio/history';
 import { tasksFor, type StudioTask, type TaskId } from '~/lib/studio/tasks';
 import { usePlatform } from '../split/studio-split';
@@ -148,7 +154,7 @@ export interface CompareState {
   readonly side: 'a' | 'b';
 }
 
-/** The rail's axes, heaviest first, as the design dossier orders them, the display mode last. */
+/** The axes, heaviest first, as the design dossier orders them, the display mode last (the name is the retired rail's, renamed before Phase 4). */
 export const RAIL_AXES: readonly CatalogAxis[] = Object.freeze([
   'variant',
   'colorScheme',
@@ -205,6 +211,34 @@ export function useDemoStudio({
   });
   // Each Reset demo, so the Content panel starts again with no report of what it cleared.
   const [resets, setResets] = useState(0);
+  // How many times the editor's text was replaced whole (Reset demo, an import, a source): one
+  // Undo's steps clear each time, so Undo never brings back what was cleared (the review's I5).
+  const [textResets, setTextResets] = useState(0);
+  // The text the worker last refused, with what it found, until a save goes through.
+  const [refused, setRefused] = useState<{
+    readonly documents: SourceDocuments;
+    readonly findings: readonly DraftFinding[];
+  } | null>(null);
+  // Its findings as a draft's, for the drawer to mark entries, rows and fields with.
+  const refusedDraft = useMemo<StudioDraft | null>(() => {
+    if (!refused) return null;
+    const of = (name: 'portfolio' | 'site') => ({
+      ...refused.documents[name],
+      diagnostics: refused.findings.filter(({ document }) => document === name),
+    });
+    return {
+      draftId: 'demo-copy',
+      version: 0,
+      baseRevisionId: null,
+      updatedAt: '',
+      documents: { portfolio: of('portfolio'), site: of('site') },
+    };
+  }, [refused]);
+  const pending = refused
+    ? `Not kept in your copy yet: ${refused.findings[0]?.message ?? 'the worker refused it'}${
+        refused.findings.length > 1 ? `, and ${refused.findings.length - 1} more` : ''
+      }. Fix it, and the copy takes it.`
+    : null;
   const [notice, setNotice] = useState('');
   const shortcut = undoShortcut(usePlatform());
   // The sample unless the page has a reference and the visitor asked for it.
@@ -510,6 +544,8 @@ export function useDemoStudio({
     textTimer.current = null;
     latestText.current = next;
     setText(next);
+    setTextResets((count) => count + 1);
+    setRefused(null);
   }
 
   /** Saves the editor's text over this tab's copy, starting it from the sample on the first edit. */
@@ -541,12 +577,15 @@ export function useDemoStudio({
       if (result.kind === 'saved') {
         setLocal(backend.localSources());
         frameAfter('imported');
+        setRefused(null);
       } else if (result.kind === 'conflict') {
         // A pick moved the copy's version while the worker checked: save again over it.
         textAgain.current = true;
       } else if (result.kind === 'failed') {
-        // The worker's validator refused it: the copy stays as it was, and the text stays to fix.
+        // The worker's validator refused it: the copy stays as it was, and the text stays to fix,
+        // its findings marked in the drawer as the owner's draft's are (the review's I6).
         setNotice(result.message);
+        if (result.findings) setRefused({ documents: wanted, findings: result.findings });
       }
     })();
     savingText.current = run;
@@ -600,6 +639,9 @@ export function useDemoStudio({
     selection,
     history,
     resets,
+    textResets,
+    refusedDraft,
+    pending,
     notice,
     shortcut,
     showing,

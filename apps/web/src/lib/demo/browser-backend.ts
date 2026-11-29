@@ -194,6 +194,7 @@ function refusal(result: Extract<ImportResult, { kind: 'refused' }>): BackendFai
     kind: 'failed',
     code: 'validation_failed',
     message: `The documents weren't saved: ${result.code.replace(/_/g, ' ')}${findings}.`,
+    findings: result.diagnostics,
   };
 }
 

@@ -165,3 +165,18 @@ test(
     }
   },
 );
+
+test(
+  "with the reference showing, Content says so in place of the sample's entries, with the way back (the review's M7)",
+  { annotation: [STUDIO, REFERENCE, DEMO] },
+  async ({ page }) => {
+    await open(page, '/studio?source=reference#content');
+    await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/reference(?:[?#]|$)/);
+    const note = page.locator('.studio-drawer__reference');
+    await expect(note).toContainText("Showing Wren Halloway's published portfolio, read-only.");
+    await expect(page.getByRole('searchbox', { name: 'Find a field' })).toHaveCount(0);
+    await note.getByRole('button', { name: 'Back to the neutral sample' }).click();
+    await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample(?:[?#]|$)/);
+    await expect(page.getByRole('searchbox', { name: 'Find a field' })).toBeVisible();
+  },
+);

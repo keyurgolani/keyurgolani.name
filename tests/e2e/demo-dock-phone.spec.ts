@@ -175,3 +175,55 @@ test(
     expect(await sideways(page)).toBe(false);
   },
 );
+
+test(
+  "on a phone the sandbox line shows, first in More, at 390 and at 320 (the review's M8)",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    for (const width of [390, 320]) {
+      await open(page, { width, height: 844 });
+      const more = await openMore(page);
+      const first = more.locator('.studio-more__item').first();
+      await expect(first).toHaveText('Demo sandbox. Only you can see these changes.');
+      await expect(first).toBeVisible();
+      const box = (await first.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    }
+  },
+);
+
+test(
+  "at 1024x768 with the root text at 200%, the mark's sandbox line fits the bar: nothing past it, nothing sideways (RC2 row 110, the review's M11)",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page, { width: 1024, height: 768 }, '#content');
+    for (const scale of [2, 1]) {
+      await page.evaluate((each) => {
+        document.documentElement.style.setProperty('font-size', `${each * 100}%`, 'important');
+      }, scale);
+      await page.evaluate(
+        () =>
+          new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done(null))),
+          ),
+      );
+      const fit = await page.locator('header.studio-topbar .studio-mark__tag').evaluate((tag) => {
+        const range = document.createRange();
+        range.selectNodeContents(tag);
+        const right = Math.max(...[...range.getClientRects()].map((rect) => rect.right));
+        const barRect = tag.closest('header')!.getBoundingClientRect();
+        return {
+          visible: tag.getClientRects().length > 0,
+          right: Math.round(right),
+          bar: Math.round(barRect.right),
+          overflows: tag.scrollWidth > tag.clientWidth + 1,
+        };
+      });
+      expect(fit.visible, `${scale * 100}%`).toBe(true);
+      expect(fit.right, `${scale * 100}%`).toBeLessThanOrEqual(fit.bar);
+      expect(fit.overflows, `${scale * 100}%`).toBe(false);
+      expect(await sideways(page), `${scale * 100}%`).toBe(false);
+    }
+  },
+);

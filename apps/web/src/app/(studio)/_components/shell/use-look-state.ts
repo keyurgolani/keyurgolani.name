@@ -65,7 +65,7 @@ export function sectionsOfModel(portfolio: unknown): PreviewSection[] {
   });
 }
 
-/** The rail's axes, heaviest first, as the dossier orders them. */
+/** The axes, heaviest first, as the dossier orders them (the name is the retired rail's, renamed before Phase 4). */
 export const RAIL_AXES: readonly CatalogAxis[] = Object.freeze([
   'variant',
   'colorScheme',
@@ -324,7 +324,7 @@ export function useLookState({
       pending: {
         busy: false,
         message:
-          "There's no draft and no live revision yet, so there's no appearance to start from. Start a draft in Content.",
+          "There's no draft and no live revision yet, so there's no appearance to start from. Make a first revision live with portfolio-store import, and Studio edits it from there.",
       },
     } as const;
   }
@@ -333,8 +333,8 @@ export function useLookState({
       pending: {
         busy: false,
         message: draft
-          ? "The saved draft's site document doesn't read, so there's no appearance to show. Fix it in the content source."
-          : "The live revision's site document selects no appearance. Start a draft in Content to set one.",
+          ? "The saved draft's site document doesn't read, or selects no appearance, so there's none to show. Fix it in Edit as file."
+          : "The live revision's site document selects no appearance. Add one in Edit as file: your first change there starts a draft.",
       },
     } as const;
   }

@@ -82,9 +82,18 @@ export interface LookStageProps {
   readonly preview: PreviewSetup;
   /** Where a preview the saved draft can't render offers to show its problems, and its task's name. */
   readonly showProblems?: { readonly run: () => void; readonly in?: 'Content' } | undefined;
+  /** Called each time the main frame settles after a load. */
+  readonly onSettled?: () => void;
 }
 
-export function LookStage({ look, catalog, csrfToken, preview, showProblems }: LookStageProps) {
+export function LookStage({
+  look,
+  catalog,
+  csrfToken,
+  preview,
+  showProblems,
+  onSettled,
+}: LookStageProps) {
   const {
     choice,
     focusAnchor,
@@ -148,6 +157,7 @@ export function LookStage({ look, catalog, csrfToken, preview, showProblems }: L
         onScale: shown ? ignoreScale : setScale,
         route,
         ...(shown ? {} : { onRoute }),
+        ...(shown || !onSettled ? {} : { onSettled }),
         ...(shown || !showProblems
           ? {}
           : showProblems.in

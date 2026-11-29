@@ -28,7 +28,7 @@ export function foldAppearance(documents: SourceDocuments, edits: readonly SiteE
     return {
       ok: false,
       message:
-        "The site document doesn't read, so the appearance picks can't go in it. Fix it in Content's source mode, or Undo the picks, then save.",
+        "The site document doesn't read, so the appearance picks can't go in it. Fix it in Edit as file, or Undo the picks.",
     };
   }
 }

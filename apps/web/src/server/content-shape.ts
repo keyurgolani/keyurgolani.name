@@ -1,5 +1,11 @@
 import 'server-only';
-import { composeSchemas, MarkdownSchema, RefSchema } from '@portfolio/schema';
+import {
+  composeSchemas,
+  MarkdownSchema,
+  RefSchema,
+  WORK_MEDIA,
+  WorkMediumSchema,
+} from '@portfolio/schema';
 import {
   labelOf,
   REFERENCE_PLACES,
@@ -84,6 +90,9 @@ function walker(files: ReadonlySet<Walkable>) {
           const to = refAt(path);
           return to ? { kind: 'ref', to } : { kind: 'text', long: false };
         }
+        // A work's medium: one of the platform's, or an extension's own, so text with suggestions.
+        if (schema === (WorkMediumSchema as unknown as Walkable))
+          return { kind: 'text', long: false, suggest: [...WORK_MEDIA] };
         return { kind: 'text', long: schema === (MarkdownSchema as unknown as Walkable) };
       }
       case 'enum':

@@ -33,6 +33,8 @@ export interface TopBarProps {
   readonly signOut: ReactNode;
   /** The phone's bar: the mark, the sections, Publish and More; the rest goes in More. */
   readonly compact?: boolean;
+  /** On the phone's bar too: a save that failed stays in sight while it holds (the review's M13). */
+  readonly keepSave?: boolean;
 }
 
 export function TopBar({
@@ -46,6 +48,7 @@ export function TopBar({
   more,
   signOut,
   compact = false,
+  keepSave = false,
 }: TopBarProps) {
   return (
     <header className="studio-topbar" data-compact={compact ? '' : undefined}>
@@ -83,7 +86,7 @@ export function TopBar({
           {widths}
         </div>
       )}
-      {compact ? null : (
+      {compact && !keepSave ? null : (
         <div className="studio-topbar__slot studio-topbar__end" data-slot="save">
           {save}
         </div>

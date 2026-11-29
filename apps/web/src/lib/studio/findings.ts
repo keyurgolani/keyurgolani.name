@@ -178,8 +178,8 @@ export function describeFindings(
           : found;
       const line = finding.line ? `, line ${finding.line}` : '';
       const where = place?.field
-        ? `Change it in the ${place.field.spec.label} field of ${place.group.item}, or in source mode, ${file}${line}.`
-        : `Change it in source mode, ${file}${line}.`;
+        ? `Change it in the ${place.field.spec.label} field of ${place.group.item}, or in Edit as file, ${file}${line}.`
+        : `Change it in Edit as file, ${file}${line}.`;
       return {
         finding,
         file,

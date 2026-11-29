@@ -85,7 +85,7 @@ test("the list shows each entry's name, summary and a findings mark, and nothing
   const entries = [...html.matchAll(/class="studio-drawer__entry-name">([^<]+)</g)].map(
     ([, name]) => name,
   );
-  assert.deepEqual(entries, ['You', 'Works', 'About', 'Now']);
+  assert.deepEqual(entries, ['You', 'Works', 'Evidence', 'Chronology', 'About', 'Now']);
   assert.match(html, /class="studio-drawer__entry-summary">Rowan Test</);
   // About holds the blank body's finding: its mark, with its count in words for a reader.
   assert.match(html, /About<\/span>.*?class="studio-drawer__mark"[^>]*>1<.*?1 finding/s);

@@ -83,3 +83,18 @@ test('the shortcut reads per platform, and keys outside text fields, a radio amo
   assert.equal(press('z', { target: { tagName: 'BUTTON' } }), 'undo');
   assert.equal(press('z', { altKey: true }), null);
 });
+
+test('commits counts every new entry, past the cap too, and a coalesced run once (the review M1)', () => {
+  let history = historyOf(0);
+  for (let pick = 1; pick <= HISTORY_LIMIT + 5; pick += 1) history = commit(history, pick);
+  assert.equal(history.past.length, HISTORY_LIMIT);
+  assert.equal(history.commits, HISTORY_LIMIT + 5);
+  // A run on one axis within COALESCE_MS is one entry, and one commit.
+  const run = commit(commit(history, -1, { group: 'scheme', now: 1000 }), -2, {
+    group: 'scheme',
+    now: 1100,
+  });
+  assert.equal(run.commits, HISTORY_LIMIT + 6);
+  // Undo and Redo move through the entries without making one.
+  assert.equal(redo(undo(run)).commits, run.commits);
+});

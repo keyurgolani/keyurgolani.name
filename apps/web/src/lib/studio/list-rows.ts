@@ -1,5 +1,5 @@
 import { shapeAt, type ContentShape, type Shape, type ShapeField } from './content-shape';
-import type { DrawerEntry, ItemField } from './drawer';
+import { RECORD_HOMES, type DrawerEntry, type ItemField } from './drawer';
 import { rowSummary } from './list-edits';
 
 // An item list's rows (Studio v1.1, §5.4.5): what an open row shows first, and every field
@@ -30,6 +30,123 @@ export function splitShape(shape: ObjectShape): {
   const isFirst = (field: ShapeField) =>
     field.shape.kind !== 'id' && (field.key === naming || SAYING.has(field.key) || field.required);
   return { first: shown.filter(isFirst), more: shown.filter((field) => !isFirst(field)) };
+}
+
+/**
+ * The fields the schema groups under one medium or one type, as its comments do ("// Writing.",
+ * "// Music.", "// Talk."…), by the list the items are in and the key that tells them apart. A
+ * field here applies only to those; every other field applies to every item. An extension's
+ * medium (`<package>/<name>`) gets every field. list-rows.test.ts holds each key to the schema.
+ */
+export const ONLY_FOR: Readonly<
+  Record<
+    string,
+    { readonly by: string; readonly fields: Readonly<Record<string, readonly string[]>> }
+  >
+> = {
+  '/works': {
+    by: 'medium',
+    fields: {
+      excerpt: ['writing'],
+      publication: ['writing'],
+      publishedAt: ['writing'],
+      readingTimeMinutes: ['writing'],
+      tags: ['writing'],
+      artist: ['music'],
+      releasedAt: ['music'],
+      label: ['music'],
+      tracks: ['music'],
+      series: ['audio-video'],
+      number: ['audio-video'],
+      durationMinutes: ['audio-video'],
+      showNotes: ['audio-video'],
+      guests: ['audio-video'],
+      audioUrl: ['audio-video'],
+      videoUrl: ['audio-video'],
+    },
+  },
+  '/evidence': {
+    by: 'type',
+    fields: {
+      authors: ['publication'],
+      venue: ['publication'],
+      publishedAt: ['publication'],
+      abstract: ['publication'],
+      citation: ['publication'],
+      doi: ['publication'],
+      pdfUrl: ['publication'],
+      awards: ['publication'],
+      location: ['talk'],
+      presentedAt: ['talk'],
+      format: ['talk'],
+      slidesUrl: ['talk'],
+      videoUrl: ['talk'],
+      organization: ['award'],
+      receivedAt: ['award'],
+      number: ['patent'],
+      status: ['patent'],
+      filedAt: ['patent'],
+      grantedAt: ['patent'],
+      inventors: ['patent'],
+      assignee: ['patent'],
+      publication: ['press'],
+      excerpt: ['press'],
+      author: ['press'],
+      locationLabel: ['external-work'],
+      categories: ['external-work'],
+      highlights: ['external-work'],
+      urlLabel: ['external-work'],
+      buttonText: ['external-work'],
+      iconName: ['external-work'],
+    },
+  },
+};
+
+/** Whether `field` applies to `item` in the list at `listPointer`: its medium's or type's, or every item's. */
+export function applies(listPointer: string, field: string, item: unknown): boolean {
+  const rule = ONLY_FOR[listPointer];
+  const only = rule?.fields[field];
+  if (!rule || !only) return true;
+  const kind = isRecord(item) ? item[rule.by] : undefined;
+  if (typeof kind !== 'string' || kind.includes('/')) return true;
+  return only.includes(kind);
+}
+
+/** Whether `value` holds something: text that isn't blank, a list with items, any number or switch. */
+const holds = (value: unknown): boolean =>
+  value !== undefined &&
+  value !== null &&
+  !(typeof value === 'string' && value.trim() === '') &&
+  !(Array.isArray(value) && value.length === 0) &&
+  !(isRecord(value) && Object.keys(value).length === 0);
+
+/**
+ * An open row's fields (the Phase 2 review's I9): what names it and says it, first, as
+ * splitShape has them; then every other field it holds; then the empty ones that apply to its
+ * medium or type, behind one Add a field; its id under More fields. A software work never offers
+ * Artist, Tracks, Label or Duration.
+ */
+export function rowFields(
+  shape: ObjectShape,
+  item: unknown,
+  listPointer: string,
+): {
+  readonly first: readonly ShapeField[];
+  readonly filled: readonly ShapeField[];
+  readonly addable: readonly ShapeField[];
+  readonly more: readonly ShapeField[];
+} {
+  const { first, more } = splitShape(shape);
+  const own = isRecord(item) ? item : {};
+  const rest = more.filter((field) => field.shape.kind !== 'id');
+  return {
+    first,
+    filled: rest.filter((field) => holds(own[field.key])),
+    addable: rest.filter(
+      (field) => !holds(own[field.key]) && applies(listPointer, field.key, item),
+    ),
+    more: more.filter((field) => field.shape.kind === 'id'),
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -137,7 +254,7 @@ export function itemFields(
           at,
           item,
           [...rows, at],
-          rowSummary(item, shape.of) || `${label} ${index + 1}`,
+          rowSummary(item) || `${label} ${index + 1}`,
         );
       } else if (shape.of.kind === 'ref') {
         // A section's row opens the record it names: its fields are found there.
@@ -151,14 +268,20 @@ export function itemFields(
             record,
             held,
             [...rows, at],
-            rowSummary(held, recordShape) || String(item),
+            rowSummary(held) || String(item),
           );
         }
       }
     });
   };
 
-  for (const entry of entries) {
+  // A record a section names is found in that section's row; its own entry (Evidence,
+  // Chronology) finds the rest, so each field is found once (the Phase 2 review's I3).
+  const ordered = [
+    ...entries.filter(({ key }) => !RECORD_HOMES.has(key)),
+    ...entries.filter(({ key }) => RECORD_HOMES.has(key)),
+  ];
+  for (const entry of ordered) {
     for (const list of entry.lists) {
       const shape = shapeAt(content, data, list.pointer);
       if (shape?.kind !== 'list') continue;
@@ -173,5 +296,6 @@ export function itemFields(
       );
     }
   }
-  return found;
+  const seen = new Set<string>();
+  return found.filter(({ pointer }) => !seen.has(pointer) && seen.add(pointer));
 }

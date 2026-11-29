@@ -37,14 +37,9 @@ export function StructuredFields({
   draft,
   fileName,
   readOnly,
-  dirty,
-  saving,
   onEdit,
-  onSave,
   onSource,
-  saveInBar = false,
   only,
-  layout = 'form',
   lists = null,
 }: {
   documents: SourceDocuments;
@@ -52,21 +47,10 @@ export function StructuredFields({
   draft: StudioDraft | null;
   fileName: (name: DocumentName, format: 'yaml' | 'json') => string;
   readOnly: boolean;
-  dirty: boolean;
-  saving: boolean;
   onEdit: (name: DocumentName, sourceText: string) => void;
-  onSave: () => void;
   onSource: () => void;
-  /** Whether the shell saves, so the form draws no Save draft: the dock shell autosaves (v1.1). */
-  saveInBar?: boolean;
   /** The groups to show, by key: a drawer entry's (Studio v1.1, §5.4.1). All of them when absent. */
   only?: readonly string[];
-  /**
-   * `form`, the whole document's fields; `entry`, a drawer entry's: its most-used fields first,
-   * the rest, with each group's facts, under More fields, and its notes on the item in the
-   * drawer's own findings list instead.
-   */
-  layout?: 'form' | 'entry';
   /** An entry's lists (Studio v1.1, §5.4.5): after its most-used fields, before More fields. */
   lists?: ReactNode;
 }) {
@@ -89,7 +73,6 @@ export function StructuredFields({
   const rewrites = useMemo(() => rewritesJson(portfolio), [portfolio]);
   // A change applyEdits couldn't make, by field, until the next one it can.
   const [refused, setRefused] = useState<Readonly<Record<string, string>>>({});
-  const blocked = readOnly || saving || !dirty;
 
   if (!read.ok) {
     return (
@@ -122,109 +105,48 @@ export function StructuredFields({
     if (result.sourceText !== portfolio.sourceText) onEdit('portfolio', result.sourceText);
   }
 
-  if (layout === 'entry') {
-    const shown = only ? groups.filter((group) => only.includes(group.key)) : groups;
-    // One group: the drawer's heading names it, so its legend is for a reader alone.
-    const quiet = shown.length === 1;
-    const first = shown
-      .map((group) => ({ group, fields: group.fields.filter((field) => field.spec.primary) }))
-      .filter(({ fields }) => fields.length > 0);
-    const more = shown
-      .map((group) => ({ group, fields: group.fields.filter((field) => !field.spec.primary) }))
-      .filter(
-        ({ group, fields }) =>
-          fields.length > 0 || group.facts.length > 0 || group.extensions.length > 0,
-      );
-    const part = (
-      { group, fields }: { group: FieldGroup; fields: readonly BoundField[] },
-      where: 'first' | 'more',
-    ) => (
-      <Group
-        key={`${group.key}-${where}`}
-        group={group}
-        fields={fields}
-        part={where}
-        quiet={quiet}
-        // The item's own notes are the drawer's findings list's, first in the entry.
-        placed={placed.filter((each) => each.group === group.pointer && each.field !== null)}
-        plain={plain}
-        readOnly={readOnly || rewrites}
-        refused={refused}
-        onChange={change}
-      />
+  const shown = only ? groups.filter((group) => only.includes(group.key)) : groups;
+  // One group: the drawer's heading names it, so its legend is for a reader alone.
+  const quiet = shown.length === 1;
+  const first = shown
+    .map((group) => ({ group, fields: group.fields.filter((field) => field.spec.primary) }))
+    .filter(({ fields }) => fields.length > 0);
+  const more = shown
+    .map((group) => ({ group, fields: group.fields.filter((field) => !field.spec.primary) }))
+    .filter(
+      ({ group, fields }) =>
+        fields.length > 0 || group.facts.length > 0 || group.extensions.length > 0,
     );
-    return (
-      <div className="studio-fields studio-fields--entry">
-        {rewrites ? <p className="studio-alert">{JSON_REWRITE}</p> : null}
-        {first.map((each) => part(each, 'first'))}
-        {lists}
-        {more.length > 0 ? (
-          <details className="studio-drawer__more">
-            <summary>More fields</summary>
-            {more.map((each) => part(each, 'more'))}
-          </details>
-        ) : null}
-      </div>
-    );
-  }
-
+  const part = (
+    { group, fields }: { group: FieldGroup; fields: readonly BoundField[] },
+    where: 'first' | 'more',
+  ) => (
+    <Group
+      key={`${group.key}-${where}`}
+      group={group}
+      fields={fields}
+      part={where}
+      quiet={quiet}
+      // The item's own notes are the drawer's findings list's, first in the entry.
+      placed={placed.filter((each) => each.group === group.pointer && each.field !== null)}
+      plain={plain}
+      readOnly={readOnly || rewrites}
+      refused={refused}
+      onChange={change}
+    />
+  );
   return (
-    <form
-      className="studio-fields"
-      aria-label="Fields"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!blocked) onSave();
-      }}
-    >
-      {/* How the fields work, for whoever asks, behind its disclosure (OWN-3). */}
-      <details className="studio-fields__about">
-        <summary>How the fields edit {file}</summary>
-        <p className="studio-fields__lede">
-          Fields edit the portfolio&apos;s common content in {file}. Each change is made in the
-          document&apos;s text, as source mode would make it, so anything else there stays as
-          written. Saving checks it; it never changes the live site.
-        </p>
-      </details>
+    <div className="studio-fields studio-fields--entry">
       {rewrites ? <p className="studio-alert">{JSON_REWRITE}</p> : null}
-      {groups.map((group) => (
-        <Group
-          key={group.key}
-          group={group}
-          placed={placed.filter(
-            // The document's own notes on no field are the findings line's, above.
-            (each) =>
-              each.group === group.pointer && (group.key !== 'document' || each.field !== null),
-          )}
-          plain={plain}
-          readOnly={readOnly || rewrites}
-          refused={refused}
-          onChange={change}
-        />
-      ))}
-      <div className="studio-source__actions">
-        {/* The dock shell autosaves, so there's no Save draft in the form. */}
-        {saveInBar ? null : (
-          <button
-            type="submit"
-            className="studio-button"
-            aria-disabled={blocked ? true : undefined}
-          >
-            {saving ? 'Saving…' : 'Save draft'}
-          </button>
-        )}
-        {/* Autosave's bar says where saving stands (Studio v1.1, §5.4.4); this says only what holds it. */}
-        {saveInBar && !readOnly ? null : (
-          <p className="studio-source__note">
-            {readOnly
-              ? 'Resolve the notice above before saving.'
-              : dirty
-                ? 'Your unsaved changes are kept in this browser until you save.'
-                : 'Nothing to save.'}
-          </p>
-        )}
-      </div>
-    </form>
+      {first.map((each) => part(each, 'first'))}
+      {lists}
+      {more.length > 0 ? (
+        <details className="studio-drawer__more">
+          <summary>More fields</summary>
+          {more.map((each) => part(each, 'more'))}
+        </details>
+      ) : null}
+    </div>
   );
 }
 
@@ -414,7 +336,7 @@ function Field({
       )}
       {field.editable ? null : (
         <p className="studio-fields__note">
-          This holds a value a text field can&apos;t show. Edit it in source mode.
+          This holds a value a text field can&apos;t show. Change it in Edit as file.
         </p>
       )}
       {refused ? <p className="studio-fields__note">{refused}</p> : null}

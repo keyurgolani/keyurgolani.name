@@ -270,14 +270,14 @@ test(
     const draft = await open(page, app, 'Rowan List Undo');
     await openSection(page, 'Content');
     await openEntry(page, 'Off the page');
-    const items = listIn(page, 'Items');
+    const items = listIn(page, 'Facts');
     const lines = () =>
       items
         .getByRole('textbox')
         .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
     await items.getByRole('button', { name: 'Move Bakes bread down' }).click();
     await items.getByRole('button', { name: 'Remove Climbs walls' }).click();
-    await items.getByRole('button', { name: 'Add a line to Items' }).click();
+    await items.getByRole('button', { name: 'Add a line to Facts' }).click();
     await expect.poll(lines).toEqual(['Bakes bread', '']);
     await undo(page).click();
     await expect.poll(lines).toEqual(['Bakes bread']);

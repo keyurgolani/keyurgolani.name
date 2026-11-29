@@ -248,6 +248,22 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   }, [ready, editable, dirty, saveState.kind, draftSaving]);
   // The failure said, until this tab's own save moves the draft on with nothing left unsaved.
   const ownVersion = session.draft !== null && ownSave(session.draft) !== null;
+  // A text save of this tab's reloads the frame, which takes a moment: "Updating the preview…"
+  // shows on the frame from the save to the frame's settling on it (the Phase 2 review's 6d).
+  const savedKey = session.draft ? `${session.draft.draftId}:${session.draft.version}` : null;
+  const [seenKey, setSeenKey] = useState(savedKey);
+  const [updating, setUpdating] = useState(false);
+  if (seenKey !== savedKey) {
+    setSeenKey(savedKey);
+    if (session.draft && ownSave(session.draft) === 'text') setUpdating(true);
+  }
+  const frameSettled = useCallback(() => setUpdating(false), []);
+  useEffect(() => {
+    if (!updating) return;
+    // A frame that never settles (it couldn't load) doesn't keep the cue for good.
+    const done = window.setTimeout(() => setUpdating(false), 10_000);
+    return () => window.clearTimeout(done);
+  }, [updating, savedKey]);
   const alertShown =
     alert.text !== '' &&
     (unsaved || !ownVersion || (session.draft?.version ?? null) === alert.version)
@@ -417,6 +433,12 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         <div className="studio-dock-shell__frame-top">{pages}</div>
         {/* The frame scales to this room, width and height, as the split's stage area has it. */}
         <div className="studio-dock-shell__room" data-fit-room>
+          {updating && !shown.intent ? (
+            // Over the frame's top, not announced: autosave's save state already is.
+            <p className="studio-dock-shell__updating" aria-hidden="true">
+              Updating the preview…
+            </p>
+          ) : null}
           {shown.intent ? (
             // Over the frame's top, not announced: a hover preview is a glance.
             <p className="studio-split__intent studio-split__intent--over" aria-hidden="true">
@@ -429,6 +451,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             catalog={appearance}
             csrfToken={csrfToken}
             preview={preview}
+            onSettled={frameSettled}
             showProblems={
               section === 'content'
                 ? {
@@ -495,8 +518,6 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             draft={session.draft}
             fileName={fileName}
             readOnly={!editable}
-            dirty={dirty}
-            saving={session.saving}
             onEdit={editText}
             route={route}
             onRoute={(next, replace) => goToFragment(contentFragment(next), replace)}
@@ -507,7 +528,16 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         </div>
       ) : (
         <div className="studio-task__empty">
-          <p>Nothing is live yet, so there&apos;s no text to edit here.</p>
+          {session.liveFailed ? (
+            <>
+              <p>The live revision couldn&apos;t be read, so there&apos;s no text to edit yet.</p>
+              <button type="button" className="studio-button" onClick={retryLoad}>
+                Try again
+              </button>
+            </>
+          ) : (
+            <p>Nothing is live yet, so there&apos;s no text to edit here.</p>
+          )}
         </div>
       )
     ) : null;
@@ -538,7 +568,9 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       </div>
     ) : (
       <p className="studio-task__pending">
-        Nothing is live yet, so there&apos;s no text to edit as file.
+        {session.liveFailed
+          ? 'The live revision couldn\u2019t be read, so there\u2019s no text to edit as file yet.'
+          : 'Nothing is live yet, so there\u2019s no text to edit as file.'}
       </p>
     )
   ) : checksOpen ? (
@@ -621,10 +653,14 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       />
     ) : null;
   const { canUndo, canRedo } = timeline;
+  // A save that failed stays in the phone's bar while the failure holds (M13), not under More.
+  const saveFailed = shownSave.kind === 'failed';
   // What the phone's bar has no room for, first in More.
   const phoneItems: MoreItem[] = phone
     ? [
-        ...(saveIndicator ? [{ id: 'save', label: 'Save state', content: saveIndicator }] : []),
+        ...(saveIndicator && !saveFailed
+          ? [{ id: 'save', label: 'Save state', content: saveIndicator }]
+          : []),
         { id: 'undo', label: 'Undo', disabled: !canUndo, onSelect: timeline.undo },
         { id: 'redo', label: 'Redo', disabled: !canRedo, onSelect: timeline.redo },
         ...(shown
@@ -764,6 +800,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             shown ? <DeviceWidths value={shown.viewportId} onChange={shown.setViewportId} /> : null
           }
           save={saveIndicator}
+          keepSave={phone && saveFailed}
           publish={publish}
           more={<MoreMenu items={[...phoneItems, ...moreItems, ...signOutItem]} />}
           compact={phone}

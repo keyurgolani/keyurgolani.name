@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { openDemoDock, query, SAMPLE_HOSTS } from '../harness/demo-dock';
 import { DEMO_APP } from '../harness/profile-matrix';
+import { resetDemo } from '../harness/studio-tasks';
 import {
   checkedInTray,
   contentDrawer,
@@ -149,5 +150,60 @@ test(
     await links.getByRole('button', { name: 'Move GitHub down' }).click();
     await page.waitForTimeout(500);
     expect(studio).toEqual([]);
+  },
+);
+
+test(
+  "Reset demo clears Undo: after edits and a reset, Undo is off and this browser holds nothing of them (the review's I5)",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page, '/you');
+    for (const words of ['Edited once.', 'Edited twice.']) {
+      await tagline(page).fill(words);
+      await tagline(page).press('Tab');
+      await expect.poll(() => workingCopy(page)).toContain(words);
+    }
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await expect(undo).toBeEnabled();
+    await resetDemo(page);
+    await expect(undo).toBeDisabled();
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(800);
+    expect(
+      await page.evaluate(() =>
+        [...Object.keys(sessionStorage), ...Object.keys(localStorage)].filter((key) =>
+          key.startsWith('portfolio-demo:'),
+        ),
+      ),
+    ).toEqual([]);
+  },
+);
+
+test(
+  "a new work takes a medium; until it's titled the copy refuses it, its row says why and a line stays at the drawer's top, then the title keeps it (the review's I6)",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page, '/works');
+    const works = listIn(page, 'Works');
+    const count = await works.locator(':scope > ol > li').count();
+    await works.getByRole('button', { name: 'Add to Works', exact: true }).click();
+    const fresh = works.locator(':scope > ol > li').nth(count);
+    await expect(fresh.getByLabel(/^Title\b/)).toBeFocused();
+    // The blank title is refused: the line says it, and the row carries the finding.
+    const pending = contentDrawer(page).locator('.studio-drawer__pending');
+    await expect(pending).toContainText('Not kept in your copy yet', { timeout: 10_000 });
+    await expect(fresh.locator(':scope > [data-control="open"]')).toHaveAccessibleName(/finding/);
+    await fresh.getByLabel(/^Title\b/).fill('Delta Works');
+    await fresh.getByLabel(/^Title\b/).press('Tab');
+    await expect.poll(() => workingCopy(page)).toContain('Delta Works');
+    await expect(pending).toHaveCount(0);
+    // The copy holds the work, its medium filled: the sample's portfolio document is JSON.
+    const copy = JSON.parse((await workingCopy(page))!) as {
+      sources: { portfolio: { text: string } };
+    };
+    const kept = (
+      JSON.parse(copy.sources.portfolio.text) as { works: { title: string; medium: string }[] }
+    ).works;
+    expect(kept.find(({ title }) => title === 'Delta Works')?.medium).toMatch(/^[a-z-]+$/);
   },
 );

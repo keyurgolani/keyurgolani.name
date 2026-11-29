@@ -24,17 +24,20 @@ import {
   addRecord,
   insertItem,
   moveItem,
+  offPage,
+  stepItem,
   namesItsId,
   referrerLine,
   referrers,
   refChoices,
   removeItem,
+  renameId,
   rowSummary,
   setTitle,
   setValue,
   type ListEdit,
 } from '~/lib/studio/list-edits';
-import { recordAt, splitShape, valueAt } from '~/lib/studio/list-rows';
+import { recordAt, rowFields, valueAt } from '~/lib/studio/list-rows';
 import { Icon } from '../split/icons';
 
 // One editor for every list in the portfolio (Studio v1.1, §5.4.5), built from the content
@@ -99,6 +102,8 @@ export interface ListRows {
   readonly remap: (list: string, map: (index: number) => number | null) => void;
   /** Findings in each row, a row counting those nested inside it. */
   readonly marks: ReadonlyMap<string, number>;
+  /** A list edit the text couldn't take, said where the owner sees it (the review's M3). */
+  readonly refused: (message: string) => void;
 }
 
 export const ListRowsContext = createContext<ListRows>({
@@ -107,6 +112,7 @@ export const ListRowsContext = createContext<ListRows>({
   setOpen: () => {},
   remap: () => {},
   marks: new Map(),
+  refused: () => {},
 });
 
 /** Which control of which row takes focus once the edit it follows has rendered. */
@@ -145,9 +151,20 @@ type Props = Edit & {
   label: string;
   /** The list's shape: what its items are. */
   shape: Extract<Shape, { kind: 'list' }>;
+  /** Its legend repeats the heading above it (Works under Works): for a reader alone (M9). */
+  quiet?: boolean;
 };
 
-export function ListEditor({ document, data, pointer, label, shape, readOnly, onEdit }: Props) {
+export function ListEditor({
+  document,
+  data,
+  pointer,
+  label,
+  shape,
+  readOnly,
+  onEdit,
+  quiet = false,
+}: Props) {
   const ids = useId();
   const rows = useContext(ListRowsContext);
   const root = useRef<HTMLFieldSetElement | null>(null);
@@ -203,18 +220,38 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
       target.setSelectionRange(target.value.length, target.value.length);
   });
 
-  /** An edit of the list: a whole Undo step, unless it's a line typed (`step` false). */
+  /**
+   * An edit of the list: a whole Undo step, unless it's a line typed (`step` false). One the text
+   * can't take is said, with Edit as file, never dropped without a word (the review's M3).
+   */
   const apply = (edit: ListEdit, next: Landing | null, step = true) => {
-    if (!edit.ok || edit.sourceText === document.sourceText) return false;
+    if (!edit.ok) {
+      rows.refused(edit.message);
+      return false;
+    }
+    if (edit.sourceText === document.sourceText) return false;
     landing.current = next;
     onEdit(edit.sourceText, step);
     return true;
   };
   const at = (index: number) => `${pointer}/${index}`;
-  /** Moves an item; focus follows it to `control`, or stays put for a pointer's drag. */
-  const move = (from: number, index: number, control: Landing['control'] | null) => {
+  /** A drag: moves an item to `index`, focus staying put. */
+  const move = (from: number, index: number) => {
     if (readOnly || index < 0 || index >= items.length || from === index) return;
-    if (apply(moveItem(document, pointer, from, index), control ? { index, control } : null)) {
+    if (apply(moveItem(document, pointer, from, index), null)) {
+      rows.remap(pointer, moved(from, index));
+      setAsking(null);
+    }
+  };
+  /**
+   * Move up or Move down: one step, focus following the item to `control`. Next to a divider the
+   * item crosses it alone and keeps its index (§5.4.5 call 13, amended).
+   */
+  const step = (from: number, by: -1 | 1, control: Landing['control']) => {
+    if (readOnly || from + by < 0 || from + by >= items.length) return;
+    const edit = stepItem(document, pointer, from, by);
+    const index = edit.ok ? Number(edit.pointer.slice(edit.pointer.lastIndexOf('/') + 1)) : from;
+    if (apply(edit, { index, control })) {
       rows.remap(pointer, moved(from, index));
       setAsking(null);
     }
@@ -274,7 +311,7 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
 
   const nameOf = (item: unknown, index: number): string => {
     if (to) return titleOf(item);
-    const summary = rowSummary(item, of);
+    const summary = rowSummary(item);
     if (summary !== '') return summary;
     return of.kind === 'text' ? `line ${index + 1}` : `${label} ${index + 1}`;
   };
@@ -306,7 +343,7 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
     if (from === null) return;
     event.preventDefault();
     event.stopPropagation();
-    move(from, index, null);
+    move(from, index);
   };
 
   const listed = new Set(items.filter((item): item is string => typeof item === 'string'));
@@ -321,7 +358,10 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
       data-list={of.kind === 'text' ? 'text' : to ? 'reference' : 'item'}
       aria-labelledby={legend}
     >
-      <legend id={legend} className="studio-label studio-list__label">
+      <legend
+        id={legend}
+        className={quiet ? 'studio-visually-hidden' : 'studio-label studio-list__label'}
+      >
         {label}
       </legend>
       {items.length > 0 ? (
@@ -391,6 +431,12 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
                   >
                     <Icon name={open ? 'chevD' : 'chevR'} className="studio-list__chevron" />
                     <span className="studio-list__title">{name}</span>
+                    {offPage(data, pointer, item) ? (
+                      <>
+                        <span className="studio-visually-hidden">, </span>
+                        <span className="studio-list__off">Not on the page</span>
+                      </>
+                    ) : null}
                     {marks > 0 ? (
                       <>
                         <span className="studio-drawer__mark" aria-hidden="true">
@@ -426,7 +472,7 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
                     title="Move up"
                     data-control="up"
                     aria-disabled={readOnly || index === 0 ? true : undefined}
-                    onClick={() => move(index, index - 1, 'up')}
+                    onClick={() => step(index, -1, 'up')}
                   >
                     <Icon name="chevU" />
                   </button>
@@ -437,7 +483,7 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
                     title="Move down"
                     data-control="down"
                     aria-disabled={readOnly || index === items.length - 1 ? true : undefined}
-                    onClick={() => move(index, index + 1, 'down')}
+                    onClick={() => step(index, 1, 'down')}
                   >
                     <Icon name="chevD" />
                   </button>
@@ -546,7 +592,12 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
   );
 }
 
-/** An open row's fields: the most-used first, the rest under More fields (§5.4.1, §5.4.5). */
+/**
+ * An open row's fields (§5.4.1, §5.4.5; the Phase 2 review's I9): what names and says it first,
+ * then everything else it holds, then Add a field, a chooser of the empty fields that apply to
+ * its medium or type, and its id under More fields. A field added from the chooser shows, empty
+ * and focused, until the owner fills it or leaves the row.
+ */
 function ItemFields({
   document,
   data,
@@ -555,7 +606,32 @@ function ItemFields({
   readOnly,
   onEdit,
 }: Edit & { pointer: string; shape: Extract<Shape, { kind: 'object' }> }) {
-  const { first, more } = splitShape(shape);
+  const ids = useId();
+  const item = valueAt(data, pointer);
+  const { first, filled, addable, more } = rowFields(
+    shape,
+    item,
+    pointer.slice(0, pointer.lastIndexOf('/')),
+  );
+  const [added, setAdded] = useState<readonly string[]>([]);
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    const key = focusNext.current;
+    if (key === null) return;
+    focusNext.current = null;
+    // The field's own control, or a list's or an object's first one.
+    globalThis.document
+      ?.querySelector(`[data-pointer="${pointer}/${key}"]`)
+      ?.querySelector<HTMLElement>('input, textarea, select, button:not([aria-disabled="true"])')
+      ?.focus();
+  });
+  // What it holds and what was just added, in one list in the schema's order: a field added from
+  // the chooser keeps its place, and its state, once it holds something.
+  const order = new Map(shape.fields.map(({ key }, index) => [key, index] as const));
+  const shown = [...filled, ...addable.filter(({ key }) => added.includes(key))].sort(
+    (a, b) => order.get(a.key)! - order.get(b.key)!,
+  );
+  const offered = addable.filter(({ key }) => !added.includes(key));
   const field = (each: ShapeField) => (
     <ShapeValue
       key={each.key}
@@ -570,6 +646,32 @@ function ItemFields({
   return (
     <div className="studio-list__fields">
       {first.map(field)}
+      {shown.map(field)}
+      {offered.length > 0 && !readOnly ? (
+        <div className="studio-fields__field studio-list__add-field">
+          <label className="studio-label" htmlFor={`${ids}-add`}>
+            Add a field
+          </label>
+          <select
+            id={`${ids}-add`}
+            className="studio-input"
+            value=""
+            onChange={(event) => {
+              const key = event.currentTarget.value;
+              if (key === '') return;
+              focusNext.current = key;
+              setAdded((now) => [...now, key]);
+            }}
+          >
+            <option value="">Choose a field…</option>
+            {offered.map(({ key, label }) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       {more.length > 0 ? (
         <details className="studio-drawer__more">
           <summary>More fields</summary>
@@ -726,7 +828,9 @@ function ShapeValue({
             set(event.currentTarget.value === '' ? null : event.currentTarget.value)
           }
         >
-          {field.required && text !== '' ? null : <option value="">Left out</option>}
+          {field.required && text !== '' ? null : (
+            <option value="">{field.key === 'visibility' ? 'Default (public)' : 'Left out'}</option>
+          )}
           {shape.options.map((option) => (
             <option key={option} value={option}>
               {option}
@@ -815,11 +919,12 @@ function IdValue({
   const held = valueAt(data, pointer);
   const saved = typeof held === 'string' ? held : '';
   const [typed, setTyped] = useState<string | null>(null);
-  const [asking, setAsking] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ line: string; count: number } | null>(null);
   const shown = typed ?? saved;
   const what = RECORD_LISTS[pointer.replace(/\/\d+\/id$/, '')]?.what;
+  // The id and every reference to it, in one edit (Task 7's ruling, turned by the review).
   const rename = () => {
-    const edit = setValue(document, pointer, shown);
+    const edit = renameId(document, pointer, shown, data);
     setTyped(null);
     setAsking(null);
     if (edit.ok && edit.sourceText !== document.sourceText) onEdit(edit.sourceText);
@@ -831,7 +936,7 @@ function IdValue({
     }
     const found = saved !== '' ? referrers(data, saved) : [];
     if (what && found.length > 0) {
-      setAsking(referrerLine(found, what));
+      setAsking({ line: referrerLine(found, what), count: found.length });
       return;
     }
     rename();
@@ -849,10 +954,7 @@ function IdValue({
         spellCheck={false}
         value={shown}
         readOnly={readOnly}
-        onChange={(event) => {
-          setTyped(event.currentTarget.value);
-          setAsking(null);
-        }}
+        onChange={(event) => setTyped(event.currentTarget.value)}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
@@ -862,10 +964,13 @@ function IdValue({
         }}
       />
       {asking ? (
+        // Kept until it's answered: the id stays as it is until then, and says so (M6).
         <div className="studio-list__notice" role="group" aria-label={`Rename ${saved}?`}>
-          <p>{asking}.</p>
-          <button type="button" className="studio-button studio-button--quiet" onClick={rename}>
-            Rename anyway
+          <p>
+            {asking.line}. The id stays {saved} until you choose.
+          </p>
+          <button type="button" className="studio-button" onClick={rename}>
+            Rename and update {asking.count} {asking.count === 1 ? 'reference' : 'references'}
           </button>
           <button
             type="button"
@@ -894,9 +999,12 @@ export function EntryLists({
   lists,
   readOnly,
   onEdit,
+  heading = null,
 }: Edit & {
   content: ContentShape;
   lists: readonly DrawerList[];
+  /** The entry's heading: a list it names again keeps its legend for a reader alone. */
+  heading?: string | null;
 }) {
   const drawn = lists.flatMap((list) => {
     const shape = shapeAt(content, data, list.pointer);
@@ -905,22 +1013,36 @@ export function EntryLists({
   if (drawn.length === 0) return null;
   return (
     <div className="studio-lists">
-      {drawn.map(({ list, shape }) => (
-        <ShapeValue
-          key={list.pointer}
-          document={document}
-          data={data}
-          pointer={list.pointer}
-          field={{
-            key: list.pointer.slice(list.pointer.lastIndexOf('/') + 1),
-            label: list.label,
-            required: false,
-            shape,
-          }}
-          readOnly={readOnly}
-          onEdit={onEdit}
-        />
-      ))}
+      {drawn.map(({ list, shape }) =>
+        shape.kind === 'list' && list.label === heading ? (
+          <ListEditor
+            key={list.pointer}
+            document={document}
+            data={data}
+            pointer={list.pointer}
+            label={list.label}
+            shape={shape}
+            readOnly={readOnly}
+            onEdit={onEdit}
+            quiet
+          />
+        ) : (
+          <ShapeValue
+            key={list.pointer}
+            document={document}
+            data={data}
+            pointer={list.pointer}
+            field={{
+              key: list.pointer.slice(list.pointer.lastIndexOf('/') + 1),
+              label: list.label,
+              required: false,
+              shape,
+            }}
+            readOnly={readOnly}
+            onEdit={onEdit}
+          />
+        ),
+      )}
     </div>
   );
 }

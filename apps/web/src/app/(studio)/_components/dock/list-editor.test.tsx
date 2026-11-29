@@ -122,7 +122,7 @@ test("a reference list's chooser says when there's nothing to choose, and when e
   assert.match(html, /Every work is listed/);
 });
 
-test("an item list's rows are summaries that open; an open row shows its most-used fields first, the rest and its id under More fields, a list inside it this editor again", async () => {
+test("an item list's rows are summaries that open; an open row shows its most-used fields first, then what it holds, Add a field for the rest, its id under More fields, a list inside it this editor again", async () => {
   const { contentShape } = await import('~/server/content-shape');
   const { ListRowsContext } = await import('./list-editor');
   const content = contentShape();
@@ -139,6 +139,7 @@ test("an item list's rows are summaries that open; an open row shows its most-us
         setOpen: () => {},
         remap: () => {},
         marks: new Map([['/works/2', 2]]),
+        refused: () => {},
       }}
     >
       <ListEditor
@@ -159,15 +160,20 @@ test("an item list's rows are summaries that open; an open row shows its most-us
   ].map(([, open, title]) => `${title}:${open}`);
   assert.deepEqual(opens, ['Atlas:false', 'Beacon:true', 'Compass:false']);
   const title = html.indexOf('data-pointer="/works/1/title"');
-  const more = html.indexOf('<details class="studio-drawer__more"');
-  const id = html.indexOf('data-pointer="/works/1/id"');
   const highlights = html.indexOf(
     '<fieldset class="studio-list" data-pointer="/works/1/highlights"',
   );
+  const add = html.indexOf('>Add a field</label>');
+  const more = html.indexOf('<details class="studio-drawer__more"');
+  const id = html.indexOf('data-pointer="/works/1/id"');
   assert.ok(
-    title > 0 && title < more && more < id && more < highlights,
-    'Title first, Id and Highlights under More fields',
+    title > 0 && title < highlights && highlights < add && add < more && more < id,
+    'Title first, then Highlights, which it holds, then Add a field, then its Id under More fields',
   );
+  // An empty field waits in Add a field; a software work's chooser offers no music field.
+  assert.doesNotMatch(html, /data-pointer="\/works\/1\/role"/);
+  assert.match(html, /<option value="role">Role<\/option>/);
+  assert.doesNotMatch(html, /<option value="artist">/);
   assert.doesNotMatch(html, /data-pointer="\/works\/0\/title"/, 'a closed row draws no field');
   // Compass's row carries its findings' count, said in words for a reader.
   assert.match(
@@ -175,4 +181,59 @@ test("an item list's rows are summaries that open; an open row shows its most-us
     /Compass<\/span><span class="studio-drawer__mark" aria-hidden="true">2<\/span><span class="studio-visually-hidden">, 2 findings/,
   );
   assert.match(html, /aria-label="Add to Works"/);
+});
+
+test("a record named by no list or section, or private, says it's not on the page", async () => {
+  const { contentShape } = await import('~/server/content-shape');
+  const { shapeAt } = await import('~/lib/studio/content-shape');
+  const { ListRowsContext } = await import('./list-editor');
+  const records = parseSource(
+    `${TEXT}evidence:
+  - id: prize
+    type: award
+    title: A prize
+  - id: quiet
+    type: testimonial
+    visibility: private
+    statement: Eager.
+  - id: alone
+    type: award
+    title: Alone
+proof: [prize]
+`,
+    'yaml',
+  );
+  assert.ok(records.ok);
+  const content = contentShape();
+  const html = renderToStaticMarkup(
+    <ListRowsContext.Provider
+      value={{
+        content,
+        open: new Set<string>(),
+        setOpen: () => {},
+        remap: () => {},
+        marks: new Map(),
+        refused: () => {},
+      }}
+    >
+      <ListEditor
+        document={{ format: 'yaml', sourceText: '' }}
+        data={records.data}
+        pointer="/evidence"
+        label="All evidence"
+        shape={
+          shapeAt(content, records.data, '/evidence') as Parameters<typeof ListEditor>[0]['shape']
+        }
+        readOnly={false}
+        onEdit={() => {}}
+      />
+    </ListRowsContext.Provider>,
+  );
+  const rows = [...html.matchAll(/data-control="open"[^>]*>([\s\S]*?)<\/button>/g)].map(
+    ([, inner]) => (inner ?? '').replace(/<[^>]+>/g, ''),
+  );
+  assert.equal(rows.length, 3);
+  assert.ok(!rows[0]!.includes('Not on the page'), rows[0]);
+  assert.ok(rows[1]!.includes('Not on the page'), rows[1]);
+  assert.ok(rows[2]!.includes('Not on the page'), rows[2]);
 });

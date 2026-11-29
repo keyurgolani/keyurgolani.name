@@ -93,9 +93,8 @@ export function ContentDrawer({
   onRoute,
   onFieldSection,
   handle,
-  dirty = false,
-  saving = false,
   onSource = () => {},
+  pending = null,
 }: {
   /** The content schema as Studio reads it, which the list editors draw each list from. */
   content: ContentShape;
@@ -112,10 +111,10 @@ export function ContentDrawer({
   /** The section the frame outlines for the entry open: its anchor, or null. */
   onFieldSection: (anchor: string | null) => void;
   handle?: Ref<DrawerHandle>;
-  dirty?: boolean;
-  saving?: boolean;
   /** Where a document that doesn't read is edited: Edit as file. */
   onSource?: () => void;
+  /** A line that stays at the drawer's top until it's null: Demo's text its copy hasn't taken. */
+  pending?: string | null;
 }) {
   const ids = useId();
   const root = useRef<HTMLDivElement | null>(null);
@@ -189,9 +188,29 @@ export function ContentDrawer({
     }
     return counts;
   }, [open, entries, read]);
+  const pendingLine = pending ? (
+    <p className="studio-alert studio-drawer__pending" role="status">
+      {pending}
+    </p>
+  ) : null;
+
+  // A list edit the text couldn't take (the review's M3): said in the entry, with Edit as file,
+  // until the next edit or the next entry.
+  const stamp = `${route.kind === 'entry' ? route.key : route.kind}\u0000${portfolio.sourceText}`;
+  const [refused, setRefused] = useState<{ readonly message: string; readonly at: string } | null>(
+    null,
+  );
+  const refusal = refused?.at === stamp ? refused.message : null;
   const rows = useMemo<ListRows>(
-    () => ({ content, open: openRows, setOpen, remap, marks }),
-    [content, openRows, setOpen, remap, marks],
+    () => ({
+      content,
+      open: openRows,
+      setOpen,
+      remap,
+      marks,
+      refused: (message: string) => setRefused({ message, at: stamp }),
+    }),
+    [content, openRows, setOpen, remap, marks, stamp],
   );
 
   // The frame outlines the open entry's section, and nothing on the list.
@@ -286,6 +305,7 @@ export function ContentDrawer({
   if (!open) {
     return (
       <div ref={root} className="studio-drawer__list">
+        {pendingLine}
         <div className="studio-search studio-drawer__find">
           <label className="studio-visually-hidden" htmlFor={`${ids}-find`}>
             Find a field
@@ -338,12 +358,8 @@ export function ContentDrawer({
             draft={draft}
             fileName={fileName}
             readOnly={readOnly}
-            dirty={dirty}
-            saving={saving}
             onEdit={onEdit}
-            onSave={() => {}}
             onSource={onSource}
-            saveInBar
           />
         ) : (
           <ul className="studio-drawer__entries" aria-label="Sections">
@@ -379,12 +395,21 @@ export function ContentDrawer({
   const heading = `${ids}-entry`;
   return (
     <section ref={root} className="studio-drawer__entry-view" aria-labelledby={heading}>
+      {pendingLine}
       <a className="studio-drawer__back" href="#content">
         All sections
       </a>
       <h2 id={heading} className="studio-drawer__title">
         {open.name}
       </h2>
+      {refusal ? (
+        <div className="studio-alert studio-drawer__refusal" role="status">
+          <p>{refusal}</p>
+          <button type="button" className="studio-barbutton" onClick={onSource}>
+            Edit as file
+          </button>
+        </div>
+      ) : null}
       {open.findings.length > 0 ? (
         <ul className="studio-drawer__findings" aria-label={`Findings in ${open.name}`}>
           {open.findings.map(({ view }, index) => {
@@ -413,14 +438,9 @@ export function ContentDrawer({
         draft={draft}
         fileName={fileName}
         readOnly={readOnly}
-        dirty={dirty}
-        saving={saving}
         onEdit={onEdit}
-        onSave={() => {}}
         onSource={onSource}
-        saveInBar
         only={open.groups.map(({ key }) => key)}
-        layout="entry"
         lists={
           read.ok ? (
             <ListRowsContext.Provider value={rows}>
@@ -429,6 +449,7 @@ export function ContentDrawer({
                 document={portfolio}
                 data={read.data}
                 lists={open.lists}
+                heading={open.name}
                 readOnly={readOnly || rewrites}
                 onEdit={(sourceText, step) => onEdit('portfolio', sourceText, step)}
               />

@@ -73,6 +73,9 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
     selection,
     history,
     resets,
+    textResets,
+    refusedDraft,
+    pending,
     notice,
     shortcut,
     showing,
@@ -118,6 +121,9 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
     draftKey: null,
     ownVersion: () => true,
     putText: editText,
+    resetKey: textResets,
+    // The reference is read-only: a text step waits until the visitor's own text is back.
+    textLocked: showing === 'reference',
   });
   const onEdit = (name: DocumentName, sourceText: string, step = false) => {
     timeline.edited(name, sourceText, step);
@@ -270,6 +276,12 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
   );
   const phoneItems: MoreItem[] = phone
     ? [
+        // The mark's tag is for screen readers alone on a phone: the line shows first here (M8).
+        {
+          id: 'sandbox',
+          label: SANDBOX_LINE,
+          content: <p className="studio-menu__note">{SANDBOX_LINE}</p>,
+        },
         { id: 'undo', label: 'Undo', disabled: !canUndo, onSelect: timeline.undo },
         { id: 'redo', label: 'Redo', disabled: !canRedo, onSelect: timeline.redo },
         { id: 'widths', label: 'Device width', content: widths },
@@ -383,11 +395,22 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
           flushText();
         }}
       >
-        {text && content ? (
+        {showing === 'reference' && reference ? (
+          // The reference is the owner's published portfolio, read-only: the drawer says so in
+          // place of the sample's entries beside it (the review's M7).
+          <div className="studio-drawer__reference" role="status">
+            <p>Showing {reference.name}&apos;s published portfolio, read-only.</p>
+            <button type="button" className="studio-barbutton" onClick={() => show('sample')}>
+              {local ? 'Back to your documents' : 'Back to the neutral sample'}
+            </button>
+          </div>
+        ) : text && content ? (
           <ContentDrawer
             content={content}
             documents={text}
-            draft={null}
+            // What the worker refused, marked as the owner's draft's findings are (I6).
+            draft={refusedDraft}
+            pending={pending}
             fileName={fileName}
             // The reference is read-only: nothing here changes its site.
             readOnly={showing === 'reference'}

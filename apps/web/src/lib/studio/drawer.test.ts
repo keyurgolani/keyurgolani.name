@@ -6,10 +6,11 @@ import {
   drawerEntries,
   findFields,
   rowFor,
-  splitFields,
   type DrawerEntry,
 } from './drawer';
+import { contentShape } from '~/server/content-shape';
 import { fieldGroups } from './fields';
+import { itemFields } from './list-rows';
 import type { FindingView, PlacedFinding } from './findings';
 
 // The Content drawer's model (Studio v1.1, §5.4.1): You, Works, then each section in page order,
@@ -72,12 +73,14 @@ const placed = (group: string, field: string | null = null): PlacedFinding => ({
   stale: false,
 });
 
-test('the drawer lists You, Works, then every section in page order', () => {
+test('the drawer lists You, Works, Evidence, Chronology, then every section in page order', () => {
   const data = ownerShaped();
   const entries = drawerEntries(fieldGroups(data), [], data);
   assert.deepEqual(names(entries), [
     'You',
     'Works',
+    'Evidence',
+    'Chronology',
     'Hero',
     'At a glance',
     'Selected work',
@@ -102,10 +105,52 @@ test('the drawer lists You, Works, then every section in page order', () => {
   const works = entries[1]!;
   assert.deepEqual(works.groups, [], 'its works are a list (Task 6)');
   assert.equal(works.anchor, 'work');
-  assert.equal(entries[2]!.anchor, 'top');
+  assert.equal(entries[4]!.anchor, 'top');
   assert.deepEqual(
-    entries[2]!.groups.map(({ key }) => key),
+    entries[4]!.groups.map(({ key }) => key),
     ['section:top'],
+  );
+});
+
+test('every record has a home: one no section names is reached, found and placed in Evidence or Chronology', () => {
+  const data = {
+    ...ownerShaped(),
+    evidence: [
+      { id: 'e1', type: 'award', title: 'A prize' },
+      // As the owner's two private testimonials: named by no section.
+      {
+        id: 'quiet',
+        type: 'testimonial',
+        visibility: 'private',
+        statement: 'Eager to learn, and VP of Threat material.',
+      },
+    ],
+    chronology: [{ id: 'job', kind: 'role', title: 'First job', period: { start: '2020' } }],
+  };
+  const entries = drawerEntries(fieldGroups(data), [], data);
+  const evidence = entries.find(({ key }) => key === 'evidence')!;
+  assert.deepEqual(evidence.lists, [{ pointer: '/evidence', label: 'Evidence' }]);
+  assert.equal(evidence.summary, 'A prize, Eager to learn, and VP of Threat material.');
+  // A record a section names stays that section's row; one none names is its own entry's.
+  assert.equal(rowFor(entries, '/evidence/0/title', data)?.entry, 'section:at-a-glance');
+  assert.deepEqual(rowFor(entries, '/evidence/1/statement', data), {
+    entry: 'evidence',
+    row: '/evidence/1',
+    rows: ['/evidence/1'],
+  });
+  // Find a field reaches it, and finds the named one once, in its section.
+  const items = itemFields(entries, contentShape(), data);
+  const found = findFields(entries, 'VP of Threat', items);
+  assert.deepEqual(
+    found.map(({ entry, pointer }) => [entry, pointer]),
+    [['evidence', '/evidence/1/statement']],
+  );
+  const prize = findFields(entries, 'prize', items).filter(
+    ({ pointer }) => pointer === '/evidence/0/title',
+  );
+  assert.deepEqual(
+    prize.map(({ entry }) => entry),
+    ['section:at-a-glance'],
   );
 });
 
@@ -121,30 +166,35 @@ test('a summary is one line of what a visitor reads first', () => {
   assert.ok(!about.includes('\n'));
   assert.equal(summary('Built in the open'), 'Side projects');
   assert.equal(summary('Now'), 'Writing Studio v1.1.');
-  // A section with only items says what it is.
+  // A section that lists says its first items (the Phase 2 review's M9); one with nothing says what it is.
+  assert.equal(summary('Selected work'), 'Work number 1');
+  assert.equal(summary('Off the page'), 'Bakes bread');
   assert.equal(summary('Contact'), 'Contact');
-  assert.equal(summary('Off the page'), 'Fun facts');
   assert.match(summary('Works'), /^Work number 1, Work number 2, Work number 3…$/);
 });
 
 test('most-used fields come first, the rest are More fields', () => {
-  const identity = fieldGroups(ownerShaped()).find(({ key }) => key === 'identity')!;
-  const { first, more } = splitFields(identity);
-  assert.deepEqual(
-    first.map(({ spec }) => spec.label),
-    ['Name', 'Tagline'],
-  );
-  assert.deepEqual(
-    more.map(({ spec }) => spec.label),
-    ['Pronouns', 'Location', 'Email'],
-  );
-  const hero = fieldGroups(ownerShaped()).find(({ key }) => key === 'section:top')!;
-  assert.deepEqual(
-    splitFields(hero).first.map(({ spec }) => spec.label),
-    ['Title', 'Subtitle', 'Greeting', 'Name', 'Tagline', 'Subtagline'],
-  );
-  const document = fieldGroups(ownerShaped()).find(({ key }) => key === 'document')!;
-  assert.deepEqual(splitFields(document).first, []);
+  // StructuredFields draws a group's primary fields first, the rest under More fields.
+  const split = (key: string) => {
+    const group = fieldGroups(ownerShaped()).find((each) => each.key === key)!;
+    return {
+      first: group.fields.filter(({ spec }) => spec.primary).map(({ spec }) => spec.label),
+      more: group.fields.filter(({ spec }) => !spec.primary).map(({ spec }) => spec.label),
+    };
+  };
+  assert.deepEqual(split('identity'), {
+    first: ['Name', 'Tagline'],
+    more: ['Pronouns', 'Location', 'Email'],
+  });
+  assert.deepEqual(split('section:top').first, [
+    'Title',
+    'Subtitle',
+    'Greeting',
+    'Name',
+    'Tagline',
+    'Subtagline',
+  ]);
+  assert.deepEqual(split('document').first, []);
 });
 
 test("a finding counts on the entry that holds its group, and a work's on Works too", () => {

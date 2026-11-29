@@ -487,7 +487,10 @@ test('a mint that fails says so, and stop revokes the grant and ends the heartbe
 test("a mint again, after a grant is superseded or expires, asks for what the frame shows now: a kept frame's draft at its newest version (Studio v1.1)", async () => {
   // The frame keeps its grant over this tab's own look-only saves, so the draft has moved on, and
   // the store mints only its newest version (server/owner/preview.ts, version_conflict).
-  const newest: MintRequest = { ...REQUEST, subject: { draft: `drf_${'a'.repeat(32)}`, version: 5 } };
+  const newest: MintRequest = {
+    ...REQUEST,
+    subject: { draft: `drf_${'a'.repeat(32)}`, version: 5 },
+  };
   const { session, sent, beat } = setup(
     { 'preview.grant.renew': [{ status: 200, data: { status: 'expired' } }] },
     undefined,

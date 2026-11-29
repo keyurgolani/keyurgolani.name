@@ -3,7 +3,15 @@ import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
-import { openDockStudio, openTray, setting, status } from '../harness/studio-dock';
+import {
+  checkedInTray,
+  openDockStudio,
+  openTray,
+  optionsInTray,
+  pickInTray,
+  setting,
+  status,
+} from '../harness/studio-dock';
 import { grantFrame } from '../harness/studio-preview';
 
 // The dock shell on a phone (Studio v1.1, §5.1, §5.3.1, G7): the bar is the mark, the sections,
@@ -208,5 +216,28 @@ test(
     await page.setViewportSize({ width: 390, height: 844 });
     await more(page).locator('summary').click();
     await expect(more(page).getByRole('radiogroup', { name: 'Page' })).toBeVisible();
+  },
+);
+
+test(
+  "on a phone a failed save keeps Not saved · Retry in the bar while it holds, and Retry there saves it (the review's M13)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Phone Fails');
+    const saves = ['**/api/studio/draft.applyEdits**', '**/api/studio/draft.save**'];
+    for (const at of saves) await page.route(at, (route) => route.abort());
+    const colors = await openTray(page, 'Colors');
+    const chosen = await checkedInTray(colors);
+    const other = (await optionsInTray(colors)).find((value) => value !== chosen)!;
+    await pickInTray(colors, other);
+    await page.keyboard.press('Escape');
+    const slot = bar(page).locator('[data-slot="save"]');
+    await expect(slot).toContainText('Not saved', { timeout: 15_000 });
+    await expect(slot.getByRole('button', { name: /Retry/ })).toBeVisible();
+    for (const at of saves) await page.unroute(at);
+    await slot.getByRole('button', { name: /Retry/ }).click();
+    // Saved, the state goes back under More, and the bar to its four slots.
+    await expect(bar(page).locator('[data-slot="save"]')).toHaveCount(0, { timeout: 15_000 });
+    await expect(bar(page).locator('[data-slot]')).toHaveCount(4);
   },
 );
