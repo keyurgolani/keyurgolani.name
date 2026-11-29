@@ -34,7 +34,6 @@ test(
     await expect(frame).toBeAttached();
     await pickInTray(colors, other);
     await expect.poll(() => query(page).scheme).toBe(other);
-    expect(query(page).shell).toBe('dock');
     await expect(status(page)).toContainText(/is now/);
     const layout = await openTray(page, 'Layout');
     await expect(layout.locator('select')).toHaveValue('all');

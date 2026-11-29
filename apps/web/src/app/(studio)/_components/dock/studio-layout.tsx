@@ -27,6 +27,8 @@ export interface StudioLayoutProps {
    * wear its tokens, light and dark, as everything else in it does.
    */
   readonly dialogs?: ReactNode;
+  /** The sections' fragments the page holds a target for: the owner's three unless given (Demo's, §5.7). */
+  readonly anchors?: readonly string[];
 }
 
 export function StudioLayout({
@@ -41,6 +43,7 @@ export function StudioLayout({
   status,
   noScript,
   dialogs,
+  anchors = ['look', 'content', 'history'],
 }: StudioLayoutProps) {
   return (
     <div
@@ -53,7 +56,7 @@ export function StudioLayout({
       <main className="studio-dock-shell__main" id="studio-main" tabIndex={-1}>
         {/* Each section link's fragment names an element, with or without the shell's script. */}
         <span className="studio-dock-shell__anchors">
-          {['look', 'content', 'history'].map((id) => (
+          {anchors.map((id) => (
             <span key={id} id={id} tabIndex={-1} />
           ))}
         </span>

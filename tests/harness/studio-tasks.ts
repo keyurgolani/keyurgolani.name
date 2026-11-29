@@ -120,6 +120,12 @@ export const picker = (scope: Page | Locator, name: string): Locator => {
 
 /** Each Appearance picker's setting in the dock shell (Studio v1.1, §5.3.1). */
 const DOCK_SETTING: Readonly<Record<string, string>> = {
+  // Demo's pickers, by the names its split gave them (Studio v1.1, §5.7).
+  Composition: 'Layout',
+  'Color scheme': 'Colors',
+  Typography: 'Fonts',
+  'Design language': 'Style',
+  'Display mode': 'Light & dark',
   'Composition the site shows': 'Layout',
   'Color scheme the site shows': 'Colors',
   'Typography the site shows': 'Fonts',
@@ -130,9 +136,14 @@ const DOCK_SETTING: Readonly<Record<string, string>> = {
 /** The dock setting whose tray holds a picker() group, for reveal(). */
 const trays = new WeakMap<Locator, { page: Page; setting: string }>();
 
-/** The value a picker has checked, by its option's data-option: each option is a label around a native radio. */
-export const checkedIn = (group: Locator) =>
-  group.locator('label:has(> input:checked)').getAttribute('data-option');
+/**
+ * The value a picker has checked, by its option's data-option: each option is a label around a
+ * native radio. In the dock shell, a closed tray opens first.
+ */
+export async function checkedIn(group: Locator): Promise<string | null> {
+  if (trays.has(group) && !(await group.isVisible())) await reveal(group);
+  return group.locator('label:has(> input:checked)').getAttribute('data-option');
+}
 
 /**
  * Before the composition picker is read, every family in it, as pick() does: it opens on All
@@ -224,4 +235,36 @@ export async function pick(group: Locator, value: string): Promise<void> {
   await option.scrollIntoViewIfNeeded();
   await option.click();
   await expect(option.locator('input')).toBeChecked();
+}
+
+/** Opens the dock shell's More, if it isn't open, and returns it. */
+export async function openDockMore(page: Page): Promise<Locator> {
+  const more = page.locator('details.studio-more');
+  if ((await more.getAttribute('open')) === null) await more.locator(':scope > summary').click();
+  return more;
+}
+
+/** Reset demo, from More in the dock shell (Studio v1.1, §5.7). */
+export async function resetDemo(page: Page): Promise<void> {
+  const more = await openDockMore(page);
+  await more.getByRole('button', { name: 'Reset demo', exact: true }).click();
+}
+
+/** Compare, from the Layout tray in the dock shell (Studio v1.1, §5.3.2). */
+export async function startCompare(page: Page): Promise<void> {
+  const layout = page
+    .getByRole('group', { name: 'Settings' })
+    .getByRole('button', { name: /^Layout\s*:/ });
+  if ((await layout.getAttribute('aria-expanded')) !== 'true') await layout.click();
+  await page
+    .getByRole('dialog', { name: 'Layout', exact: true })
+    .getByRole('button', { name: 'Compare', exact: true })
+    .click();
+}
+
+/** Demo Studio is ready: the dock shell, its backend loaded (Studio v1.1, §5.7). */
+export async function demoReady(page: Page): Promise<void> {
+  await expect(page.locator('.studio-dock-shell')).toBeVisible();
+  await expect(page.locator('.studio-state__waiting')).toHaveCount(0);
+  await expect(page.locator('details.studio-more > summary')).toBeVisible();
 }

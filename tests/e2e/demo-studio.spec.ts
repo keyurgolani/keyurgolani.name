@@ -3,7 +3,16 @@ import { expect, test } from '../harness/fixtures';
 import { DEMO_APP } from '../harness/profile-matrix';
 import { VARIANTS } from '../harness/registry';
 import { DEMO_CSP } from '../harness/route-headers.mjs';
-import { checkedIn, DEMO_FRAME, openTask, optionsIn, pick, picker } from '../harness/studio-tasks';
+import {
+  checkedIn,
+  DEMO_FRAME,
+  openTask,
+  optionsIn,
+  pick,
+  picker,
+  demoReady,
+  resetDemo,
+} from '../harness/studio-tasks';
 
 // Demo Studio in a browser (#9, design note sections 2 and 4): /studio
 // under demo may not be framed, and frames /sample alone; two visitors'
@@ -44,7 +53,7 @@ async function open(page: Page): Promise<void> {
   const response = await page.goto('/studio');
   expect(response?.status()).toBe(200);
   await openTask(page, 'Appearance');
-  await expect(page.getByRole('button', { name: 'Reset demo' })).toBeVisible();
+  await demoReady(page);
 }
 
 const composition = (page: Page) => picker(page, 'Composition');
@@ -167,7 +176,7 @@ test(
     const own = await checkedIn(composition(page));
     await pickAnother(page);
     expect(await demoStorage(page)).not.toEqual([]);
-    await page.getByRole('button', { name: 'Reset demo' }).click();
+    await resetDemo(page);
     await expect(page.getByRole('status')).toContainText("back to the sample's own appearance");
     await expect.poll(() => checkedIn(composition(page))).toBe(own);
     expect(await demoStorage(page)).toEqual([]);

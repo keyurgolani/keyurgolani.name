@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 
-// Demo Studio in the dock shell (Studio v1.1, §5.7), behind ?shell=dock until the flip.
+// Demo Studio in the dock shell (Studio v1.1, §5.7).
 
 /** The sample hosts a Demo page links to: blocked, so a test never leaves the machine. */
 export const SAMPLE_HOSTS = [
@@ -23,10 +23,9 @@ export const SAMPLE_HOSTS = [
   'www.iitb.ac.in',
 ];
 
-/** Opens Demo Studio in the dock shell at `rest` (a query or a fragment), once its backend loaded. */
+/** Opens Demo Studio, the dock shell, at `rest` (a query or a fragment), once its backend loaded. */
 export async function openDemoDock(page: Page, rest = ''): Promise<void> {
-  const joined = rest.startsWith('?') ? `?shell=dock&${rest.slice(1)}` : `?shell=dock${rest}`;
-  const response = await page.goto(`/studio${joined}`);
+  const response = await page.goto(`/studio${rest}`);
   expect(response?.status()).toBe(200);
   await expect(page.locator('.studio-dock-shell')).toBeVisible();
   await expect(page.locator('.studio-state__waiting')).toHaveCount(0);
@@ -39,7 +38,7 @@ export const demoSections = (page: Page): Locator =>
 /** Opens More, and returns its menu. */
 export async function openMore(page: Page): Promise<Locator> {
   const more = page.locator('details.studio-more');
-  if ((await more.getAttribute('open')) === null) await more.locator('summary').click();
+  if ((await more.getAttribute('open')) === null) await more.locator(':scope > summary').click();
   return more;
 }
 

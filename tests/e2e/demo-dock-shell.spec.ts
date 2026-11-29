@@ -12,7 +12,7 @@ const STUDIO = { type: 'route', description: '/studio' };
 test.use({ appOptions: DEMO_APP, blockedHosts: SAMPLE_HOSTS });
 
 test(
-  '/studio?shell=dock is Demo in the dock shell: the mark with the sandbox line, Look and Content, Undo, Redo, the widths and More; no Publish, save state or Sign out',
+  '/studio is Demo in the dock shell: the mark with the sandbox line, Look and Content, Undo, Redo, the widths and More; no Publish, save state or Sign out',
   { annotation: [DEMO, STUDIO] },
   async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -28,7 +28,7 @@ test(
     await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeVisible();
     await expect(page.getByRole('radiogroup', { name: 'Device width' })).toBeVisible();
-    await expect(page.locator('details.studio-more summary')).toBeVisible();
+    await expect(page.locator('details.studio-more > summary')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Publish' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
     await expect(page.locator('[data-slot="save"]')).toHaveText('');
@@ -96,5 +96,19 @@ test(
     await expect(page.locator('iframe')).toHaveCount(0);
     await page.getByRole('button', { name: 'Show preview' }).click();
     await expect(page.locator('iframe').first()).toBeAttached();
+  },
+);
+
+test(
+  '/studio under demo is the dock shell with no switch, and ?shell=split is ignored',
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const path of ['/studio', '/studio?shell=split']) {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(200);
+      await expect(page.locator('.studio-dock-shell'), path).toBeVisible();
+      await expect(page.locator('.studio-split'), path).toHaveCount(0);
+    }
   },
 );

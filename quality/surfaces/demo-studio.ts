@@ -1,5 +1,6 @@
 // #9's Demo Studio, as a quality surface (#11, Slice 1, item 4): its Content
-// task, the picker that imports a visitor's own pair and Export setup, under
+// section in the dock shell (Studio v1.1, §5.7), the drawer over the sample, the
+// picker that imports a visitor's own pair and Export setup, under
 // the demo profile, with no session, at every viewport, 320px included, in
 // every preference row that applies, under the same accessibility checks
 // as Owner Studio's tasks (studio.ts). The task opens from the `task` query,
@@ -27,7 +28,10 @@ export const sources: readonly string[] = [
   'apps/web/src/app/(studio)/studio/page.tsx',
   'apps/web/src/app/(studio)/_components/studio-entry.tsx',
   'apps/web/src/app/(studio)/_components/demo/**',
-  'apps/web/src/app/(studio)/_components/shell/**',
+  // The dock shell, its drawer and its fields (Studio v1.1, §5.7), and the split's pieces the
+  // dock still uses until they move (Task 16).
+  'apps/web/src/app/(studio)/_components/dock/**',
+  'apps/web/src/app/(studio)/_components/fields/**',
   'apps/web/src/app/(studio)/_components/split/**',
   'apps/web/src/app/(studio)/layout.tsx',
   'apps/web/src/app/(studio)/studio.css',

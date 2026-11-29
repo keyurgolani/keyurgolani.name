@@ -14,7 +14,7 @@
     "postbuild": "node scripts/build-stamp.mjs",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "pnpm build:registry --modules-only && tsc --noEmit",
-    "test": "pnpm build:registry --modules-only && tsx --conditions=react-server --test 'src/**/*.test.ts' && tsx --import ./scripts/server-only.cjs --test 'src/**/*.test.tsx' 'scripts/**/*.test.ts' && node --test 'scripts/**/*.test.mjs' 'bin/**/*.test.mjs'",
+    "test": "pnpm build:registry --modules-only && tsx --conditions=react-server --test 'src/**/*.test.ts' && tsx --import ./scripts/server-only.cjs --import ./scripts/stylesheets.cjs --test 'src/**/*.test.tsx' 'scripts/**/*.test.ts' && node --test 'scripts/**/*.test.mjs' 'bin/**/*.test.mjs'",
     "test:profiles": "node ../../ci/test-profiles.mjs",
     "test:security": "node ../../ci/test-security.mjs",
     "test:security:proxy": "node ../../ci/test-security-proxy.mjs"

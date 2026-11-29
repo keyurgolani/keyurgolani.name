@@ -17,19 +17,16 @@ import type { StudioPolicy } from '~/lib/studio/backend';
 import type { StudioDraft } from '~/lib/studio/documents';
 import { useStudioMounted } from '../load/load-boundary';
 import { DemoDockStudio } from './demo-dock-view';
-import { DemoStudio } from './demo-studio';
 
 // Demo Studio's page shell (#9): it loads the browser backend's chunk, the
 // demo's alone, with an import() of its own, so nothing it loads names Owner
 // Studio's adapter, over the visitor's own storage,
 // with the selection the URL or this browser holds, and hands it to
-// DemoStudio. Until the chunk arrives the demo says it's loading; if it
+// Demo Studio, the dock shell (Studio v1.1, §5.7). Until the chunk arrives the demo says it's loading; if it
 // never does, it says so.
 
 export interface DemoShellProps {
   readonly policy: StudioPolicy;
-  /** Whether the page asked for the dock shell (Studio v1.1, §5.7), until Demo's flip. */
-  readonly dock?: boolean;
   readonly setup: {
     readonly catalog: AppearanceCatalog;
     /** The content schema as Studio reads it (Studio v1.1, §5.4.5), for Demo's list editors. */
@@ -42,7 +39,7 @@ export interface DemoShellProps {
   };
 }
 
-export function DemoShell({ policy, setup, dock = false }: DemoShellProps) {
+export function DemoShell({ policy, setup }: DemoShellProps) {
   const { catalog, schemeModes, unit, defaults, reference } = setup;
   // The page's load boundary hears that the shell arrived (row 88c).
   useStudioMounted();
@@ -88,9 +85,8 @@ export function DemoShell({ policy, setup, dock = false }: DemoShellProps) {
     };
   }, [catalog, schemeModes, unit, defaults, reference]);
 
-  const View = dock ? DemoDockStudio : DemoStudio;
   return (
-    <View
+    <DemoDockStudio
       catalog={catalog}
       schemeModes={schemeModes}
       policy={policy}

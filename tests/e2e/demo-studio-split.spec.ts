@@ -89,12 +89,6 @@ test(
       new Set([...COMPOSITION_IDS, ...UPCOMING_COMPOSITIONS.map(({ id }) => id)]).size,
     );
     expect(listed).toEqual([...ready, ...held]);
-    // The rail counts the ones that can be picked, by their status, not every one listed (S2).
-    await expect(
-      page
-        .locator('.studio-split__section-head', { hasText: /^Composition/ })
-        .locator('.studio-split__count'),
-    ).toHaveText(String(ready.length));
     for (const id of held) {
       const card = box.locator(`label[data-option="${id}"]`);
       await expect(card.locator('input')).toBeDisabled();
@@ -134,13 +128,13 @@ test(
       await page.keyboard.press('ArrowRight');
       expect(ready).toContain(await checkedIn(group));
     }
-    // Neither do the recipes offer one: every recipe's composition is ready now (Shell's and
-    // Neon Maker's Kinetic Cosmos), so all 9 of the file's 9.
+    // Neither do the looks offer one: Looks lists the curated looks whose composition is ready.
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Looks', exact: true }).click();
     await expect(
-      page
-        .locator('.studio-split__section-head', { hasText: /recipe/i })
-        .locator('.studio-split__count'),
-    ).toHaveText('9');
+      page.getByRole('dialog', { name: 'Looks' }).locator('.studio-look'),
+    ).not.toHaveCount(0);
+    await page.keyboard.press('Escape');
     // A URL that names one in progress gets the sample's own composition.
     if (tried) {
       await page.goto(`/studio?variant=${tried}`);
@@ -151,48 +145,6 @@ test(
         new RegExp(`[?&]variant=${tried}(?:&|$)`),
       );
     }
-  },
-);
-
-test(
-  'at 1440x900 the split starts under the 48px bar, the frame fills the rest above the bottom bar, and each pick shows in it with no navigation',
-  { annotation: [STUDIO, DEMO] },
-  async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await open(page);
-    // The source menu's task links, behind its button in the top bar: no Preview task.
-    await expect(page.locator('nav[aria-label="Studio tasks"] a')).toHaveText([
-      'Appearance',
-      'Content',
-    ]);
-    const rail = page.locator('.studio-split__rail');
-    const [railBox, paneBox] = await Promise.all([
-      rail.boundingBox(),
-      previewPane(page).boundingBox(),
-    ]);
-    expect(railBox!.y).toBe(48);
-    expect(paneBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width - 1);
-    expect(Math.round(paneBox!.y + paneBox!.height)).toBe(860);
-    await expect(page.locator('.studio-split__bottom')).toContainText(
-      'Demo sandbox. Only you can see these changes.',
-    );
-    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight)).toBeLessThanOrEqual(
-      900,
-    );
-    await expect(page.locator('select')).toHaveCount(0);
-    const iframe = previewPane(page).locator(DEMO_FRAME);
-    await expect(iframe).toHaveAttribute('src', /^\/sample\?/);
-    await expect(previewPane(page).locator('.studio-split__scale')).toHaveText(/^Shown at \d+%$/);
-    await page.evaluate(() => Object.assign(window, { kgnStayed: true }));
-    for (let round = 0; round < 2; round += 1) {
-      const next = await another(page);
-      await pick(composition(page), next);
-      await expect(iframe).toHaveAttribute('src', new RegExp(`[?&]variant=${next}(?:&|$)`));
-      const frame = await (await iframe.elementHandle())?.contentFrame();
-      await expect(frame!.locator('[data-variant]').first()).toHaveAttribute('data-variant', next);
-    }
-    expect(await page.evaluate(() => (window as { kgnStayed?: boolean }).kgnStayed)).toBe(true);
-    expect(new URL(page.url()).pathname).toBe('/studio');
   },
 );
 
@@ -367,73 +319,6 @@ test(
 );
 
 test(
-  "the bar's device widths set the frame's true width, scaled to fit and never cropped, the rail's display mode and the bar's motion are segmented controls",
-  { annotation: [STUDIO, DEMO] },
-  async ({ page }) => {
-    await open(page);
-    const iframe = previewPane(page).locator(DEMO_FRAME);
-    await expect(iframe).toHaveAttribute('src', /^\/sample\?/);
-    const widths = picker(previewPane(page), 'Device width');
-    for (const [id, width] of [
-      ['tablet', 1024],
-      ['mobile', 390],
-      ['desktop', 1440],
-    ] as const) {
-      await pick(widths, id);
-      await expect(iframe).toHaveCSS('width', `${width}px`);
-      const [frame, room] = await Promise.all([
-        iframe.boundingBox(),
-        page.locator('.studio-split__stage').boundingBox(),
-      ]);
-      expect(frame!.x + frame!.width, id).toBeLessThanOrEqual(room!.x + room!.width + 1);
-      expect(frame!.y + frame!.height, id).toBeLessThanOrEqual(room!.y + room!.height + 1);
-    }
-    await pick(picker(page, 'Display mode'), 'dark');
-    // In place over the channel, or by a load where none is open yet (DEM-2): the frame shows it.
-    await expect(
-      previewPane(page).frameLocator(DEMO_FRAME).locator('[data-variant]').first(),
-    ).toHaveAttribute('data-display-mode', 'dark');
-    await expect(picker(previewPane(page), 'Motion')).toBeVisible();
-  },
-);
-
-test(
-  'at 390px the preview keeps the top of the screen, the sheet below has a tab per axis, and Show preview loads it in one press',
-  { annotation: [STUDIO, DEMO] },
-  async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await open(page);
-    const tabs = page.getByRole('tablist', { name: 'Axes' });
-    // Recipes first, as the wide index has them (the round 5b mockups); the sheet still opens on Layout.
-    await expect(tabs.getByRole('tab')).toHaveText([
-      'Recipes',
-      'Layout',
-      'Color',
-      'Type',
-      'Style',
-      'Mode',
-    ]);
-    await expect(tabs.getByRole('tab', { name: 'Layout' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    await expect(page.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
-    // The frame waits to be asked for at a phone's width (#11's TBT budget), in the top of the screen.
-    const ask = page.getByRole('button', { name: 'Show preview' });
-    await expect(ask).toBeVisible();
-    expect((await ask.boundingBox())!.y).toBeLessThan(844 * 0.6);
-    await ask.click();
-    await expect(previewPane(page).locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample\?/);
-    await expect(previewPane(page).locator(DEMO_FRAME)).toBeVisible();
-    expect((await axeFor(page).exclude('iframe').analyze()).violations).toEqual([]);
-    // No sideways scroll at 390, around the sheet or the bar.
-    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth)).toBeLessThanOrEqual(
-      390,
-    );
-  },
-);
-
-test(
   "the workspace's Studio chrome passes axe, every control keeps its label, and the frame its name",
   { annotation: [STUDIO, DEMO] },
   async ({ page }) => {
@@ -441,14 +326,12 @@ test(
     await expect(previewPane(page).locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample\?/);
     expect((await axeFor(page).exclude('iframe').analyze()).violations).toEqual([]);
     await expect(previewPane(page).locator(DEMO_FRAME)).toHaveAttribute('title', /^Demo sample, /);
-    for (const name of [
-      'Composition',
-      'Color scheme',
-      'Typography',
-      'Design language',
-      'Display mode',
-    ]) {
-      await expect(picker(page, name)).toBeAttached();
-    }
+    // Each setting in the dock, named for what it sets and its value.
+    for (const name of ['Layout', 'Colors', 'Fonts', 'Style', 'Light & dark'])
+      await expect(
+        page
+          .getByRole('group', { name: 'Settings' })
+          .getByRole('button', { name: new RegExp(`^${name}\\s*:`) }),
+      ).toBeVisible();
   },
 );

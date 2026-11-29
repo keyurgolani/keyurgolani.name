@@ -33,7 +33,13 @@ const outOfReach = (page: Page) =>
       ),
     ]
       .filter((element) => element.getClientRects().length > 0)
-      .filter((element) => element.matches('summary') || !element.closest('details:not([open])'))
+      // Inside a closed disclosure only its own summary shows; a summary nested in it doesn't.
+      .filter(
+        (element) =>
+          !(element.matches('summary') ? element.parentElement?.parentElement : element)?.closest(
+            'details:not([open])',
+          ),
+      )
       .filter((element) => {
         const scroller = element.closest('.studio-dock__settings');
         const box = (scroller ?? element).getBoundingClientRect();

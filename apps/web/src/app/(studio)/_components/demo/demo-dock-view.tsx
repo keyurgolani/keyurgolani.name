@@ -51,6 +51,9 @@ const fileName = (name: DocumentName, format: 'yaml' | 'json') =>
 /** Demo's frame outlines no section for a field: its frame has no channel for it. */
 const outlineNothing = () => {};
 
+/** The fragments Demo's sections are, which the page holds a target for. */
+const DEMO_ANCHORS = Object.freeze(['appearance', 'content']);
+
 const NO_SCRIPT = (
   <p className="studio-alert">
     Demo Studio needs JavaScript: it keeps your changes in this browser. Turn JavaScript on for this
@@ -98,6 +101,7 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
     text,
     editText,
     flushText,
+    lines,
   } = demo;
   const phone = useMatchesMedia(PHONE_STUDIO);
   const section: StudioSection = active?.id === 'content' ? 'content' : 'look';
@@ -209,7 +213,7 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
   const { canUndo, canRedo } = timeline;
 
   // The content source: the sample (or the visitor's import, which takes its place), and the
-  // read-only reference when the server verified one.
+  // read-only reference when the server verified one, in the words the source menu had.
   const sources = (
     <div className="studio-menu__group" role="group" aria-label="Content source">
       <button
@@ -220,7 +224,13 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
           if (showing === 'reference') show('sample');
         }}
       >
-        {local ? 'Your import' : 'Sample portfolio'}
+        {showing === 'reference'
+          ? local
+            ? 'Back to your documents'
+            : 'Back to the neutral sample'
+          : local
+            ? 'Your import'
+            : 'Sample portfolio'}
       </button>
       {reference ? (
         <button
@@ -231,10 +241,31 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
             if (showing !== 'reference') show('reference');
           }}
         >
-          {`${reference.name}'s published portfolio (read-only)`}
+          {showing === 'reference'
+            ? `${reference.name}'s published portfolio (read-only)`
+            : `Show ${reference.name}'s published portfolio (read-only)`}
         </button>
       ) : null}
     </div>
+  );
+  // What this setup is and where it came from, and whether a reload keeps it, behind one disclosure.
+  const about = (
+    <details className="studio-menu__about">
+      <summary className="studio-menu__item">About this setup</summary>
+      <dl className="studio-state__lines studio-menu__state">
+        {lines.map((line) => (
+          <div
+            key={line.id}
+            className="studio-state__line"
+            data-state={line.id}
+            data-tone={line.tone}
+          >
+            <dt>{line.label}</dt>
+            <dd>{line.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
   const phoneItems: MoreItem[] = phone
     ? [
@@ -249,6 +280,7 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
     { id: 'export', label: 'Export setup', onSelect: openExport },
     { id: 'reset', label: 'Reset demo', onSelect: resetAll },
     { id: 'source', label: 'Content source', content: sources },
+    { id: 'about', label: 'About this setup', content: about },
     {
       id: 'motion',
       label: systemReduces ? 'Reduced motion (your system asks for it)' : 'Reduced motion',
@@ -327,13 +359,14 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
     </p>
   );
   const stage = ready ? (
-    <div className="studio-dock-shell__frame">
+    // The frame's region, named as the owner's is, so a reader can find or skip it.
+    <section className="studio-dock-shell__frame" aria-label="Preview">
       {phone ? null : <div className="studio-dock-shell__frame-top">{pageSwitch}</div>}
       {/* The frame scales to this room, width and height, as the owner's does. */}
       <div className="studio-dock-shell__room" data-fit-room>
         <DemoStage demo={demo} />
       </div>
-    </div>
+    </section>
   ) : (
     waiting
   );
@@ -392,6 +425,7 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
         />
       }
       status={{ polite: notice, assertive: '' }}
+      anchors={DEMO_ANCHORS}
       noScript={NO_SCRIPT}
       stage={stage}
       drawer={drawer}

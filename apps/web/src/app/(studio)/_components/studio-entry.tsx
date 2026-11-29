@@ -24,7 +24,7 @@ export type StudioEntryProps =
 
 export function StudioEntry(props: StudioEntryProps) {
   if (props.profile === 'demo') {
-    return <DemoShell policy={props.policy} setup={props.setup} dock={props.dock ?? false} />;
+    return <DemoShell policy={props.policy} setup={props.setup} />;
   }
   return (
     <OwnerShell

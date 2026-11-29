@@ -9,7 +9,14 @@ import { expect, test } from '../harness/fixtures';
 import { recordViolations, violations } from '../harness/preview-document';
 import { DEMO_APP } from '../harness/profile-matrix';
 import { frameAt } from '../harness/studio-channel-page';
-import { DEMO_FRAME, openTask, reveal, showAllFamilies } from '../harness/studio-tasks';
+import {
+  DEMO_FRAME,
+  openTask,
+  picker,
+  reveal,
+  showAllFamilies,
+  resetDemo,
+} from '../harness/studio-tasks';
 import type * as Hostile from '../../apps/web/src/lib/demo/import/test-support/hostile';
 import type * as Export from '../../apps/web/src/lib/demo/export';
 
@@ -388,7 +395,7 @@ test(
     await localFrame(page, `Visitor ${tag}`);
     expect(await demoKeys(page)).toContain('portfolio-demo:v1:working');
     await openTask(page, 'Appearance');
-    await page.getByRole('button', { name: 'Reset demo', exact: true }).click();
+    await resetDemo(page);
     await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample/);
     await expect(page.locator('[data-source="local"]')).toHaveCount(0);
     expect(await demoKeys(page)).toEqual([]);
@@ -463,7 +470,7 @@ function padded(files: Files): Files {
 
 /** The composition select's options, as value and name, every family's (under All, as optionsIn reads it). */
 async function compositions(page: Page) {
-  const group = page.getByRole('radiogroup', { name: 'Composition', exact: true });
+  const group = picker(page, 'Composition');
   await reveal(group);
   await showAllFamilies(group);
   return group.locator('label[data-option]').evaluateAll((radios) =>
@@ -491,8 +498,11 @@ test(
     const firstSource = await iframe.getAttribute('src');
     const [a, b] = await compositions(page);
     expect(b, 'the build offers a second composition').toBeDefined();
-    const select = page.getByRole('radiogroup', { name: 'Composition', exact: true });
-    const notice = page.locator('.studio-state__notice');
+    // The compositions are Look's, in the dock's Layout tray.
+    await openTask(page, 'Appearance');
+    const select = picker(page, 'Composition');
+    await reveal(select);
+    const notice = page.locator('.studio-status-region').getByRole('status');
     let shown =
       (await select.locator('label:has(> input:checked)').getAttribute('data-option')) ?? '';
     let changes = 0;
@@ -606,7 +616,7 @@ test(
     await expect(page.locator('.studio-import__busy')).toBeVisible();
     await expect.poll(() => held.length, 'the worker script was asked for').toBeGreaterThan(0);
     await openTask(page, 'Appearance');
-    await page.getByRole('button', { name: 'Reset demo', exact: true }).click();
+    await resetDemo(page);
     release();
     // Long enough for the worker to answer, many times over.
     await page.waitForTimeout(2_000);

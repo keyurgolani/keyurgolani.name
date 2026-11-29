@@ -30,10 +30,7 @@ import { StudioEntry } from '../_components/studio-entry';
 
 export const metadata = { title: 'Portfolio Studio' };
 
-/** The query /studio reads: the dock shell's flag for Demo, until its flip (Studio v1.1, §5.7). */
-type Query = Promise<{ readonly shell?: string | string[] }>;
-
-async function Studio({ searchParams }: { searchParams: Query }) {
+async function Studio() {
   const owner =
     requireDeploymentConfig().profile === 'demo'
       ? requireDemoPage('sandbox.view')
@@ -45,7 +42,6 @@ async function Studio({ searchParams }: { searchParams: Query }) {
           profile="demo"
           policy={studioPolicy('demo', null)}
           setup={await demoStudioSetup()}
-          dock={(await searchParams).shell === 'dock'}
         />
       </StudioLoadBoundary>
     );
