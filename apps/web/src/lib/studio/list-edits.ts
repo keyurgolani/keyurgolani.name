@@ -1,5 +1,13 @@
 import { applyEdits, isSectionId, jsonIndent, toPointer } from '@portfolio/schema';
-import { isSeq, parseDocument, type Node as YamlNode, type YAMLSeq } from 'yaml';
+import {
+  isMap,
+  isPair,
+  isSeq,
+  parseDocument,
+  stringify,
+  type Node as YamlNode,
+  type YAMLSeq,
+} from 'yaml';
 import { placeAt, REFERENCE_PLACES, type RefTarget, type Shape } from './content-shape';
 import type { SourceDocument } from './documents';
 import { kindWords } from './drawer';
@@ -168,13 +176,51 @@ export function addItem(
   const item = value ?? emptyOf(of, hasId ? fallbackId(listPointer, taken) : null);
   const list = valueAtPath(data, pathOf(listPointer));
   if (Array.isArray(list)) {
-    return edit(
+    return blockItem(
+      edit(
+        document,
+        [{ pointer: `${listPointer}/-`, op: 'set', value: item }],
+        `${listPointer}/${list.length}`,
+      ),
       document,
-      [{ pointer: `${listPointer}/-`, op: 'set', value: item }],
-      `${listPointer}/${list.length}`,
     );
   }
-  return edit(document, [{ pointer: listPointer, op: 'set', value: [item] }], `${listPointer}/0`);
+  return blockItem(
+    edit(document, [{ pointer: listPointer, op: 'set', value: [item] }], `${listPointer}/0`),
+    document,
+  );
+}
+
+/**
+ * A new record a section's chooser makes (§5.4.5): an item of `of` with a minted id appended to
+ * `recordList` (works, evidence, chronology), and that id appended to the section's `listPointer`,
+ * in one edit. Its first title then names the id, the section's reference following (setTitle).
+ */
+export function addRecord(
+  document: SourceDocument,
+  listPointer: string,
+  recordList: string,
+  of: Shape,
+  data: unknown,
+): ListEdit {
+  const id = fallbackId(recordList, idsIn(data))!;
+  const append = (list: string, value: unknown) => {
+    const held = valueAtPath(data, pathOf(list));
+    return Array.isArray(held)
+      ? { pointer: `${list}/-`, op: 'set' as const, value }
+      : { pointer: list, op: 'set' as const, value: [value] };
+  };
+  const listed = valueAtPath(data, pathOf(listPointer));
+  const records = valueAtPath(data, pathOf(recordList));
+  const made = edit(
+    document,
+    [append(recordList, emptyOf(of, id)), append(listPointer, id)],
+    `${recordList}/${Array.isArray(records) ? records.length : 0}`,
+  );
+  const blocked = blockItem(made, document);
+  return blocked.ok
+    ? { ...blocked, pointer: `${listPointer}/${Array.isArray(listed) ? listed.length : 0}` }
+    : blocked;
 }
 
 /** A new empty item of `of` at `at` in the list at `listPointer`: Enter's next line. */
@@ -204,8 +250,20 @@ export function setValue(
 }
 
 /**
- * Sets an item's title (or name) at `key`, and, while its id is still the one Add minted and
- * nothing points at it, the id the title makes: a new work titled "Delta Works" is delta-works.
+ * Whether an item's first title names its id: its id is still the one Add minted and its title
+ * (or name) at `key` is empty. The editor asks when the title field takes focus, and names the id
+ * once the title is committed.
+ */
+export function namesItsId(item: unknown, key: string): boolean {
+  if (!isRecord(item) || !minted(item.id)) return false;
+  const title = item[key];
+  return title === undefined || title === null || title === '';
+}
+
+/**
+ * Sets an item's title (or name) at `key`, and, while its id is still the one Add minted, the id
+ * the title makes, every reference to the minted id following it: a new work titled "Delta
+ * Works" is delta-works, and the section that made it names delta-works.
  */
 export function setTitle(
   document: SourceDocument,
@@ -219,16 +277,71 @@ export function setTitle(
   const edits: { pointer: string; op: 'set'; value: unknown }[] = [
     { pointer: `${itemPointer}/${key}`, op: 'set', value: title },
   ];
-  if (minted(id) && title.trim() !== '' && referrers(data, id as string).length === 0) {
+  if (minted(id) && title.trim() !== '') {
     const taken = idsIn(data);
     taken.delete(id as string);
-    edits.push({
-      pointer: `${itemPointer}/id`,
-      op: 'set',
-      value: mintId(title, taken, id as string),
-    });
+    const named = mintId(title, taken, id as string);
+    edits.push({ pointer: `${itemPointer}/id`, op: 'set', value: named });
+    for (const { pointer } of referrers(data, id as string))
+      edits.push({ pointer, op: 'set', value: named });
   }
   return edit(document, edits, itemPointer);
+}
+
+// ---------------------------------------------------------------- block style for new items
+
+/** The column `at` is in. */
+const columnOf = (text: string, at: number) => at - (text.lastIndexOf('\n', at - 1) + 1);
+
+/** `value` as block YAML lines, never folded, each line's own indent kept. */
+function blockLines(value: unknown): string[] {
+  return stringify(value, { lineWidth: 0, minContentWidth: 0 }).replace(/\n$/, '').split('\n');
+}
+
+/**
+ * An item applyEdits just added, in the style of the list it joined (§5.4.5 call 14). applyEdits
+ * writes every new value as one inline line; in a block list whose items are block maps, a new
+ * map is written as a block too, and a list of maps made where none was, under a block key, is a
+ * block list. A flow list, and a list of text, keep applyEdits' inline style. `edited.pointer` is
+ * the new item's; only its own text changes.
+ */
+function blockItem(edited: ListEdit, before: SourceDocument): ListEdit {
+  if (!edited.ok || before.format !== 'yaml') return edited;
+  const text = edited.sourceText;
+  const path = pathOf(edited.pointer);
+  const index = path.at(-1);
+  if (typeof index !== 'number') return edited;
+  const doc = parseDocument(text);
+  const seq = doc.getIn(path.slice(0, -1), true);
+  const item = doc.getIn(path, true);
+  if (!isSeq(seq) || !isMap(item) || !item.flow || !item.range || !seq.range) return edited;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = blockLines(item.toJSON());
+  if (!seq.flow) {
+    // Joining a block list: a block map, unless the item before it is written inline.
+    const previous = seq.items[index - 1];
+    if (isMap(previous) && previous.flow) return edited;
+    const [start, end] = item.range;
+    const indent = ' '.repeat(columnOf(text, start));
+    return {
+      ...edited,
+      sourceText: text.slice(0, start) + lines.join(`${eol}${indent}`) + text.slice(end),
+    };
+  }
+  // A list made now, of this one map, under a block key: `key:` then a block list.
+  if (seq.items.length !== 1) return edited;
+  const parent = doc.getIn(path.slice(0, -2), true) ?? doc.contents;
+  if (!isMap(parent) || parent.flow) return edited;
+  const pair = parent.items.find((each) => isPair(each) && each.value === seq);
+  const key = pair && (pair.key as YamlNode | null)?.range;
+  if (!key) return edited;
+  const indent = ' '.repeat(columnOf(text, key[0]) + 2);
+  const colon = text.lastIndexOf(':', seq.range[0]);
+  const body = `${eol}${indent}- ${lines.join(`${eol}${indent}  `)}`;
+  return {
+    ...edited,
+    sourceText: text.slice(0, colon + 1) + body + text.slice(seq.range[1]),
+  };
 }
 
 // ---------------------------------------------------------------- spans, in YAML

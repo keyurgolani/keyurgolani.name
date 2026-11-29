@@ -42,17 +42,28 @@ features:
 test.use({ appOptions: { ...ownerApp(secret.hash), siteText: SITE } });
 test.describe.configure({ mode: 'serial' });
 
-/** Three works, Beacon featured inline, and a fun-facts section of two lines. */
-const portfolio = (name: string) => `schemaVersion: 3
+/**
+ * Three works, Beacon featured inline and named by a chronology entry, a link, a piece of
+ * evidence an evidence section names, and a fun-facts section of two lines. `link` is the link's
+ * address.
+ */
+const portfolio = (name: string, link = 'https://github.com/rowan') => `schemaVersion: 3
 locale: en
 direction: ltr
 identity:
   name: ${name}
   tagline: Draws calm maps.
+links:
+  - platform: github
+    url: ${link}
+    label: Code
 works:
   - id: atlas
     title: Atlas
     medium: software
+    highlights:
+      - Shipped it
+      - Kept it up
   - id: beacon
     title: Beacon
     medium: software
@@ -60,6 +71,18 @@ works:
     title: Compass
     medium: software
 featured: [beacon]
+evidence:
+  - id: prize
+    type: award
+    title: A prize
+    statement: Won it.
+chronology:
+  - id: first-job
+    kind: role
+    title: First job
+    period:
+      start: '2020'
+    works: [beacon]
 sections:
   - kind: hero
     id: top
@@ -70,6 +93,13 @@ sections:
     items:
       - Bakes bread
       - Climbs walls
+  - kind: evidence
+    id: proof-points
+    title: Proof points
+    items: [prize]
+  - kind: chronology
+    id: experience
+    title: Experience
 `;
 
 async function open(
@@ -78,8 +108,9 @@ async function open(
   name: string,
   entry: string,
   size = { width: 1440, height: 900 },
+  link?: string,
 ) {
-  const draft = await seedDraft(app, name, SITE, portfolio(name));
+  const draft = await seedDraft(app, name, SITE, portfolio(name, link));
   await page.setViewportSize(size);
   await openDockStudio(page, app, secret.password, '#content');
   await expect(contentDrawer(page)).toBeVisible();
@@ -99,16 +130,14 @@ const titles = (list: Locator) => list.locator('.studio-list__title');
 /** A chooser's offers, its prompt left out. */
 const offers = (chooser: Locator) => chooser.locator('option:not([value=""])').allTextContents();
 
-/** Saves now, then waits for the working draft's text to hold `wanted`. */
+/** Saves now, then waits for the working draft's text to hold `wanted` (or, with `holds` false, not). */
 async function saved(page: Page, wanted: string | RegExp, holds = true) {
   await saveNow(page);
   await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
-  await expect
-    .poll(async () => {
-      const text = (await workingPortfolio(page)) ?? '';
-      return typeof wanted === 'string' ? text.includes(wanted) : wanted.test(text);
-    })
-    .toBe(holds);
+  const text = expect.poll(async () => (await workingPortfolio(page)) ?? '');
+  if (typeof wanted === 'string')
+    await (holds ? text.toContain(wanted) : text.not.toContain(wanted));
+  else await (holds ? text.toMatch(wanted) : text.not.toMatch(wanted));
 }
 
 test(
@@ -220,6 +249,9 @@ async function outOfReach(page: Page): Promise<string[]> {
   );
   const out: string[] = [];
   for (const control of await controls.all()) {
+    // A control under a closed More fields waits there by design.
+    if (await control.evaluate((element) => element.closest('details:not([open])') !== null))
+      continue;
     await control.scrollIntoViewIfNeeded();
     const box = await control.boundingBox();
     const width = page.viewportSize()!.width;
@@ -260,6 +292,267 @@ test(
         expect(await outOfReach(page), `${entry} at ${width}, text ${text * 100}%`).toEqual([]);
         expect(await sideways(page), `${entry} at ${width}, text ${text * 100}%`).toBe(false);
       }
+    }
+  },
+);
+
+// Item lists (Task 7): rows with a summary, an open row's fields most-used first, nested lists,
+// minted ids, a referenced item saying who points at it, findings on their rows.
+
+/** A row of `list` by its summary: its open button. */
+const rowButton = (list: Locator, name: string | RegExp) =>
+  list.locator(':scope > ol > li > [data-control="open"]', {
+    hasText: name,
+  });
+
+/** The row of `list` whose open button reads `name`. */
+const row = (list: Locator, name: string | RegExp) =>
+  list
+    .locator(':scope > ol > li')
+    .filter({ has: list.page().locator(':scope > [data-control="open"]', { hasText: name }) });
+
+test(
+  "a work's highlights: Enter adds the next line, Backspace on an empty one removes it, and each change autosaves",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Highlights', 'Works');
+    const works = listIn(page, 'Works');
+    await rowButton(works, 'Atlas').click();
+    const atlas = row(works, 'Atlas');
+    await atlas.locator('details.studio-drawer__more > summary').click();
+    const highlights = atlas.getByRole('group', { name: 'Highlights', exact: true });
+    expect(await lines(highlights)).toEqual(['Shipped it', 'Kept it up']);
+    await highlights.getByRole('textbox', { name: 'Line 1' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(highlights.getByRole('textbox', { name: 'Line 2' })).toBeFocused();
+    await page.keyboard.type('Grew it');
+    await saved(page, '      - Shipped it\n      - Grew it\n      - Kept it up\n');
+    await highlights.getByRole('textbox', { name: 'Line 2' }).click();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Backspace');
+    await expect(highlights.getByRole('textbox', { name: 'Line 2' })).toBeFocused();
+    expect(await lines(highlights)).toEqual(['Shipped it', 'Grew it', 'Kept it up']);
+  },
+);
+
+test(
+  'links under You are rows with a summary; opening one shows its fields, the rest under More fields',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Links', 'You');
+    const links = listIn(page, 'Links');
+    const code = rowButton(links, 'Code');
+    await expect(code).toHaveAttribute('aria-expanded', 'false');
+    await code.click();
+    await expect(code).toHaveAttribute('aria-expanded', 'true');
+    const link = row(links, 'Code');
+    await expect(link.getByLabel(/^Link\b/)).toHaveValue('https://github.com/rowan');
+    await expect(link.getByLabel('Label', { exact: true })).toHaveValue('Code');
+    // Platform is under More fields, closed.
+    await expect(link.getByLabel('Platform', { exact: true })).toBeHidden();
+    await link.locator('details.studio-drawer__more > summary').click();
+    await expect(link.getByLabel('Platform', { exact: true })).toHaveValue('github');
+    await link.getByLabel('Label', { exact: true }).fill('My code');
+    await expect(rowButton(links, 'My code')).toBeVisible();
+    await saved(page, '    label: My code\n');
+  },
+);
+
+test(
+  'adding a work opens its row on its title; the title names its id, and the id stays editable under More fields',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan New Work', 'Works');
+    const works = listIn(page, 'Works');
+    await works.getByRole('button', { name: 'Add to Works', exact: true }).click();
+    const fresh = works.locator(':scope > ol > li').nth(3);
+    await expect(fresh.getByLabel(/^Title\b/)).toBeFocused();
+    await page.keyboard.type('Delta Works');
+    await page.keyboard.press('Tab');
+    await fresh.locator('details.studio-drawer__more > summary').click();
+    const id = fresh.getByLabel(/^Id\b/);
+    await expect(id).toHaveValue('delta-works');
+    await expect(id).toBeEditable();
+    await saved(page, '  - id: delta-works\n    title: Delta Works\n');
+  },
+);
+
+test(
+  "a list inside a new item works at once: a new chronology entry's highlights take lines",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan New Entry', 'Experience');
+    const entries = listIn(page, 'Chronology');
+    await entries.getByRole('button', { name: 'Add to Chronology', exact: true }).click();
+    const fresh = entries.locator(':scope > ol > li').nth(1);
+    await expect(
+      fresh.locator('.studio-list__item :is(input, select, textarea)').first(),
+    ).toBeFocused();
+    await fresh.locator('details.studio-drawer__more > summary').click();
+    const highlights = fresh.getByRole('group', { name: 'Highlights', exact: true });
+    await highlights.getByRole('button', { name: 'Add a line to Highlights' }).click();
+    await expect(highlights.getByRole('textbox', { name: 'Line 1' })).toBeFocused();
+    await page.keyboard.type('Led the team');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Shipped');
+    await saved(
+      page,
+      // A new entry is a block like its neighbours; a new list of lines is written inline.
+      /\n {2}- id: chronology-1\n {4}kind: role\n[\s\S]*\n {4}highlights: \[Led the team, Shipped\]\n/,
+    );
+  },
+);
+
+test(
+  'a new item\'s id never clashes: a second "Atlas" becomes atlas-2, and an id typed to one in use is a finding on that row',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Clash', 'Works');
+    const works = listIn(page, 'Works');
+    await works.getByRole('button', { name: 'Add to Works', exact: true }).click();
+    const fresh = works.locator(':scope > ol > li').nth(3);
+    await expect(fresh.getByLabel(/^Title\b/)).toBeFocused();
+    await page.keyboard.type('Atlas');
+    await page.keyboard.press('Tab');
+    // Its medium, so the id is all the check has to say of it.
+    await expect(fresh.getByLabel(/^Medium\b/)).toBeFocused();
+    await page.keyboard.type('software');
+    await fresh.locator('details.studio-drawer__more > summary').click();
+    const id = fresh.getByLabel(/^Id\b/);
+    await expect(id).toHaveValue('atlas-2');
+    // An id typed to one in use is kept as typed, and the check marks the row.
+    await id.fill('compass');
+    await id.press('Enter');
+    await saved(page, '  - id: compass\n    title: Atlas\n');
+    await expect(fresh.locator(':scope > [data-control="open"]')).toHaveAccessibleName(/1 finding/);
+  },
+);
+
+test(
+  "removing a work that Featured and a chronology entry point at says so inline, with Remove anyway; the findings then flag what's left",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Referenced', 'Works');
+    const works = listIn(page, 'Works');
+    await works.getByRole('button', { name: 'Remove Beacon', exact: true }).click();
+    const notice = works.getByRole('group', { name: 'Remove Beacon?' });
+    await expect(notice).toContainText('Featured and a chronology entry point at this work.');
+    await expect(notice.getByRole('button', { name: 'Keep it' })).toBeFocused();
+    // Nothing has changed yet.
+    await expect(rowButton(works, 'Beacon')).toBeVisible();
+    await notice.getByRole('button', { name: 'Remove anyway' }).click();
+    await expect(rowButton(works, 'Beacon')).toHaveCount(0);
+    await saved(page, '  - id: beacon\n', false);
+    // Featured still names it: the check flags that row.
+    const featured = listIn(page, 'Featured');
+    await expect(featured.locator('.studio-list__title')).toContainText('No work named beacon');
+    await expect(featured.locator('.studio-drawer__mark')).toHaveText('1');
+  },
+);
+
+test(
+  "renaming a referenced id says so inline before it's kept",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Rename', 'Works');
+    const works = listIn(page, 'Works');
+    await rowButton(works, 'Beacon').click();
+    const beacon = row(works, 'Beacon');
+    await beacon.locator('details.studio-drawer__more > summary').click();
+    const id = beacon.getByLabel(/^Id\b/);
+    await id.fill('beacon-light');
+    await id.press('Enter');
+    const notice = beacon.getByRole('group', { name: 'Rename beacon?' });
+    await expect(notice).toContainText('Featured and a chronology entry point at this work.');
+    expect(await workingPortfolio(page)).not.toContain('beacon-light');
+    await notice.getByRole('button', { name: 'Rename anyway' }).click();
+    await expect(notice).toBeHidden();
+    await saved(page, '  - id: beacon-light\n');
+  },
+);
+
+test(
+  "an evidence section's rows open the evidence they name, in place, and taking one out of the section leaves the record",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Evidence', 'Proof points');
+    const items = listIn(page, 'Items');
+    await rowButton(items, 'A prize').click();
+    const prize = row(items, 'A prize');
+    await expect(prize.locator('[data-pointer="/evidence/0/title"] input')).toHaveValue('A prize');
+    await prize.getByLabel('Statement', { exact: true }).fill('Won it twice.');
+    await saved(page, '    statement: Won it twice.\n');
+    await items.getByRole('button', { name: 'Remove A prize', exact: true }).click();
+    await saved(page, /items: \[\]\n/);
+    expect(await workingPortfolio(page)).toContain('  - id: prize\n');
+  },
+);
+
+test(
+  'a finding marks its row, and Fix in Checks opens that row on its field',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Fix', 'You', undefined, 'ftp://example.com/code');
+    const links = listIn(page, 'Links');
+    await expect(rowButton(links, 'Code')).toHaveAccessibleName(/1 finding/);
+    await page.locator('details.studio-more summary').click();
+    await page.getByRole('button', { name: 'Checks', exact: true }).click();
+    const checks = page.getByRole('region', { name: 'Checks' });
+    await checks.getByRole('button', { name: /^Fix/ }).first().click();
+    await expect(
+      contentDrawer(page).getByRole('heading', { name: 'You', exact: true }),
+    ).toBeVisible();
+    await expect(rowButton(listIn(page, 'Links'), 'Code')).toHaveAttribute('aria-expanded', 'true');
+    await expect(row(listIn(page, 'Links'), 'Code').getByLabel(/^Link\b/)).toBeFocused();
+  },
+);
+
+test(
+  'Find a field reaches a field inside a list item and opens its row on it',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Find Rows', 'You');
+    await contentDrawer(page).getByRole('link', { name: 'All sections' }).click();
+    await contentDrawer(page).getByRole('searchbox', { name: 'Find a field' }).fill('won');
+    await contentDrawer(page)
+      .getByRole('button', { name: /^A prize · Statement/ })
+      .click();
+    await expect(
+      contentDrawer(page).getByRole('heading', { name: 'Proof points', exact: true }),
+    ).toBeVisible();
+    await expect(
+      row(listIn(page, 'Items'), 'A prize').getByLabel('Statement', { exact: true }),
+    ).toBeFocused();
+  },
+);
+
+test(
+  'item rows on a phone, at 200% text and at 320: rows, their fields and their nested lists all reachable',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Phone Rows', 'Works', { width: 390, height: 844 });
+    for (const [width, text] of [
+      [390, 1],
+      [390, 2],
+      [320, 1],
+      [320, 2],
+    ] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(
+        (at) =>
+          document.documentElement.style.setProperty('font-size', `${at * 100}%`, 'important'),
+        text,
+      );
+      const works = listIn(page, 'Works');
+      const atlas = row(works, 'Atlas');
+      if ((await rowButton(works, 'Atlas').getAttribute('aria-expanded')) !== 'true')
+        await rowButton(works, 'Atlas').click();
+      const more = atlas.locator(':scope > .studio-list__item details.studio-drawer__more').first();
+      if ((await more.getAttribute('open')) === null) await more.locator('> summary').click();
+      await expect(atlas.getByRole('group', { name: 'Highlights', exact: true })).toBeVisible();
+      expect(await outOfReach(page), `at ${width}, text ${text * 100}%`).toEqual([]);
+      expect(await sideways(page), `at ${width}, text ${text * 100}%`).toBe(false);
     }
   },
 );

@@ -5,6 +5,7 @@ import type { Shape } from './content-shape';
 import type { SourceDocument } from './documents';
 import {
   addItem,
+  addRecord,
   insertItem,
   mintId,
   moveItem,
@@ -385,4 +386,69 @@ test("Enter's insert puts a new line after the one it's on, in a block list and 
   assert.ok(block.ok && block.pointer === '/works/0/highlights/1');
   const flow = insertItem(yaml(FLOW), '/practice/skills/1/items', 1, line, data(FLOW));
   assert.equal(text(flow), FLOW.replace('[Java, Python,', '[Java, "", Python,'));
+});
+
+test("a new record's first title names its id, and a reference made with it follows", () => {
+  const made = `${BLOCK.replace(
+    '\nsections:\n',
+    "\n  - id: work-1\n    title: ''\n    medium: ''\nsections:\n  - kind: works\n    id: built\n    items: [compass, work-1]\n",
+  )}`;
+  const named = text(setTitle(yaml(made), '/works/3', 'title', 'Delta', data(made)));
+  assert.ok(named.includes('  - id: delta\n    title: Delta\n'));
+  assert.ok(named.includes('    items: [compass, delta]\n'));
+});
+
+test("a section's chooser makes a new record: the record with a minted id, and the section naming it", () => {
+  const listed = `${BLOCK}  - kind: works\n    id: built\n    items: [atlas]\n`;
+  const made = addRecord(yaml(listed), '/sections/1/items', '/works', WORK, data(listed));
+  assert.ok(made.ok);
+  assert.equal(made.pointer, '/sections/1/items/1');
+  const after = data(made.sourceText) as { works: Record<string, unknown>[] };
+  assert.deepEqual(after.works[3], { id: 'work-1', title: '', medium: '' });
+  assert.ok(made.sourceText.endsWith('    items: [atlas, work-1]\n'));
+  // Only the new record and the reference: every other byte stays.
+  const [head] = listed.split('sections:');
+  assert.ok(made.sourceText.startsWith(head!.replace('    summary: A compass.\n', '')));
+});
+
+test('a new item in a block list is written in block style, as its neighbours are; a new list of items under a block key is a block list', () => {
+  const work = text(addItem(yaml(BLOCK), '/works', WORK, data(BLOCK)));
+  assert.equal(
+    work,
+    BLOCK.replace(
+      '    summary: A compass.\n',
+      '    summary: A compass.\n  - id: work-1\n    title: ""\n    medium: ""\n',
+    ),
+  );
+  // A chronology entry, its period an object under it, where no chronology list was.
+  const entry = text(addItem(yaml(BLOCK), '/chronology', ENTRY, data(BLOCK)));
+  assert.ok(
+    entry.endsWith(
+      '\nchronology:\n  - id: chronology-1\n    kind: role\n    title: ""\n    period:\n      start: ""\n',
+    ),
+    entry,
+  );
+  // A list of items inside an item: a work's links, where it had none.
+  const LINK: Shape = {
+    kind: 'object',
+    fields: [{ key: 'url', label: 'Link', required: true, shape: { kind: 'text', long: false } }],
+  };
+  const linked = text(addItem(yaml(BLOCK), '/works/1/links', LINK, data(BLOCK)));
+  assert.equal(
+    linked,
+    BLOCK.replace(
+      '    title: Beacon\n    medium: software\n',
+      '    title: Beacon\n    medium: software\n    links:\n      - url: ""\n',
+    ),
+  );
+  // A flow list stays flow, and a new list of text a flow list.
+  assert.ok(
+    text(
+      addItem(yaml(FLOW), '/featured', { kind: 'ref', to: 'work' }, data(FLOW), 'atlas'),
+    ).includes('featured: [beacon, compass, delta, atlas]\n'),
+  );
+  const lines = text(
+    addItem(yaml(BLOCK), '/works/1/highlights', { kind: 'text', long: false }, data(BLOCK)),
+  );
+  assert.ok(lines.includes('    medium: software\n    highlights: [""]\n'), lines);
 });

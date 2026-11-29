@@ -121,3 +121,58 @@ test("a reference list's chooser says when there's nothing to choose, and when e
   );
   assert.match(html, /Every work is listed/);
 });
+
+test("an item list's rows are summaries that open; an open row shows its most-used fields first, the rest and its id under More fields, a list inside it this editor again", async () => {
+  const { contentShape } = await import('~/server/content-shape');
+  const { ListRowsContext } = await import('./list-editor');
+  const content = contentShape();
+  const highlighted = parseSource(
+    TEXT.replace('    title: Beacon\n', '    title: Beacon\n    highlights: [Shipped it]\n'),
+    'yaml',
+  );
+  assert.ok(highlighted.ok);
+  const html = renderToStaticMarkup(
+    <ListRowsContext.Provider
+      value={{
+        content,
+        open: new Set(['/works/1']),
+        setOpen: () => {},
+        remap: () => {},
+        marks: new Map([['/works/2', 2]]),
+      }}
+    >
+      <ListEditor
+        document={document}
+        data={highlighted.data}
+        pointer="/works"
+        label="Works"
+        shape={content.portfolio.fields.find(({ key }) => key === 'works')!.shape as never}
+        readOnly={false}
+        onEdit={() => {}}
+      />
+    </ListRowsContext.Provider>,
+  );
+  const opens = [
+    ...html.matchAll(
+      /data-control="open" aria-expanded="(true|false)"[^>]*>.*?class="studio-list__title">([^<]+)</g,
+    ),
+  ].map(([, open, title]) => `${title}:${open}`);
+  assert.deepEqual(opens, ['Atlas:false', 'Beacon:true', 'Compass:false']);
+  const title = html.indexOf('data-pointer="/works/1/title"');
+  const more = html.indexOf('<details class="studio-drawer__more"');
+  const id = html.indexOf('data-pointer="/works/1/id"');
+  const highlights = html.indexOf(
+    '<fieldset class="studio-list" data-pointer="/works/1/highlights"',
+  );
+  assert.ok(
+    title > 0 && title < more && more < id && more < highlights,
+    'Title first, Id and Highlights under More fields',
+  );
+  assert.doesNotMatch(html, /data-pointer="\/works\/0\/title"/, 'a closed row draws no field');
+  // Compass's row carries its findings' count, said in words for a reader.
+  assert.match(
+    html,
+    /Compass<\/span><span class="studio-drawer__mark" aria-hidden="true">2<\/span><span class="studio-visually-hidden">, 2 findings/,
+  );
+  assert.match(html, /aria-label="Add to Works"/);
+});

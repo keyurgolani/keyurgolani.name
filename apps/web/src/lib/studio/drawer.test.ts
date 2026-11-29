@@ -5,6 +5,7 @@ import {
   contentRoute,
   drawerEntries,
   findFields,
+  rowFor,
   splitFields,
   type DrawerEntry,
 } from './drawer';
@@ -249,4 +250,61 @@ test('each entry holds the lists it shows and the record fields with them, as §
     without.find((each) => each.name === 'Works')!.lists.map(({ pointer }) => pointer),
     ['/works', '/signature', '/featured', '/archive', '/proof'],
   );
+});
+
+/** A placed finding at `pointer` in the portfolio, on the document's group as placeFindings puts one. */
+const placedAt = (pointer: string): PlacedFinding => ({
+  view: {
+    finding: { severity: 'blocks-publish', document: 'portfolio', pointer },
+    at: { group: 'document', field: null },
+  } as unknown as FindingView,
+  group: '',
+  field: null,
+  stale: false,
+});
+
+test('a finding inside a list item marks that row, and a nested one the row nested deepest', () => {
+  const data = {
+    ...ownerShaped(),
+    links: [{ url: 'https://example.com' }],
+    featured: ['work-2'],
+    evidence: [{ id: 'e1', type: 'award', title: 'A prize', links: [{ url: 'x' }] }],
+  };
+  const entries = drawerEntries(fieldGroups(data), [], data);
+  assert.deepEqual(rowFor(entries, '/links/0/url', data), {
+    entry: 'you',
+    row: '/links/0',
+    rows: ['/links/0'],
+  });
+  assert.deepEqual(rowFor(entries, '/featured/0', data), {
+    entry: 'works',
+    row: '/featured/0',
+    rows: ['/featured/0'],
+  });
+  // A line in a work's highlights: the work's row, then the line's.
+  assert.deepEqual(rowFor(entries, '/works/1/highlights/2', data), {
+    entry: 'works',
+    row: '/works/1/highlights/2',
+    rows: ['/works/1', '/works/1/highlights/2'],
+  });
+  // A work a section names is still Works' row: its home comes first.
+  assert.equal(rowFor(entries, '/works/0/title', data)?.entry, 'works');
+  // A record a section names: its row there, then the rows inside the record.
+  assert.deepEqual(rowFor(entries, '/evidence/0/links/0/url', data), {
+    entry: 'section:at-a-glance',
+    row: '/evidence/0/links/0',
+    rows: ['/sections/1/items/0', '/evidence/0/links/0'],
+  });
+  // A section's own field is in no row.
+  assert.equal(rowFor(entries, '/sections/3/body', data), null);
+  // Findings count on the entry whose row holds them: Featured's on Works, not You.
+  const placed = drawerEntries(
+    fieldGroups(data),
+    [placedAt('/featured/0'), placedAt('/evidence/0/title')],
+    data,
+  );
+  const count = (name: string) => placed.find((each) => each.name === name)!.findings.length;
+  assert.equal(count('You'), 0);
+  assert.equal(count('Works'), 1);
+  assert.equal(count('At a glance'), 1);
 });

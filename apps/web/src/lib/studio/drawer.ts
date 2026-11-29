@@ -153,6 +153,36 @@ export function drawerEntries(
   placed: readonly PlacedFinding[],
   data: unknown,
 ): readonly DrawerEntry[] {
+  const entries = entriesByGroup(groups, placed, data);
+  // A finding in a list's row counts on the entry whose list holds that row (§5.4.5): Featured's
+  // on Works, a piece of evidence's on the section that names it. A finding whose item is gone
+  // stays where the document's own notes are.
+  const homes = new Map<PlacedFinding, string>();
+  for (const finding of placed) {
+    const { view } = finding;
+    if (view.finding.document !== 'portfolio' || typeof view.finding.pointer !== 'string') continue;
+    if (finding.group === '' && view.at?.group !== 'document') continue;
+    const home = rowFor(entries, view.finding.pointer, data);
+    if (home) homes.set(finding, home.entry);
+  }
+  if (homes.size === 0) return entries;
+  return entries.map((entry) => ({
+    ...entry,
+    findings: [
+      ...entry.findings.filter((finding) => (homes.get(finding) ?? entry.key) === entry.key),
+      ...[...homes]
+        .filter(([finding, key]) => key === entry.key && !entry.findings.includes(finding))
+        .map(([finding]) => finding),
+    ],
+  }));
+}
+
+/** The entries, each with the findings placed in its own groups. */
+function entriesByGroup(
+  groups: readonly FieldGroup[],
+  placed: readonly PlacedFinding[],
+  data: unknown,
+): readonly DrawerEntry[] {
   const byKey = new Map(groups.map((group) => [group.key, group]));
   const you = ['document', 'identity', 'meta'].flatMap((key) => {
     const group = byKey.get(key);
@@ -209,6 +239,87 @@ export function drawerEntries(
   return entries;
 }
 
+/** Where a finding is among an entry's list rows: its entry, its deepest row, and every row to open. */
+export interface RowPlace {
+  readonly entry: string;
+  /** The row nested deepest that holds it. */
+  readonly row: string;
+  /** Each row that opens on the way to it, the outermost first. */
+  readonly rows: readonly string[];
+}
+
+/** A JSON pointer's raw segments. */
+const segments = (pointer: string): string[] => (pointer === '' ? [] : pointer.slice(1).split('/'));
+
+const isIndex = (segment: string | undefined): segment is string =>
+  segment !== undefined && /^\d+$/.test(segment);
+
+/** The rows inside an item at `item`, down to `pointer`: each place a list's index is. */
+function rowsWithin(item: string, pointer: string): string[] {
+  const rest = segments(pointer).slice(segments(item).length);
+  const rows: string[] = [];
+  let at = item;
+  for (const segment of rest) {
+    at = `${at}/${segment}`;
+    if (isIndex(segment)) rows.push(at);
+  }
+  return rows;
+}
+
+/** The list that holds each kind of record a section names. */
+const RECORDS: Readonly<Record<string, string>> = {
+  works: 'works',
+  evidence: 'evidence',
+  chronology: 'chronology',
+};
+
+/**
+ * The row a finding at `pointer` is in, nested deepest: a row of one of an entry's lists, or of
+ * a list inside it; for a record a section names (works, evidence, chronology), the section's
+ * row, then the rows inside the record. A record's own list (Works') comes before a section that
+ * names it. Null when no list holds it.
+ */
+export function rowFor(
+  entries: readonly DrawerEntry[],
+  pointer: string,
+  data: unknown,
+): RowPlace | null {
+  let best: { entry: string; list: string } | null = null;
+  for (const entry of entries) {
+    for (const { pointer: list } of entry.lists) {
+      if (!pointer.startsWith(`${list}/`) || !isIndex(segments(pointer)[segments(list).length]))
+        continue;
+      if (!best || list.length > best.list.length) best = { entry: entry.key, list };
+    }
+  }
+  if (best) {
+    const first = `${best.list}/${segments(pointer)[segments(best.list).length]}`;
+    const rows = [first, ...rowsWithin(first, pointer)];
+    return { entry: best.entry, row: rows.at(-1)!, rows };
+  }
+  // A record a section names: its row in the first section that names it.
+  const [kind, index] = segments(pointer);
+  if (!kind || !RECORDS[kind] || !isIndex(index) || !isRecord(data)) return null;
+  const records = data[kind];
+  const record = Array.isArray(records) ? records[Number(index)] : undefined;
+  const id = isRecord(record) && typeof record.id === 'string' ? record.id : null;
+  if (!id || !Array.isArray(data.sections)) return null;
+  const item = `/${kind}/${index}`;
+  for (const entry of entries) {
+    for (const { pointer: list } of entry.lists) {
+      const match = /^\/sections\/(\d+)\/items$/.exec(list);
+      if (!match) continue;
+      const section = data.sections[Number(match[1])];
+      if (!isRecord(section) || RECORDS[String(section.kind)] !== kind) continue;
+      const at = Array.isArray(section.items) ? section.items.indexOf(id) : -1;
+      if (at < 0) continue;
+      const rows = [`${list}/${at}`, ...rowsWithin(item, pointer)];
+      return { entry: entry.key, row: rows.at(-1)!, rows };
+    }
+  }
+  return null;
+}
+
 /** An entry's fields: the most-used first, the rest under More fields. */
 export function splitFields(group: FieldGroup): {
   readonly first: readonly BoundField[];
@@ -245,30 +356,68 @@ export function contentFragment(route: ContentRoute): string {
 /** How many fields Find a field lists at most. */
 const FIND_MAX = 20;
 
+/** A field inside a list item, for Find a field: list-rows.ts's itemFields() lists them. */
+export interface ItemField {
+  readonly entry: string;
+  readonly pointer: string;
+  readonly label: string;
+  readonly value: string;
+  /** Its row's summary, which a result reads as its place. */
+  readonly place: string;
+  /** Each row that opens on the way to it, the outermost first. */
+  readonly rows: readonly string[];
+}
+
+/** A field Find a field found: its entry, the field, its place as read, and the rows to open. */
+export interface FoundField {
+  readonly entry: string;
+  readonly pointer: string;
+  readonly label: string;
+  readonly place: string;
+  readonly rows: readonly string[];
+}
+
 /**
  * Find a field: the fields whose label and value hold every word of `query`, each word the
- * start of one of theirs, in the drawer's order, with the entry each is in.
+ * start of one of theirs, in the drawer's order, with the entry each is in; an entry's own
+ * fields first, then the fields inside its lists' items, each placed by its row.
  */
 export function findFields(
   entries: readonly DrawerEntry[],
   query: string,
-): readonly { entry: string; pointer: string; label: string; place: string }[] {
+  items: readonly ItemField[] = [],
+): readonly FoundField[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
-  const found: { entry: string; pointer: string; label: string; place: string }[] = [];
+  const matches = (label: string, value: string) => {
+    const own = `${label} ${value}`.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    return words.every((word) => own.some((each) => each.startsWith(word)));
+  };
+  const found: FoundField[] = [];
   for (const entry of entries) {
     for (const group of entry.groups) {
       for (const field of group.fields) {
-        const own = `${field.spec.label} ${field.value}`.toLowerCase().split(/[^\p{L}\p{N}]+/u);
-        if (!words.every((word) => own.some((each) => each.startsWith(word)))) continue;
+        if (!matches(field.spec.label, field.value)) continue;
         found.push({
           entry: entry.key,
           pointer: field.pointer,
           label: field.spec.label,
           place: entry.name,
+          rows: [],
         });
         if (found.length >= FIND_MAX) return found;
       }
+    }
+    for (const item of items) {
+      if (item.entry !== entry.key || !matches(item.label, item.value)) continue;
+      found.push({
+        entry: item.entry,
+        pointer: item.pointer,
+        label: item.label,
+        place: item.place,
+        rows: item.rows,
+      });
+      if (found.length >= FIND_MAX) return found;
     }
   }
   return found;

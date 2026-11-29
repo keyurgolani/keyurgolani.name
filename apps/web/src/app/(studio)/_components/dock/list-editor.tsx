@@ -1,29 +1,54 @@
 'use client';
 
-import { useEffect, useId, useRef, type DragEvent, type KeyboardEvent } from 'react';
-import { shapeAt, type ContentShape, type RefTarget, type Shape } from '~/lib/studio/content-shape';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react';
+import {
+  shapeAt,
+  type ContentShape,
+  type RefTarget,
+  type Shape,
+  type ShapeField,
+} from '~/lib/studio/content-shape';
 import type { SourceDocument } from '~/lib/studio/documents';
 import type { DrawerList } from '~/lib/studio/drawer';
 import {
   addItem,
+  addRecord,
   insertItem,
   moveItem,
+  namesItsId,
+  referrerLine,
+  referrers,
   refChoices,
   removeItem,
   rowSummary,
+  setTitle,
   setValue,
   type ListEdit,
 } from '~/lib/studio/list-edits';
+import { recordAt, splitShape, valueAt } from '~/lib/studio/list-rows';
 import { Icon } from '../split/icons';
 
 // One editor for every list in the portfolio (Studio v1.1, §5.4.5), built from the content
-// schema's description. A text list is one line per item: Enter adds the next line, Backspace on
-// an empty one removes it. A reference list shows the items it names by title, never by id, and
-// adds from a chooser of the items not listed, so it can't name one that doesn't exist. Every row
-// has Move up, Move down and Remove, buttons named for the item, and a drag handle for a pointer
-// alone, since the buttons are the keyboard's way. Remove asks nothing: Undo brings it back. Each
-// add, remove, move or line is one edit of the document's text, its comments kept. It imports
-// nothing of the owner's adapter or transport, so Demo renders it too.
+// schema's description, at every depth. A text list is one line per item: Enter adds the next
+// line, Backspace on an empty one removes it. A reference list shows the items it names by title,
+// never by id, and adds from a chooser of the items not listed, so it can't name one that doesn't
+// exist; a section's reference list opens the record each row names, in place, and its chooser
+// can make a new one. An item list's rows are one-line summaries; opening one shows its fields,
+// the most-used first and the rest under More fields, a list inside it this editor again. Every
+// row has Move up, Move down and Remove, buttons named for the item, and a drag handle for a
+// pointer alone, since the buttons are the keyboard's way. Remove asks nothing, unless other lists
+// point at the item: then the row says so, with Remove anyway. Each add, remove, move or field is
+// one edit of the document's text, its comments kept. It imports nothing of the owner's adapter
+// or transport, so Demo renders it too.
 
 /** What a reference names, as a chooser says one. */
 const TARGET_WORDS: Readonly<Record<RefTarget, string>> = {
@@ -39,71 +64,138 @@ const TARGET_NONE: Readonly<Record<RefTarget, string>> = {
   chronology: 'There are no chronology entries yet',
 };
 
+/** Where each kind of record lives, and how a line about who points at one names it. */
+const RECORD_LISTS: Readonly<
+  Record<string, { to: RefTarget; what: 'work' | 'evidence' | 'chronology entry' }>
+> = {
+  '/works': { to: 'work', what: 'work' },
+  '/evidence': { to: 'evidence', what: 'evidence' },
+  '/chronology': { to: 'chronology', what: 'chronology entry' },
+};
+const RECORD_HOME: Readonly<Record<RefTarget, string>> = {
+  work: '/works',
+  evidence: '/evidence',
+  chronology: '/chronology',
+};
+
+/** The chooser's value for a new record: never an id, which is lower-case letters and digits. */
+const NEW_RECORD = '+new';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** The value at a JSON pointer in `data`, or undefined. */
-function valueAt(data: unknown, pointer: string): unknown {
-  if (pointer === '') return data;
-  let at = data;
-  for (const raw of pointer.slice(1).split('/')) {
-    const segment = raw.replace(/~1/g, '/').replace(/~0/g, '~');
-    if (Array.isArray(at)) at = at[Number(segment)];
-    else if (isRecord(at)) at = at[segment];
-    else return undefined;
-  }
-  return at;
+/** The id a field's pointer becomes, as a control's id. */
+const idFor = (pointer: string) =>
+  `studio-field-${pointer.slice(1).replace(/[^A-Za-z0-9_-]/g, '-')}`;
+
+/** What the drawer shares with every editor in an entry: open rows, their marks, the shapes. */
+export interface ListRows {
+  readonly content: ContentShape | null;
+  /** The rows open, by pointer. */
+  readonly open: ReadonlySet<string>;
+  readonly setOpen: (row: string, open: boolean) => void;
+  /** Open rows follow their items: each index in `list` mapped, or null when it's gone. */
+  readonly remap: (list: string, map: (index: number) => number | null) => void;
+  /** Findings in each row, a row counting those nested inside it. */
+  readonly marks: ReadonlyMap<string, number>;
 }
+
+export const ListRowsContext = createContext<ListRows>({
+  content: null,
+  open: new Set(),
+  setOpen: () => {},
+  remap: () => {},
+  marks: new Map(),
+});
 
 /** Which control of which row takes focus once the edit it follows has rendered. */
 interface Landing {
   readonly index: number;
-  readonly control: 'line' | 'up' | 'down' | 'remove' | 'add';
+  readonly control: 'line' | 'up' | 'down' | 'remove' | 'add' | 'field' | 'open' | 'keep';
   /** For a line: its caret at the end, as Backspace leaves it. */
   readonly end?: boolean;
 }
 
-type Props = {
+/** Each index after a move from `from` to `to`. */
+const moved = (from: number, to: number) => (index: number) => {
+  if (index === from) return to;
+  if (from < to && index > from && index <= to) return index - 1;
+  if (to < from && index >= to && index < from) return index + 1;
+  return index;
+};
+
+/** Each index after the item at `gone` goes. */
+const removed = (gone: number) => (index: number) =>
+  index === gone ? null : index > gone ? index - 1 : index;
+
+type Edit = {
   /** The portfolio document as text, which every edit changes. */
   document: SourceDocument;
   /** The same document, read. */
   data: unknown;
+  readOnly: boolean;
+  onEdit: (sourceText: string) => void;
+};
+
+type Props = Edit & {
   /** The list's place in the document, whether or not the document holds it yet. */
   pointer: string;
   label: string;
   /** The list's shape: what its items are. */
   shape: Extract<Shape, { kind: 'list' }>;
-  readOnly: boolean;
-  onEdit: (sourceText: string) => void;
 };
 
 export function ListEditor({ document, data, pointer, label, shape, readOnly, onEdit }: Props) {
   const ids = useId();
+  const rows = useContext(ListRowsContext);
   const root = useRef<HTMLFieldSetElement | null>(null);
   const landing = useRef<Landing | null>(null);
   const dragged = useRef<number | null>(null);
+  // A row whose item other lists point at, asking before it goes.
+  const [asking, setAsking] = useState<{ index: number; line: string } | null>(null);
   const value = valueAt(data, pointer);
   const items: readonly unknown[] = Array.isArray(value) ? value : [];
   const of = shape.of;
   const to = of.kind === 'ref' ? of.to : null;
+  // A section's records: each row opens the record it names, and the chooser makes new ones.
+  const sectionRecords = to !== null && /^\/sections\/\d+\/items$/.test(pointer);
+  const recordShape =
+    sectionRecords && rows.content ? shapeAt(rows.content, data, `${RECORD_HOME[to!]}/0`) : null;
+  const records = RECORD_LISTS[pointer];
   const choices = to ? refChoices(data, to) : [];
   const titleOf = (id: unknown) =>
     choices.find((choice) => choice.id === id)?.title ??
     `No ${to ? TARGET_WORDS[to] : 'item'} named ${String(id)}`;
 
-  // Focus follows the edit: the moved item's button, the next line, the row after a removal.
+  // Focus follows the edit: the moved item's button, the next line, the row after a removal, a
+  // new row's first field. Each looks in this list's own rows, never a list inside one.
   useEffect(() => {
     const next = landing.current;
     const fieldset = root.current;
     if (!next || !fieldset) return;
     landing.current = null;
+    const own = (selector: string) => fieldset.querySelector<HTMLElement>(selector);
+    const add = () => own(':scope > [data-control="add"]');
+    const row = own(`:scope > .studio-list__rows > [data-item="${next.index}"]`);
     const target =
       next.control === 'add'
-        ? fieldset.querySelector<HTMLElement>('[data-control="add"]')
-        : (fieldset.querySelector<HTMLElement>(
-            `[data-item="${next.index}"] [data-control="${next.control}"]`,
-          ) ?? fieldset.querySelector<HTMLElement>('[data-control="add"]'));
+        ? add()
+        : !row
+          ? add()
+          : next.control === 'field'
+            ? row.querySelector<HTMLElement>(
+                ':scope > .studio-list__item :is(input, textarea, select)',
+              )
+            : next.control === 'keep'
+              ? row.querySelector<HTMLElement>(
+                  ':scope > .studio-list__notice [data-control="keep"]',
+                )
+              : next.control === 'line' || next.control === 'open'
+                ? row.querySelector<HTMLElement>(`:scope > [data-control="${next.control}"]`)
+                : row.querySelector<HTMLElement>(
+                    `:scope > .studio-list__controls > [data-control="${next.control}"]`,
+                  );
     if (!target) return;
     target.focus();
     if (next.end && target instanceof HTMLInputElement)
@@ -111,32 +203,78 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
   });
 
   const apply = (edit: ListEdit, next: Landing | null) => {
-    if (!edit.ok || edit.sourceText === document.sourceText) return;
+    if (!edit.ok || edit.sourceText === document.sourceText) return false;
     landing.current = next;
     onEdit(edit.sourceText);
+    return true;
   };
   const at = (index: number) => `${pointer}/${index}`;
   /** Moves an item; focus follows it to `control`, or stays put for a pointer's drag. */
   const move = (from: number, index: number, control: Landing['control'] | null) => {
     if (readOnly || index < 0 || index >= items.length || from === index) return;
-    apply(moveItem(document, pointer, from, index), control ? { index, control } : null);
+    if (apply(moveItem(document, pointer, from, index), control ? { index, control } : null)) {
+      rows.remap(pointer, moved(from, index));
+      setAsking(null);
+    }
   };
-  const remove = (index: number) => {
-    if (readOnly) return;
+  const removeNow = (index: number) => {
     const left = items.length - 1;
-    apply(
+    const done = apply(
       removeItem(document, at(index)),
       left === 0
         ? { index: 0, control: 'add' }
         : { index: Math.min(index, left - 1), control: 'remove' },
     );
+    if (done) {
+      rows.remap(pointer, removed(index));
+      setAsking(null);
+    }
+  };
+  const remove = (index: number) => {
+    if (readOnly) return;
+    // A record other lists point at says so first (§5.4.5): the findings flag what's left after.
+    const item = items[index];
+    const id = isRecord(item) && typeof item.id === 'string' ? item.id : null;
+    const found = records && id ? referrers(data, id) : [];
+    if (records && found.length > 0) {
+      landing.current = { index, control: 'keep' };
+      setAsking({ index, line: referrerLine(found, records.what) });
+      return;
+    }
+    removeNow(index);
+  };
+  const add = () => {
+    if (readOnly) return;
+    const index = items.length;
+    if (of.kind === 'text') {
+      apply(addItem(document, pointer, of, data), { index, control: 'line' });
+      return;
+    }
+    if (apply(addItem(document, pointer, of, data), { index, control: 'field' }))
+      rows.setOpen(at(index), true);
+  };
+  const choose = (id: string) => {
+    if (readOnly || id === '' || !to) return;
+    const index = items.length;
+    if (id === NEW_RECORD) {
+      if (!recordShape) return;
+      if (
+        apply(addRecord(document, pointer, RECORD_HOME[to], recordShape, data), {
+          index,
+          control: 'field',
+        })
+      )
+        rows.setOpen(at(index), true);
+      return;
+    }
+    apply(addItem(document, pointer, of, data, id), { index, control: 'add' });
   };
 
   const nameOf = (item: unknown, index: number): string => {
     if (to) return titleOf(item);
     const summary = rowSummary(item, of);
     if (summary !== '') return summary;
-    return of.kind === 'text' ? `line ${index + 1}` : `item ${index + 1}`;
+    return of.kind === 'text' ? `line ${index + 1}` : `${label} ${index + 1}`;
   };
 
   const lineKeys = (index: number, line: string) => (event: KeyboardEvent<HTMLInputElement>) => {
@@ -165,6 +303,7 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
     dragged.current = null;
     if (from === null) return;
     event.preventDefault();
+    event.stopPropagation();
     move(from, index, null);
   };
 
@@ -188,12 +327,20 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
           {items.map((item, index) => {
             const name = nameOf(item, index);
             const line = typeof item === 'string' ? item : '';
+            const row = at(index);
+            const record = sectionRecords ? recordAt(data, pointer, item) : null;
+            const opens = of.kind === 'object' || record !== null;
+            const open = opens && rows.open.has(row);
+            const marks = rows.marks.get(row) ?? 0;
+            const body = `${ids}-row-${index}`;
             return (
               <li
                 // Rows are places in the list: an item moved is another row's now.
                 key={index}
                 className="studio-list__row"
                 data-item={index}
+                data-pointer={row}
+                data-open={open ? '' : undefined}
                 onDragOver={(event) => {
                   if (dragged.current !== null) event.preventDefault();
                 }}
@@ -204,11 +351,12 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
                   aria-hidden="true"
                   draggable={!readOnly}
                   onDragStart={(event) => {
+                    event.stopPropagation();
                     dragged.current = index;
                     event.dataTransfer.effectAllowed = 'move';
                     event.dataTransfer.setData('text/plain', name);
-                    const row = event.currentTarget.closest('li');
-                    if (row) event.dataTransfer.setDragImage(row, 16, 16);
+                    const li = event.currentTarget.closest('li');
+                    if (li) event.dataTransfer.setDragImage(li, 16, 16);
                   }}
                   onDragEnd={() => {
                     dragged.current = null;
@@ -226,12 +374,47 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
                     value={line}
                     readOnly={readOnly}
                     onChange={(event) =>
-                      apply(setValue(document, at(index), event.currentTarget.value), null)
+                      apply(setValue(document, row, event.currentTarget.value), null)
                     }
                     onKeyDown={lineKeys(index, line)}
                   />
+                ) : opens ? (
+                  <button
+                    type="button"
+                    className="studio-list__open"
+                    data-control="open"
+                    aria-expanded={open}
+                    aria-controls={open ? body : undefined}
+                    onClick={() => rows.setOpen(row, !open)}
+                  >
+                    <Icon name={open ? 'chevD' : 'chevR'} className="studio-list__chevron" />
+                    <span className="studio-list__title">{name}</span>
+                    {marks > 0 ? (
+                      <>
+                        <span className="studio-drawer__mark" aria-hidden="true">
+                          {marks}
+                        </span>
+                        <span className="studio-visually-hidden">
+                          , {marks} {marks === 1 ? 'finding' : 'findings'}
+                        </span>
+                      </>
+                    ) : null}
+                  </button>
                 ) : (
-                  <span className="studio-list__title">{name}</span>
+                  <span className="studio-list__title">
+                    {name}
+                    {marks > 0 ? (
+                      <>
+                        {' '}
+                        <span className="studio-drawer__mark" aria-hidden="true">
+                          {marks}
+                        </span>
+                        <span className="studio-visually-hidden">
+                          , {marks} {marks === 1 ? 'finding' : 'findings'}
+                        </span>
+                      </>
+                    ) : null}
+                  </span>
                 )}
                 <span className="studio-list__controls">
                   <button
@@ -268,6 +451,52 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
                     <Icon name="close" />
                   </button>
                 </span>
+                {asking?.index === index ? (
+                  <div className="studio-list__notice" role="group" aria-label={`Remove ${name}?`}>
+                    <p>{asking.line}.</p>
+                    <button
+                      type="button"
+                      className="studio-button studio-button--quiet"
+                      onClick={() => removeNow(index)}
+                    >
+                      Remove anyway
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-button studio-button--quiet"
+                      data-control="keep"
+                      onClick={() => {
+                        landing.current = { index, control: 'remove' };
+                        setAsking(null);
+                      }}
+                    >
+                      Keep it
+                    </button>
+                  </div>
+                ) : null}
+                {open ? (
+                  <div id={body} className="studio-list__item">
+                    {record && recordShape?.kind === 'object' ? (
+                      <ItemFields
+                        document={document}
+                        data={data}
+                        pointer={record}
+                        shape={recordShape}
+                        readOnly={readOnly}
+                        onEdit={onEdit}
+                      />
+                    ) : of.kind === 'object' ? (
+                      <ItemFields
+                        document={document}
+                        data={data}
+                        pointer={row}
+                        shape={of}
+                        readOnly={readOnly}
+                        onEdit={onEdit}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             );
           })}
@@ -281,20 +510,13 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
           aria-label={`Add to ${label}`}
           data-control="add"
           value=""
-          disabled={readOnly || offered.length === 0}
-          onChange={(event) => {
-            const id = event.currentTarget.value;
-            if (id === '' || readOnly) return;
-            apply(addItem(document, pointer, of, data, id), {
-              index: items.length,
-              control: 'add',
-            });
-          }}
+          disabled={readOnly || (offered.length === 0 && !recordShape)}
+          onChange={(event) => choose(event.currentTarget.value)}
         >
           <option value="">
-            {choices.length === 0
+            {choices.length === 0 && !recordShape
               ? TARGET_NONE[to]
-              : offered.length === 0
+              : offered.length === 0 && !recordShape
                 ? `Every ${TARGET_WORDS[to]} is listed`
                 : `Add a ${TARGET_WORDS[to]}…`}
           </option>
@@ -303,89 +525,167 @@ export function ListEditor({ document, data, pointer, label, shape, readOnly, on
               {choice.title}
             </option>
           ))}
+          {recordShape ? <option value={NEW_RECORD}>{`New ${TARGET_WORDS[to]}`}</option> : null}
         </select>
-      ) : of.kind === 'text' ? (
+      ) : (
         <button
           type="button"
           className="studio-button studio-button--quiet studio-list__add"
-          aria-label={`Add a line to ${label}`}
+          aria-label={of.kind === 'text' ? `Add a line to ${label}` : `Add to ${label}`}
           data-control="add"
           aria-disabled={readOnly ? true : undefined}
-          onClick={() => {
-            if (readOnly) return;
-            apply(addItem(document, pointer, of, data), { index: items.length, control: 'line' });
-          }}
+          onClick={add}
         >
           <Icon name="plus" />
-          Add a line
+          {of.kind === 'text' ? 'Add a line' : `Add to ${label}`}
         </button>
-      ) : null}
+      )}
     </fieldset>
   );
 }
 
-/** A record's field beside an entry's lists: a reference by title, or a line of text. */
-function RecordField({
+/** An open row's fields: the most-used first, the rest under More fields (§5.4.1, §5.4.5). */
+function ItemFields({
   document,
   data,
   pointer,
-  label,
   shape,
   readOnly,
   onEdit,
-}: Omit<Props, 'shape'> & { shape: Shape }) {
-  const id = `studio-field-${pointer.slice(1).replace(/[^A-Za-z0-9_-]/g, '-')}`;
+}: Edit & { pointer: string; shape: Extract<Shape, { kind: 'object' }> }) {
+  const { first, more } = splitShape(shape);
+  const field = (each: ShapeField) => (
+    <ShapeValue
+      key={each.key}
+      document={document}
+      data={data}
+      pointer={`${pointer}/${each.key}`}
+      field={each}
+      readOnly={readOnly}
+      onEdit={onEdit}
+    />
+  );
+  return (
+    <div className="studio-list__fields">
+      {first.map(field)}
+      {more.length > 0 ? (
+        <details className="studio-drawer__more">
+          <summary>More fields</summary>
+          <div className="studio-list__fields">{more.map(field)}</div>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * One field drawn from its shape: a line or a box of text, a choice, a number, a switch, a
+ * reference by title, an id (a referenced one asking before it's renamed), an object's fields,
+ * or a list, with this editor again.
+ */
+function ShapeValue({
+  document,
+  data,
+  pointer,
+  field,
+  readOnly,
+  onEdit,
+}: Edit & { pointer: string; field: ShapeField }) {
+  const { shape } = field;
+  const label = `${field.label}${field.required ? ' (required)' : ''}`;
+  const id = idFor(pointer);
   const value = valueAt(data, pointer);
-  const text = typeof value === 'string' ? value : '';
-  const set = (next: string) => {
-    const edit = setValue(document, pointer, next === '' ? null : next);
+  const text = typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
+  const item = pointer.slice(0, pointer.lastIndexOf('/'));
+  // Whether this title is a new item's first, which names its id once it's committed.
+  const naming = useRef(false);
+  const set = (next: string | number | boolean | null) => {
+    const edit = setValue(document, pointer, next);
     if (edit.ok && edit.sourceText !== document.sourceText) onEdit(edit.sourceText);
   };
-  if (shape.kind === 'ref') {
-    const choices = refChoices(data, shape.to);
-    return (
-      <div className="studio-fields__field studio-list__record" data-pointer={pointer}>
+
+  switch (shape.kind) {
+    case 'list':
+      return (
+        <ListEditor
+          document={document}
+          data={data}
+          pointer={pointer}
+          label={field.label}
+          shape={shape}
+          readOnly={readOnly}
+          onEdit={onEdit}
+        />
+      );
+    case 'object':
+      return (
+        <fieldset className="studio-list__object" data-pointer={pointer}>
+          <legend className="studio-label">{label}</legend>
+          {shape.fields
+            .filter((each) => each.shape.kind !== 'file')
+            .map((each) => (
+              <ShapeValue
+                key={each.key}
+                document={document}
+                data={data}
+                pointer={`${pointer}/${each.key}`}
+                field={each}
+                readOnly={readOnly}
+                onEdit={onEdit}
+              />
+            ))}
+        </fieldset>
+      );
+    case 'id':
+      return (
+        <IdValue
+          document={document}
+          data={data}
+          pointer={pointer}
+          label={label}
+          readOnly={readOnly}
+          onEdit={onEdit}
+        />
+      );
+    case 'file':
+      return null;
+    default:
+      break;
+  }
+  return (
+    <div className="studio-fields__field" data-pointer={pointer}>
+      {shape.kind === 'switch' ? (
+        <label className="studio-list__switch" htmlFor={id}>
+          <input
+            id={id}
+            type="checkbox"
+            checked={value === true}
+            disabled={readOnly}
+            onChange={(event) => set(event.currentTarget.checked)}
+          />
+          {label}
+        </label>
+      ) : (
         <label className="studio-label" htmlFor={id}>
           {label}
         </label>
-        <select
-          id={id}
-          className="studio-input"
-          value={text}
-          disabled={readOnly}
-          onChange={(event) => set(event.currentTarget.value)}
-        >
-          <option value="">None</option>
-          {choices.map((choice) => (
-            <option key={choice.id} value={choice.id}>
-              {choice.title}
-            </option>
-          ))}
-          {text !== '' && !choices.some((choice) => choice.id === text) ? (
-            <option value={text}>
-              No {TARGET_WORDS[shape.to]} named {text}
-            </option>
-          ) : null}
-        </select>
-      </div>
-    );
-  }
-  if (shape.kind !== 'text') return null;
-  return (
-    <div className="studio-fields__field studio-list__record" data-pointer={pointer}>
-      <label className="studio-label" htmlFor={id}>
-        {label}
-      </label>
-      {shape.long ? (
+      )}
+      {shape.kind === 'text' && shape.long ? (
         <textarea
           id={id}
           className="studio-fields__long"
           rows={4}
           value={text}
           readOnly={readOnly}
-          onChange={(event) => set(event.currentTarget.value)}
+          onChange={(event) =>
+            set(
+              event.currentTarget.value === '' && !field.required
+                ? null
+                : event.currentTarget.value,
+            )
+          }
         />
-      ) : (
+      ) : shape.kind === 'text' ? (
         <input
           id={id}
           className="studio-input"
@@ -393,17 +693,197 @@ function RecordField({
           autoComplete="off"
           value={text}
           readOnly={readOnly}
-          onChange={(event) => set(event.currentTarget.value)}
+          onFocus={() => {
+            naming.current =
+              (field.key === 'title' || field.key === 'name') &&
+              namesItsId(valueAt(data, item), field.key);
+          }}
+          onChange={(event) =>
+            set(
+              event.currentTarget.value === '' && !field.required
+                ? null
+                : event.currentTarget.value,
+            )
+          }
+          onBlur={(event) => {
+            if (!naming.current || readOnly) return;
+            naming.current = false;
+            const title = event.currentTarget.value;
+            if (title.trim() === '') return;
+            const edit = setTitle(document, item, field.key, title, data);
+            if (edit.ok && edit.sourceText !== document.sourceText) onEdit(edit.sourceText);
+          }}
         />
-      )}
+      ) : shape.kind === 'choice' ? (
+        <select
+          id={id}
+          className="studio-input"
+          value={text}
+          disabled={readOnly}
+          onChange={(event) =>
+            set(event.currentTarget.value === '' ? null : event.currentTarget.value)
+          }
+        >
+          {field.required && text !== '' ? null : <option value="">Left out</option>}
+          {shape.options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+          {text !== '' && !shape.options.includes(text) ? (
+            <option value={text}>{text}</option>
+          ) : null}
+        </select>
+      ) : shape.kind === 'number' ? (
+        <input
+          id={id}
+          className="studio-input"
+          type="number"
+          inputMode="decimal"
+          value={text}
+          readOnly={readOnly}
+          onChange={(event) => {
+            const next = event.currentTarget.value;
+            if (next === '') set(null);
+            else if (Number.isFinite(Number(next))) set(Number(next));
+          }}
+        />
+      ) : shape.kind === 'ref' ? (
+        <RefSelect id={id} data={data} to={shape.to} value={text} readOnly={readOnly} onSet={set} />
+      ) : null}
+    </div>
+  );
+}
+
+/** A reference to one item, chosen by title: None, or an item the document holds. */
+function RefSelect({
+  id,
+  data,
+  to,
+  value,
+  readOnly,
+  onSet,
+}: {
+  id: string;
+  data: unknown;
+  to: RefTarget;
+  value: string;
+  readOnly: boolean;
+  onSet: (value: string | null) => void;
+}) {
+  const choices = refChoices(data, to);
+  return (
+    <select
+      id={id}
+      className="studio-input"
+      value={value}
+      disabled={readOnly}
+      onChange={(event) =>
+        onSet(event.currentTarget.value === '' ? null : event.currentTarget.value)
+      }
+    >
+      <option value="">None</option>
+      {choices.map((choice) => (
+        <option key={choice.id} value={choice.id}>
+          {choice.title}
+        </option>
+      ))}
+      {value !== '' && !choices.some((choice) => choice.id === value) ? (
+        <option value={value}>
+          No {TARGET_WORDS[to]} named {value}
+        </option>
+      ) : null}
+    </select>
+  );
+}
+
+/**
+ * An item's id, under More fields: kept as typed until it's committed (a blur, or Enter), and
+ * when other lists point at the id, the row says so before it's renamed, with Rename anyway.
+ */
+function IdValue({
+  document,
+  data,
+  pointer,
+  label,
+  readOnly,
+  onEdit,
+}: Edit & { pointer: string; label: string }) {
+  const id = idFor(pointer);
+  const held = valueAt(data, pointer);
+  const saved = typeof held === 'string' ? held : '';
+  const [typed, setTyped] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
+  const shown = typed ?? saved;
+  const what = RECORD_LISTS[pointer.replace(/\/\d+\/id$/, '')]?.what;
+  const rename = () => {
+    const edit = setValue(document, pointer, shown);
+    setTyped(null);
+    setAsking(null);
+    if (edit.ok && edit.sourceText !== document.sourceText) onEdit(edit.sourceText);
+  };
+  const commit = () => {
+    if (typed === null || typed === saved || readOnly) {
+      setTyped(null);
+      return;
+    }
+    const found = saved !== '' ? referrers(data, saved) : [];
+    if (what && found.length > 0) {
+      setAsking(referrerLine(found, what));
+      return;
+    }
+    rename();
+  };
+  return (
+    <div className="studio-fields__field" data-pointer={pointer}>
+      <label className="studio-label" htmlFor={id}>
+        {label}
+      </label>
+      <input
+        id={id}
+        className="studio-input"
+        type="text"
+        autoComplete="off"
+        spellCheck={false}
+        value={shown}
+        readOnly={readOnly}
+        onChange={(event) => {
+          setTyped(event.currentTarget.value);
+          setAsking(null);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          }
+        }}
+      />
+      {asking ? (
+        <div className="studio-list__notice" role="group" aria-label={`Rename ${saved}?`}>
+          <p>{asking}.</p>
+          <button type="button" className="studio-button studio-button--quiet" onClick={rename}>
+            Rename anyway
+          </button>
+          <button
+            type="button"
+            className="studio-button studio-button--quiet"
+            onClick={() => {
+              setTyped(null);
+              setAsking(null);
+            }}
+          >
+            Keep it
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
 /**
  * An entry's lists and the record fields with them, each drawn from its shape: a list by the
- * list editor, a reference or a line of text as a field. An item list's rows and an object's
- * fields open in the next step (Task 7's).
+ * list editor; a reference, a line of text or an object's fields as fields.
  */
 export function EntryLists({
   content,
@@ -412,13 +892,9 @@ export function EntryLists({
   lists,
   readOnly,
   onEdit,
-}: {
+}: Edit & {
   content: ContentShape;
-  document: SourceDocument;
-  data: unknown;
   lists: readonly DrawerList[];
-  readOnly: boolean;
-  onEdit: (sourceText: string) => void;
 }) {
   const drawn = lists.flatMap((list) => {
     const shape = shapeAt(content, data, list.pointer);
@@ -427,31 +903,22 @@ export function EntryLists({
   if (drawn.length === 0) return null;
   return (
     <div className="studio-lists">
-      {drawn.map(({ list, shape }) =>
-        shape.kind === 'list' ? (
-          <ListEditor
-            key={list.pointer}
-            document={document}
-            data={data}
-            pointer={list.pointer}
-            label={list.label}
-            shape={shape}
-            readOnly={readOnly}
-            onEdit={onEdit}
-          />
-        ) : (
-          <RecordField
-            key={list.pointer}
-            document={document}
-            data={data}
-            pointer={list.pointer}
-            label={list.label}
-            shape={shape}
-            readOnly={readOnly}
-            onEdit={onEdit}
-          />
-        ),
-      )}
+      {drawn.map(({ list, shape }) => (
+        <ShapeValue
+          key={list.pointer}
+          document={document}
+          data={data}
+          pointer={list.pointer}
+          field={{
+            key: list.pointer.slice(list.pointer.lastIndexOf('/') + 1),
+            label: list.label,
+            required: false,
+            shape,
+          }}
+          readOnly={readOnly}
+          onEdit={onEdit}
+        />
+      ))}
     </div>
   );
 }

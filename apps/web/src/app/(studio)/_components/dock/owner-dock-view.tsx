@@ -238,11 +238,13 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     held: conflictHeld,
   });
   // Text this browser kept and restored, or text a run left unwritten while another save went,
-  // saves as typed text does: nothing is left unsaved with nothing on its way to save it.
+  // saves as typed text does: nothing is left unsaved with nothing on its way to save it. A run
+  // a blur started in the same event as an edit (a new item's title naming its id) read the text
+  // from before that edit and ends 'saved' with the edit still unsaved: it saves next, too.
   const draftSaving = session.saving;
   useEffect(() => {
-    if (ready && editable && dirty && saveState.kind === 'idle' && !draftSaving)
-      autosave.current?.schedule('text');
+    const settled = saveState.kind === 'idle' || saveState.kind === 'saved';
+    if (ready && editable && dirty && settled && !draftSaving) autosave.current?.schedule('text');
   }, [ready, editable, dirty, saveState.kind, draftSaving]);
   // The failure said, until this tab's own save moves the draft on with nothing left unsaved.
   const ownVersion = session.draft !== null && ownSave(session.draft) !== null;

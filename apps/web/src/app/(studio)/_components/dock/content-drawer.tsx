@@ -1,15 +1,26 @@
 'use client';
 
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import {
   drawerEntries,
   findFields,
+  rowFor,
   type ContentRoute,
   type DrawerEntry,
 } from '~/lib/studio/drawer';
 import type { ContentShape } from '~/lib/studio/content-shape';
 import type { DocumentName, SourceDocuments, StudioDraft } from '~/lib/studio/documents';
 import { fieldGroups, readDocument, rewritesJson } from '~/lib/studio/fields';
+import { itemFields } from '~/lib/studio/list-rows';
 import {
   describeDraft,
   placeFindings,
@@ -19,7 +30,7 @@ import {
 } from '~/lib/studio/findings';
 import { CodeWords } from '../fields/code-words';
 import { StructuredFields } from '../fields/structured-fields';
-import { EntryLists } from './list-editor';
+import { EntryLists, ListRowsContext, type ListRows } from './list-editor';
 import '../fields/fields.css';
 
 // Content in the dock shell (Studio v1.1, §5.4.1): a drawer of the site's sections. Its list is
@@ -39,8 +50,13 @@ export interface DrawerHandle {
 
 type FileName = (name: DocumentName, format: 'yaml' | 'json') => string;
 
-/** What waits for the next render: a finding or a field to focus in the entry now open. */
-type Landing = { readonly kind: 'finding' } | { readonly kind: 'field'; readonly pointer: string };
+/**
+ * What waits for the next render: a finding or a field to focus in the entry now open; a field
+ * inside a list's row names the row, which takes focus when the field isn't drawn.
+ */
+type Landing =
+  | { readonly kind: 'finding' }
+  | { readonly kind: 'field'; readonly pointer: string; readonly row?: string };
 
 /**
  * Focuses `element` for this move alone (the findings line's rule): once focus leaves it, it's
@@ -121,10 +137,61 @@ export function ContentDrawer({
   const open =
     route.kind === 'entry' ? (entries.find(({ key }) => key === route.key) ?? null) : null;
   const [query, setQuery] = useState('');
-  const results = useMemo(() => findFields(entries, query), [entries, query]);
+  const items = useMemo(
+    () => (read.ok ? itemFields(entries, content, read.data) : []),
+    [entries, content, read],
+  );
+  const results = useMemo(() => findFields(entries, query, items), [entries, query, items]);
+  // The list rows open (§5.4.5), by pointer: a row opens by its button, an Add, a Fix or a find.
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(() => new Set());
+  const setOpen = useCallback((row: string, open: boolean) => {
+    setOpenRows((current) => {
+      if (current.has(row) === open) return current;
+      const next = new Set(current);
+      if (open) next.add(row);
+      else next.delete(row);
+      return next;
+    });
+  }, []);
+  const remap = useCallback((list: string, map: (index: number) => number | null) => {
+    setOpenRows((current) => {
+      const next = new Set<string>();
+      for (const row of current) {
+        if (!row.startsWith(`${list}/`)) {
+          next.add(row);
+          continue;
+        }
+        const [index, ...rest] = row.slice(list.length + 1).split('/');
+        const to = map(Number(index));
+        if (to !== null) next.add([list, String(to), ...rest].join('/'));
+      }
+      return next;
+    });
+  }, []);
+  const openAll = (rows: readonly string[]) => {
+    if (rows.length === 0) return;
+    setOpenRows((current) => new Set([...current, ...rows]));
+  };
   // What to focus once the entry asked for has rendered, and a count that asks again.
   const landing = useRef<Landing | null>(null);
   const [asked, setAsked] = useState(0);
+
+  // Each row of the open entry that holds findings, a row counting those nested inside it.
+  const marks = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (!open || !read.ok) return counts;
+    for (const { view } of open.findings) {
+      if (view.finding.document !== 'portfolio') continue;
+      const place = rowFor(entries, view.finding.pointer, read.data);
+      if (place?.entry !== open.key) continue;
+      for (const row of place.rows) counts.set(row, (counts.get(row) ?? 0) + 1);
+    }
+    return counts;
+  }, [open, entries, read]);
+  const rows = useMemo<ListRows>(
+    () => ({ content, open: openRows, setOpen, remap, marks }),
+    [content, openRows, setOpen, remap, marks],
+  );
 
   // The frame outlines the open entry's section, and nothing on the list.
   const anchor = open?.anchor ?? null;
@@ -143,9 +210,18 @@ export function ContentDrawer({
       if (first) focusForMove(first);
       return;
     }
-    const field = drawer.querySelector<HTMLElement>(
-      `[data-pointer="${CSS.escape(next.pointer)}"] :is(input, textarea, select)`,
-    );
+    const field =
+      drawer.querySelector<HTMLElement>(
+        `[data-pointer="${CSS.escape(next.pointer)}"]:is(input, textarea, select), [data-pointer="${CSS.escape(next.pointer)}"] :is(input, textarea, select)`,
+      ) ??
+      // A field the row doesn't draw: the row itself, by its open button or its first control.
+      (next.row
+        ? (drawer
+            .querySelector<HTMLElement>(`li[data-pointer="${CSS.escape(next.row)}"]`)
+            ?.querySelector<HTMLElement>(
+              ':scope > [data-control="open"], :scope > [data-control="line"], :scope > .studio-list__controls > button',
+            ) ?? null)
+        : null);
     if (!field) return;
     for (let at = field.closest('details'); at; at = at.parentElement?.closest('details') ?? null)
       at.open = true;
@@ -153,8 +229,14 @@ export function ContentDrawer({
     field.focus({ preventScroll: true });
   }, [openKey, asked]);
 
-  const go = (entry: DrawerEntry, next: Landing | null, replace = false) => {
+  const go = (
+    entry: DrawerEntry,
+    next: Landing | null,
+    replace = false,
+    rows: readonly string[] = [],
+  ) => {
     landing.current = next;
+    openAll(rows);
     setAsked((count) => count + 1);
     if (openKey !== entry.key) onRoute({ kind: 'entry', key: entry.key }, replace);
   };
@@ -177,13 +259,27 @@ export function ContentDrawer({
         const at = placed.find((each) => same(each.view));
         const entry = at ? entries.find(({ findings }) => findings.includes(at)) : undefined;
         if (!at || !entry) return false;
+        // A finding in a list's row opens that row, nested rows and all, on its field.
+        const place =
+          read.ok && view.finding.document === 'portfolio'
+            ? rowFor(entries, view.finding.pointer, read.data)
+            : null;
+        if (place && place.entry === entry.key) {
+          go(
+            entry,
+            { kind: 'field', pointer: at.field ?? view.finding.pointer, row: place.row },
+            false,
+            place.rows,
+          );
+          return true;
+        }
         go(entry, at.field ? { kind: 'field', pointer: at.field } : { kind: 'finding' });
         return true;
       },
     }),
     // go reads the open entry; the handle follows what the drawer shows now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [entries, placed, openKey],
+    [entries, placed, openKey, read],
   );
 
   if (!open) {
@@ -215,7 +311,12 @@ export function ContentDrawer({
                       className="studio-drawer__result"
                       onClick={() => {
                         setQuery('');
-                        go(entry, { kind: 'field', pointer: found.pointer });
+                        go(
+                          entry,
+                          { kind: 'field', pointer: found.pointer, row: found.rows.at(-1) },
+                          false,
+                          found.rows,
+                        );
                       }}
                     >
                       {found.place} · {found.label}
@@ -321,14 +422,16 @@ export function ContentDrawer({
         layout="entry"
         lists={
           read.ok ? (
-            <EntryLists
-              content={content}
-              document={portfolio}
-              data={read.data}
-              lists={open.lists}
-              readOnly={readOnly || rewrites}
-              onEdit={(sourceText) => onEdit('portfolio', sourceText)}
-            />
+            <ListRowsContext.Provider value={rows}>
+              <EntryLists
+                content={content}
+                document={portfolio}
+                data={read.data}
+                lists={open.lists}
+                readOnly={readOnly || rewrites}
+                onEdit={(sourceText) => onEdit('portfolio', sourceText)}
+              />
+            </ListRowsContext.Provider>
           ) : null
         }
       />
