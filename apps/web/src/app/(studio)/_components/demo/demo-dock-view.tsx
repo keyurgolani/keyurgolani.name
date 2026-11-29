@@ -4,16 +4,21 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DEMO_LOCKS_KEY, browserStorage } from '~/lib/demo/storage';
 import { SANDBOX_LINE } from '~/lib/demo/state-lines';
 import type { FramePage } from '~/lib/demo/url-state';
+import type { DocumentName } from '~/lib/studio/documents';
+import { contentFragment, contentRoute } from '~/lib/studio/drawer';
 import type { CatalogAxis } from '~/lib/studio/appearance';
 import { readLocks, writeLocks } from '~/lib/studio/locks';
 import { rollLook, rolledLine } from '~/lib/studio/roll';
 import type { StudioSection } from '~/lib/studio/sections';
+import { ContentDrawer } from '../dock/content-drawer';
 import { Dock, type DockOpen } from '../dock/dock';
 import { LooksTray } from '../dock/looks-tray';
 import { MoreMenu, type MoreItem } from '../dock/more-menu';
 import { StudioLayout } from '../dock/studio-layout';
 import { TopBar } from '../dock/top-bar';
 import { Tray } from '../dock/tray';
+import { goToFragment, useHash } from '../dock/use-hash-route';
+import { useTimeline } from '../dock/use-timeline';
 import {
   DeviceWidths,
   PHONE_STUDIO,
@@ -38,6 +43,13 @@ const DEMO_SECTIONS = Object.freeze([
   { id: 'look' as const, label: 'Look', href: '#appearance' },
   { id: 'content' as const, label: 'Content', href: '#content' },
 ]);
+
+/** A document's file name in the drawer's words: portfolio.yml, site.json. */
+const fileName = (name: DocumentName, format: 'yaml' | 'json') =>
+  `${name}.${format === 'yaml' ? 'yml' : 'json'}`;
+
+/** Demo's frame outlines no section for a field: its frame has no channel for it. */
+const outlineNothing = () => {};
 
 const NO_SCRIPT = (
   <p className="studio-alert">
@@ -82,9 +94,30 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
     share,
     startCompare,
     imported,
+    content,
+    text,
+    editText,
+    flushText,
   } = demo;
   const phone = useMatchesMedia(PHONE_STUDIO);
   const section: StudioSection = active?.id === 'content' ? 'content' : 'look';
+  // Content's route lives in the fragment, as the owner's does: the list, or an entry open.
+  const route = contentRoute(useHash()) ?? { kind: 'list' as const };
+
+  // One Undo across Look and Content (§5.4.3): Demo's picks and its text steps, in order.
+  const timeline = useTimeline({
+    enabled: ready,
+    history: history ?? null,
+    moveLook: (direction) => (direction === 'undo' ? undoStep() : redoStep()),
+    local: text,
+    draftKey: null,
+    ownVersion: () => true,
+    putText: editText,
+  });
+  const onEdit = (name: DocumentName, sourceText: string, step = false) => {
+    timeline.edited(name, sourceText, step);
+    editText(name, sourceText);
+  };
   const [tray, setTray] = useState<DockOpen>(null);
 
   // Demo's locks are this browser's, under Demo's own key (§5.7), read once the page runs; a
@@ -108,9 +141,9 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
   };
 
   // Ctrl/Cmd+Z and Shift (or Ctrl+Y) step Demo's history, outside a field the browser undoes.
-  const stepping = useRef({ undoStep, redoStep });
+  const stepping = useRef({ undoStep: timeline.undo, redoStep: timeline.redo });
   useLayoutEffect(() => {
-    stepping.current = { undoStep, redoStep };
+    stepping.current = { undoStep: timeline.undo, redoStep: timeline.redo };
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -173,8 +206,7 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
     />
   );
   const widths = <DeviceWidths value={viewportId} onChange={pickViewport} />;
-  const canUndo = (history?.past.length ?? 0) > 0;
-  const canRedo = (history?.future.length ?? 0) > 0;
+  const { canUndo, canRedo } = timeline;
 
   // The content source: the sample (or the visitor's import, which takes its place), and the
   // read-only reference when the server verified one.
@@ -206,8 +238,8 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
   );
   const phoneItems: MoreItem[] = phone
     ? [
-        { id: 'undo', label: 'Undo', disabled: !canUndo, onSelect: undoStep },
-        { id: 'redo', label: 'Redo', disabled: !canRedo, onSelect: redoStep },
+        { id: 'undo', label: 'Undo', disabled: !canUndo, onSelect: timeline.undo },
+        { id: 'redo', label: 'Redo', disabled: !canRedo, onSelect: timeline.redo },
         { id: 'widths', label: 'Device width', content: widths },
         { id: 'page', label: 'Page', content: pageSwitch },
       ]
@@ -305,10 +337,37 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
   ) : (
     waiting
   );
+  // Content (§5.4.5 call 10): the owner's drawer and list editors over this tab's copy, then
+  // Import and Export setup. A field left saves at once, and is one Undo step.
   const drawer =
     ready && backend && section === 'content' ? (
-      // Reset demo starts the panel again, with no report of what it cleared.
-      <ContentTask key={resets} backend={backend} onSource={imported} />
+      <div
+        className="studio-drawer__fields"
+        onFocus={() => timeline.focused('portfolio')}
+        onBlur={() => {
+          timeline.left();
+          flushText();
+        }}
+      >
+        {text && content ? (
+          <ContentDrawer
+            content={content}
+            documents={text}
+            draft={null}
+            fileName={fileName}
+            // The reference is read-only: nothing here changes its site.
+            readOnly={showing === 'reference'}
+            onEdit={onEdit}
+            route={route}
+            onRoute={(next, replace) => goToFragment(contentFragment(next), replace)}
+            onFieldSection={outlineNothing}
+          />
+        ) : null}
+        {route.kind === 'entry' ? null : (
+          // Reset demo starts the panel again, with no report of what it cleared.
+          <ContentTask key={resets} backend={backend} onSource={imported} />
+        )}
+      </div>
     ) : null;
 
   return (
@@ -323,7 +382,7 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
           }
           section={section}
           sections={DEMO_SECTIONS}
-          history={{ undo: undoStep, redo: redoStep, canUndo, canRedo, shortcut }}
+          history={{ undo: timeline.undo, redo: timeline.redo, canUndo, canRedo, shortcut }}
           widths={widths}
           save={null}
           publish={null}

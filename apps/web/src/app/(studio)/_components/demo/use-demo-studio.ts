@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { DemoBackend, LocalSources } from '~/lib/demo/browser-backend';
 import { defaultMode, type CompareMode, type VaryAxis } from '~/lib/studio/compare';
 import { demoStateLines } from '~/lib/demo/state-lines';
@@ -21,7 +29,10 @@ import {
 } from '~/lib/demo/url-state';
 import { REDUCED_MOTION, VIEWPORTS, type Viewport } from '~/lib/preview-frame';
 import { optionNote, type AppearanceCatalog, type CatalogAxis } from '~/lib/studio/appearance';
+import { TEXT_PAUSE_MS } from '~/lib/studio/autosave';
 import type { StudioPolicy } from '~/lib/studio/backend';
+import type { ContentShape } from '~/lib/studio/content-shape';
+import { sameDocuments, type DocumentName, type SourceDocuments } from '~/lib/studio/documents';
 import { commit, historyOf, redo, undo, undoShortcut, type History } from '~/lib/studio/history';
 import { offeredRecipes, surprise, withRecipe, type Recipe } from '~/lib/studio/recipes';
 import { tasksFor, type StudioTask, type TaskId } from '~/lib/studio/tasks';
@@ -67,6 +78,8 @@ export interface DemoStudioProps {
    * waits until its stage is near the window, or at a phone's width until asked.
    */
   readonly initialFrameRequested?: boolean;
+  /** The content schema as Studio reads it (Studio v1.1, §5.4.5), for the drawer's list editors. */
+  readonly content?: ContentShape;
 }
 
 export interface DemoReferenceProps {
@@ -157,6 +170,14 @@ export interface FrameLoad {
   readonly onAnnounce: (text: string) => void;
 }
 
+/** A demo source's two documents as the drawer edits them. */
+function documentsOf(sources: LocalSources): SourceDocuments {
+  return {
+    portfolio: { format: sources.portfolio.format, sourceText: sources.portfolio.text },
+    site: { format: sources.site.format, sourceText: sources.site.text },
+  };
+}
+
 /** Demo Studio's state and actions, for a view to render. */
 export function useDemoStudio({
   catalog,
@@ -169,6 +190,7 @@ export function useDemoStudio({
   initialSource = 'sample',
   initialFrameRequested = false,
   caseStudy = null,
+  content = undefined,
 }: DemoStudioProps) {
   const rules: SelectionRules = useMemo(() => ({ catalog, schemeModes }), [catalog, schemeModes]);
   const tasks = useMemo(() => tasksFor(policy.allowed, 'demo'), [policy.allowed]);
@@ -179,7 +201,8 @@ export function useDemoStudio({
       ),
     [catalog, schemeModes],
   );
-  const named = useUrlTask();
+  // An entry open in Content (#content/you) is Content's.
+  const named = useUrlTask().split('/')[0]!;
   const active: StudioTask | undefined =
     tasks.find((each) => each.id === named) ??
     tasks.find((each) => each.id === initialTask) ??
@@ -246,6 +269,23 @@ export function useDemoStudio({
   // takes a pack in place, a pointer resting on an option would only say "Previewing"
   // over a frame that doesn't show it. A pick commits on click, and Owner Studio keeps its hover.
 
+  // Content's text (Studio v1.1, §5.4.5, §5.7): this tab's copy of the sample, or the visitor's
+  // import, as the drawer edits it. Saved after a pause, or at once as a field is left, through
+  // the worker's validator; the first edit of the sample starts the copy, as an import does.
+  const [text, setText] = useState<SourceDocuments | null>(() =>
+    backend ? documentsOf(backend.sources()) : null,
+  );
+  // The newest text, as each edit makes it, before React renders it; the pause's timer; the save
+  // in flight, and whether an edit came while it ran.
+  const latestText = useRef<SourceDocuments | null>(text);
+  // Text the page put in itself, the backend's arriving or a reset's, is the newest too.
+  useLayoutEffect(() => {
+    latestText.current = text;
+  }, [text]);
+  const textTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savingText = useRef<Promise<void> | null>(null);
+  const textAgain = useRef(false);
+
   // A backend the page hands over later brings its own selection, read as this renders.
   const [shown, setShown] = useState(backend);
   if (backend !== shown) {
@@ -255,6 +295,7 @@ export function useDemoStudio({
     setHistory(first ? historyOf(first) : null);
     setSource(reference ? initialSource : 'sample');
     setLocal(backend?.localSources() ?? null);
+    setText(backend ? documentsOf(backend.sources()) : null);
     if (backend?.localSources()) frameAfter('imported');
   }
 
@@ -395,6 +436,7 @@ export function useDemoStudio({
     setHistory(historyOf(now));
     setKept(new Set());
     setLocal(null);
+    putText(documentsOf(backend.sources()));
     setResets((count) => count + 1);
     setNotice(
       "The demo is back to the sample's own appearance, and this browser holds none of it.",
@@ -514,10 +556,94 @@ export function useDemoStudio({
     } else {
       setSelection(backend.selection());
     }
+    putText(documentsOf(backend.sources()));
+  };
+
+  /** The editor's text, replaced: an import's, a reset's, never typing's. */
+  function putText(next: SourceDocuments) {
+    if (textTimer.current !== null) clearTimeout(textTimer.current);
+    textTimer.current = null;
+    latestText.current = next;
+    setText(next);
+  }
+
+  /** Saves the editor's text over this tab's copy, starting it from the sample on the first edit. */
+  async function saveText(): Promise<void> {
+    if (!backend) return;
+    if (savingText.current) {
+      textAgain.current = true;
+      return savingText.current;
+    }
+    const run = (async () => {
+      const wanted = latestText.current;
+      if (!wanted || sameDocuments(wanted, documentsOf(backend.sources()))) return;
+      if (!backend.localSources()) {
+        const started = await backend.startDraft();
+        if (started.kind !== 'saved') {
+          if (started.kind === 'failed') setNotice(started.message);
+          return;
+        }
+        setLocal(backend.localSources());
+        frameAfter('imported');
+      }
+      const working = await backend.workingDraft();
+      if (working.kind !== 'read' || !working.value) return;
+      const result = await backend.saveDraft({
+        draftId: working.value.draftId,
+        expectedVersion: working.value.version,
+        documents: wanted,
+      });
+      if (result.kind === 'saved') {
+        setLocal(backend.localSources());
+        frameAfter('imported');
+      } else if (result.kind === 'conflict') {
+        // A pick moved the copy's version while the worker checked: save again over it.
+        textAgain.current = true;
+      } else if (result.kind === 'failed') {
+        // The worker's validator refused it: the copy stays as it was, and the text stays to fix.
+        setNotice(result.message);
+      }
+    })();
+    savingText.current = run;
+    try {
+      await run;
+    } finally {
+      savingText.current = null;
+    }
+    if (textAgain.current) {
+      textAgain.current = false;
+      await saveText();
+    }
+  }
+
+  /** A text edit in the drawer: the editor takes it at once, and the copy after a pause. */
+  const editText = (name: DocumentName, sourceText: string) => {
+    const current = latestText.current;
+    const document = current?.[name];
+    if (!current || !document) return;
+    const next = { ...current, [name]: { ...document, sourceText } };
+    latestText.current = next;
+    setText(next);
+    if (textTimer.current !== null) clearTimeout(textTimer.current);
+    textTimer.current = setTimeout(() => {
+      textTimer.current = null;
+      void saveText();
+    }, TEXT_PAUSE_MS);
+  };
+
+  /** A field left: what was typed saves now. */
+  const flushText = () => {
+    if (textTimer.current !== null) clearTimeout(textTimer.current);
+    textTimer.current = null;
+    void saveText();
   };
 
   return {
     catalog,
+    content,
+    text,
+    editText,
+    flushText,
     schemeModes,
     rules,
     tasks,

@@ -98,6 +98,7 @@ export function DemoShell({ policy, setup, dock = false }: DemoShellProps) {
       reference={reference ? { name: reference.name, defaults: reference.defaults } : null}
       initialSource={source}
       caseStudy={caseStudySlug(unit.documents.portfolio.model)}
+      {...(setup.content ? { content: setup.content } : {})}
       failed={failed && backend === null}
     />
   );
