@@ -1,0 +1,218 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  contentFragment,
+  contentRoute,
+  drawerEntries,
+  findFields,
+  splitFields,
+  type DrawerEntry,
+} from './drawer';
+import { fieldGroups } from './fields';
+import type { FindingView, PlacedFinding } from './findings';
+
+// The Content drawer's model (Studio v1.1, §5.4.1): You, Works, then each section in page order,
+// each with one line of what a visitor reads first, its most-used fields first, its findings,
+// and a fragment of the URL.
+
+/** A portfolio shaped like the owner's: 13 works and 14 sections of their kinds. */
+function ownerShaped() {
+  const works = Array.from({ length: 13 }, (_, at) => ({
+    id: `work-${at + 1}`,
+    title: `Work number ${at + 1}`,
+    medium: 'software',
+    summary: `What work ${at + 1} did.`,
+  }));
+  const sections = [
+    { id: 'top', kind: 'hero', greeting: 'Hi', tagline: 'I build calm software.' },
+    { id: 'at-a-glance', kind: 'evidence', title: 'At a glance', items: ['e1'] },
+    { id: 'selected-work', kind: 'works', title: 'Selected work', items: ['work-1'] },
+    {
+      id: 'about',
+      kind: 'lede',
+      title: 'About',
+      body: 'A first line that a visitor reads, and goes on for a good while past eighty characters.\nA second line.',
+    },
+    {
+      id: 'built',
+      kind: 'works',
+      title: 'Built in the open',
+      subtitle: 'Side projects',
+      items: ['work-2'],
+    },
+    { id: 'now', kind: 'now', title: 'Now', asOf: '2026-11', body: 'Writing Studio v1.1.' },
+    { id: 'experience', kind: 'chronology', title: 'Experience' },
+    { id: 'education', kind: 'chronology', title: 'Education' },
+    { id: 'recognition', kind: 'evidence', title: 'Recognition', items: ['e1'] },
+    { id: 'skills', kind: 'practice', title: 'Skills', part: 'skills' },
+    { id: 'elsewhere', kind: 'evidence', title: 'Elsewhere', items: ['e1'] },
+    { id: 'on-github', kind: 'github', title: 'On GitHub', username: 'rowan' },
+    { id: 'off-the-page', kind: 'fun-facts', title: 'Off the page', items: ['Bakes bread'] },
+    { id: 'contact', kind: 'contact' },
+  ];
+  return {
+    schemaVersion: 3,
+    locale: 'en',
+    direction: 'ltr',
+    identity: { name: 'Rowan Test', tagline: 'Draws calm maps.', pronouns: 'they/them' },
+    meta: { title: 'Rowan Test', description: 'A portfolio.' },
+    works,
+    sections,
+  };
+}
+
+const names = (entries: readonly DrawerEntry[]) => entries.map(({ name }) => name);
+
+/** A placed finding on `group`, as placeFindings() makes one. */
+const placed = (group: string, field: string | null = null): PlacedFinding => ({
+  view: { finding: { severity: 'blocks-publish' } } as unknown as FindingView,
+  group,
+  field,
+  stale: false,
+});
+
+test('the drawer lists You, Works, then every section in page order', () => {
+  const data = ownerShaped();
+  const entries = drawerEntries(fieldGroups(data), []);
+  assert.deepEqual(names(entries), [
+    'You',
+    'Works',
+    'Hero',
+    'At a glance',
+    'Selected work',
+    'About',
+    'Built in the open',
+    'Now',
+    'Experience',
+    'Education',
+    'Recognition',
+    'Skills',
+    'Elsewhere',
+    'On GitHub',
+    'Off the page',
+    'Contact',
+  ]);
+  const you = entries[0]!;
+  assert.deepEqual(
+    you.groups.map(({ key }) => key),
+    ['document', 'identity', 'meta'],
+  );
+  assert.equal(you.anchor, null);
+  const works = entries[1]!;
+  assert.deepEqual(works.groups, [], 'its works are a list (Task 6)');
+  assert.equal(works.anchor, 'work');
+  assert.equal(entries[2]!.anchor, 'top');
+  assert.deepEqual(
+    entries[2]!.groups.map(({ key }) => key),
+    ['section:top'],
+  );
+});
+
+test('a summary is one line of what a visitor reads first', () => {
+  const entries = drawerEntries(fieldGroups(ownerShaped()), []);
+  const summary = (name: string) => entries.find((each) => each.name === name)!.summary;
+  assert.equal(summary('You'), 'Rowan Test');
+  assert.equal(summary('Hero'), 'I build calm software.');
+  const about = summary('About');
+  assert.ok(about.length <= 80, about);
+  assert.ok(about.startsWith('A first line that a visitor reads'), about);
+  assert.ok(about.endsWith('…'), about);
+  assert.ok(!about.includes('\n'));
+  assert.equal(summary('Built in the open'), 'Side projects');
+  assert.equal(summary('Now'), 'Writing Studio v1.1.');
+  // A section with only items says what it is.
+  assert.equal(summary('Contact'), 'Contact');
+  assert.equal(summary('Off the page'), 'Fun facts');
+  assert.match(summary('Works'), /^Work number 1, Work number 2, Work number 3…$/);
+});
+
+test('most-used fields come first, the rest are More fields', () => {
+  const identity = fieldGroups(ownerShaped()).find(({ key }) => key === 'identity')!;
+  const { first, more } = splitFields(identity);
+  assert.deepEqual(
+    first.map(({ spec }) => spec.label),
+    ['Name', 'Tagline'],
+  );
+  assert.deepEqual(
+    more.map(({ spec }) => spec.label),
+    ['Pronouns', 'Location', 'Email'],
+  );
+  const hero = fieldGroups(ownerShaped()).find(({ key }) => key === 'section:top')!;
+  assert.deepEqual(
+    splitFields(hero).first.map(({ spec }) => spec.label),
+    ['Title', 'Subtitle', 'Greeting', 'Name', 'Tagline', 'Subtagline'],
+  );
+  const document = fieldGroups(ownerShaped()).find(({ key }) => key === 'document')!;
+  assert.deepEqual(splitFields(document).first, []);
+});
+
+test("a finding counts on the entry that holds its group, and a work's on Works too", () => {
+  const groups = fieldGroups(ownerShaped());
+  const entries = drawerEntries(groups, [
+    placed('/identity', '/identity/name'),
+    placed(''),
+    placed('/works/4'),
+    placed('/sections/3', '/sections/3/body'),
+  ]);
+  const count = (name: string) => entries.find((each) => each.name === name)!.findings.length;
+  assert.equal(count('You'), 2);
+  assert.equal(count('Works'), 1);
+  assert.equal(count('About'), 1);
+  assert.equal(count('Hero'), 0);
+});
+
+test('entries are keyed by id, else by place, and duplicate titles stay distinct', () => {
+  const data = ownerShaped();
+  data.sections.push({
+    kind: 'lede',
+    title: 'About',
+    body: 'No id here.',
+  } as (typeof data.sections)[number]);
+  const entries = drawerEntries(fieldGroups(data), []);
+  const abouts = entries.filter(({ name }) => name === 'About');
+  assert.equal(abouts.length, 2);
+  assert.deepEqual(
+    abouts.map(({ key }) => key),
+    ['section:about', 'section#14'],
+  );
+  assert.equal(abouts[1]!.anchor, null);
+  assert.equal(new Set(entries.map(({ key }) => key)).size, entries.length);
+});
+
+test("routes and fragments round-trip, an encoded key included, and a name Content doesn't know is null", () => {
+  assert.deepEqual(contentRoute('#content'), { kind: 'list' });
+  assert.deepEqual(contentRoute('content'), { kind: 'list' });
+  assert.deepEqual(contentRoute('#content/section%3Aabout'), {
+    kind: 'entry',
+    key: 'section:about',
+  });
+  assert.deepEqual(contentRoute('#content/section%2314'), { kind: 'entry', key: 'section#14' });
+  assert.deepEqual(contentRoute('#content/file'), { kind: 'file' });
+  assert.equal(contentRoute('#look'), null);
+  assert.equal(contentRoute(''), null);
+  for (const route of [
+    { kind: 'list' },
+    { kind: 'file' },
+    { kind: 'entry', key: 'section:about' },
+    { kind: 'entry', key: 'section#14' },
+    { kind: 'entry', key: 'you' },
+  ] as const) {
+    assert.deepEqual(contentRoute(`#${contentFragment(route)}`), route);
+  }
+  assert.equal(contentFragment({ kind: 'entry', key: 'section:about' }), 'content/section%3Aabout');
+});
+
+test('Find a field matches labels and values, across entries, words in any order', () => {
+  const entries = drawerEntries(fieldGroups(ownerShaped()), []);
+  const taglines = findFields(entries, 'tagline');
+  assert.deepEqual(
+    taglines.map(({ label, place }) => `${place} · ${label}`),
+    ['You · Tagline', 'Hero · Tagline'],
+  );
+  assert.deepEqual(
+    findFields(entries, 'calm build').map(({ pointer }) => pointer),
+    ['/sections/0/tagline'],
+  );
+  assert.deepEqual(findFields(entries, '   '), []);
+  assert.deepEqual(findFields(entries, 'no such words anywhere'), []);
+});
