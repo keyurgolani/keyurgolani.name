@@ -20,6 +20,29 @@ const PATHS = {
   chevL: <path d="m14.5 6-6 6 6 6" />,
   chevR: <path d="m9.5 6 6 6-6 6" />,
   chevD: <path d="m6 9.5 6 6 6-6" />,
+  chevU: <path d="m6 14.5 6-6 6 6" />,
+  plus: (
+    <>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </>
+  ),
+  close: (
+    <>
+      <path d="m6.5 6.5 11 11" />
+      <path d="m17.5 6.5-11 11" />
+    </>
+  ),
+  grip: (
+    <>
+      <circle cx="9" cy="6" r="0.9" />
+      <circle cx="15" cy="6" r="0.9" />
+      <circle cx="9" cy="12" r="0.9" />
+      <circle cx="15" cy="12" r="0.9" />
+      <circle cx="9" cy="18" r="0.9" />
+      <circle cx="15" cy="18" r="0.9" />
+    </>
+  ),
   lock: (
     <>
       <path d="M8 11V8a4 4 0 0 1 8 0v3" />

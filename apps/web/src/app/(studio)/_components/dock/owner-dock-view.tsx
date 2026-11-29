@@ -127,6 +127,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     fixInContent,
     saveLook,
     ownSave,
+    content,
   } = studio;
   // The section follows the task: #validation, Validation's from before, is Look with Checks open.
   const { section, open } = sectionFor(task, null);
@@ -456,6 +457,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
           onBlur={() => void autosave.current?.flush()}
         >
           <ContentDrawer
+            content={content}
             documents={session.local}
             draft={session.draft}
             fileName={fileName}

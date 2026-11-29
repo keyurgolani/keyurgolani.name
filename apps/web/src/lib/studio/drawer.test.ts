@@ -73,7 +73,7 @@ const placed = (group: string, field: string | null = null): PlacedFinding => ({
 
 test('the drawer lists You, Works, then every section in page order', () => {
   const data = ownerShaped();
-  const entries = drawerEntries(fieldGroups(data), []);
+  const entries = drawerEntries(fieldGroups(data), [], data);
   assert.deepEqual(names(entries), [
     'You',
     'Works',
@@ -109,7 +109,7 @@ test('the drawer lists You, Works, then every section in page order', () => {
 });
 
 test('a summary is one line of what a visitor reads first', () => {
-  const entries = drawerEntries(fieldGroups(ownerShaped()), []);
+  const entries = drawerEntries(fieldGroups(ownerShaped()), [], ownerShaped());
   const summary = (name: string) => entries.find((each) => each.name === name)!.summary;
   assert.equal(summary('You'), 'Rowan Test');
   assert.equal(summary('Hero'), 'I build calm software.');
@@ -148,12 +148,16 @@ test('most-used fields come first, the rest are More fields', () => {
 
 test("a finding counts on the entry that holds its group, and a work's on Works too", () => {
   const groups = fieldGroups(ownerShaped());
-  const entries = drawerEntries(groups, [
-    placed('/identity', '/identity/name'),
-    placed(''),
-    placed('/works/4'),
-    placed('/sections/3', '/sections/3/body'),
-  ]);
+  const entries = drawerEntries(
+    groups,
+    [
+      placed('/identity', '/identity/name'),
+      placed(''),
+      placed('/works/4'),
+      placed('/sections/3', '/sections/3/body'),
+    ],
+    ownerShaped(),
+  );
   const count = (name: string) => entries.find((each) => each.name === name)!.findings.length;
   assert.equal(count('You'), 2);
   assert.equal(count('Works'), 1);
@@ -168,7 +172,7 @@ test('entries are keyed by id, else by place, and duplicate titles stay distinct
     title: 'About',
     body: 'No id here.',
   } as (typeof data.sections)[number]);
-  const entries = drawerEntries(fieldGroups(data), []);
+  const entries = drawerEntries(fieldGroups(data), [], data);
   const abouts = entries.filter(({ name }) => name === 'About');
   assert.equal(abouts.length, 2);
   assert.deepEqual(
@@ -203,7 +207,7 @@ test("routes and fragments round-trip, an encoded key included, and a name Conte
 });
 
 test('Find a field matches labels and values, across entries, words in any order', () => {
-  const entries = drawerEntries(fieldGroups(ownerShaped()), []);
+  const entries = drawerEntries(fieldGroups(ownerShaped()), [], ownerShaped());
   const taglines = findFields(entries, 'tagline');
   assert.deepEqual(
     taglines.map(({ label, place }) => `${place} · ${label}`),
@@ -215,4 +219,34 @@ test('Find a field matches labels and values, across entries, words in any order
   );
   assert.deepEqual(findFields(entries, '   '), []);
   assert.deepEqual(findFields(entries, 'no such words anywhere'), []);
+});
+
+test('each entry holds the lists it shows and the record fields with them, as §5.4.5 places them', () => {
+  const data = ownerShaped();
+  const entries = drawerEntries(fieldGroups(data), [], data);
+  const lists = (name: string) =>
+    entries.find((each) => each.name === name)!.lists.map(({ pointer }) => pointer);
+  assert.deepEqual(lists('You'), ['/links']);
+  assert.deepEqual(lists('Works'), ['/works', '/signature', '/featured', '/archive']);
+  assert.deepEqual(lists('Hero'), ['/sections/0/ctas']);
+  // The first evidence section holds the proof strip too.
+  assert.deepEqual(lists('At a glance'), ['/sections/1/items', '/proof']);
+  assert.deepEqual(lists('Recognition'), ['/sections/8/items']);
+  assert.deepEqual(lists('Selected work'), ['/sections/2/items']);
+  // A chronology section with no items of its own shows every entry.
+  assert.deepEqual(lists('Experience'), ['/chronology']);
+  assert.deepEqual(lists('Skills'), ['/practice/skills']);
+  assert.deepEqual(lists('On GitHub'), ['/sections/11/featuredRepos', '/sections/11/excludeRepos']);
+  assert.deepEqual(lists('Off the page'), ['/sections/12/items']);
+  assert.deepEqual(lists('Contact'), ['/contact/message', '/contact/links']);
+  // Labels in the owner's words.
+  const you = entries.find((each) => each.name === 'You')!;
+  assert.equal(you.lists[0]!.label, 'Links');
+  // With no evidence section, the proof strip is Works'.
+  const none = { ...data, sections: data.sections.filter(({ kind }) => kind !== 'evidence') };
+  const without = drawerEntries(fieldGroups(none), [], none);
+  assert.deepEqual(
+    without.find((each) => each.name === 'Works')!.lists.map(({ pointer }) => pointer),
+    ['/works', '/signature', '/featured', '/archive', '/proof'],
+  );
 });

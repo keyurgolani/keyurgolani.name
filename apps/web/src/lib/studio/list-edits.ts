@@ -152,16 +152,20 @@ function emptyOf(shape: Shape, id: string | null): unknown {
   }
 }
 
-/** Appends a new item of `of` to the list at `listPointer`, the list made when it's absent. */
+/**
+ * Appends a new item of `of` to the list at `listPointer`, the list made when it's absent: `value`
+ * when it's given (a chooser's id), else an empty one.
+ */
 export function addItem(
   document: SourceDocument,
   listPointer: string,
   of: Shape,
   data: unknown,
+  value?: string,
 ): ListEdit {
   const taken = idsIn(data);
   const hasId = of.kind === 'object' && of.fields.some((field) => field.shape.kind === 'id');
-  const item = emptyOf(of, hasId ? fallbackId(listPointer, taken) : null);
+  const item = value ?? emptyOf(of, hasId ? fallbackId(listPointer, taken) : null);
   const list = valueAtPath(data, pathOf(listPointer));
   if (Array.isArray(list)) {
     return edit(
@@ -171,6 +175,21 @@ export function addItem(
     );
   }
   return edit(document, [{ pointer: listPointer, op: 'set', value: [item] }], `${listPointer}/0`);
+}
+
+/** A new empty item of `of` at `at` in the list at `listPointer`: Enter's next line. */
+export function insertItem(
+  document: SourceDocument,
+  listPointer: string,
+  at: number,
+  of: Shape,
+  data: unknown,
+): ListEdit {
+  const added = addItem(document, listPointer, of, data);
+  if (!added.ok) return added;
+  const last = Number(added.pointer.slice(added.pointer.lastIndexOf('/') + 1));
+  if (last === at) return added;
+  return moveItem({ ...document, sourceText: added.sourceText }, listPointer, last, at);
 }
 
 /** Sets the value at `pointer`; null takes the key out. */

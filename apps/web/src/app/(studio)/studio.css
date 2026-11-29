@@ -6622,6 +6622,109 @@ details[open] > summary .studio-info__chevron {
   cursor: pointer;
 }
 
+/* List editors (§5.4.5): one editor for every list. A row is a drag handle for a pointer, the
+   item (a line to type in, or a title), and Move up, Move down and Remove; a row wraps at 200%
+   text or 320 rather than scroll sideways. A text list adds a line; a reference list adds from
+   its chooser. */
+.studio-lists {
+  display: grid;
+  gap: 1rem;
+  margin-block: 0.75rem;
+}
+
+.studio-list {
+  display: grid;
+  gap: 0.375rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-list__label {
+  padding: 0;
+}
+
+.studio-list__rows {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-list__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  border-radius: var(--st-r-control);
+}
+
+.studio-list__handle {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.25rem;
+  block-size: 2rem;
+  color: var(--st-ink-3);
+  cursor: grab;
+}
+
+.studio-list__handle:active {
+  cursor: grabbing;
+}
+
+.studio-list__line,
+.studio-list__title {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+}
+
+.studio-list__title {
+  padding-inline: 0.25rem;
+  font-size: var(--st-t-m);
+  overflow-wrap: anywhere;
+}
+
+.studio-list__controls {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+.studio-iconbutton.studio-list__button {
+  width: 2rem;
+  height: 2rem;
+}
+
+/* Disabled in name, still focusable, so focus that followed an item to the end stays on it. */
+.studio-iconbutton.studio-list__button[aria-disabled='true'] {
+  opacity: 0.38;
+  background: transparent;
+  cursor: not-allowed;
+}
+
+.studio-list__empty {
+  margin: 0;
+  color: var(--st-ink-2);
+  font-size: var(--st-t-s);
+}
+
+.studio-list__add {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.375rem;
+  max-inline-size: 100%;
+}
+
+select.studio-list__add {
+  inline-size: 100%;
+}
+
 /* Edit as file (§5.4.1): the documents as text, full width in the panel, how the fields edit
    them on request above. */
 .studio-file {

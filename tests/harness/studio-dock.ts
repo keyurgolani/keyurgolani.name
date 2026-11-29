@@ -197,3 +197,17 @@ export async function editAsFile(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Edit as file', exact: true }).click();
   await expect(fileEditor(page)).toBeVisible();
 }
+
+/** A list editor in the drawer's open entry, by its label (Studio v1.1, §5.4.5). */
+export const listIn = (page: Page, label: string): Locator =>
+  contentDrawer(page).getByRole('group', { name: label, exact: true });
+
+/** The working draft's portfolio text, read from the open page as Studio reads it. */
+export const workingPortfolio = (page: Page): Promise<string | null> =>
+  page.evaluate(async () => {
+    const response = await fetch('/api/studio/draft.getWorking');
+    const body = (await response.json()) as {
+      data: { draft: { documents: { portfolio: { sourceText: string } } } | null };
+    };
+    return body.data.draft?.documents.portfolio.sourceText ?? null;
+  });

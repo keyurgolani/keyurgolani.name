@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { DocumentName, SourceDocuments, StudioDraft } from '~/lib/studio/documents';
 import {
   editField,
@@ -45,6 +45,7 @@ export function StructuredFields({
   saveInBar = false,
   only,
   layout = 'form',
+  lists = null,
 }: {
   documents: SourceDocuments;
   /** The saved draft whose findings show beside their fields; null before there's one. */
@@ -66,6 +67,8 @@ export function StructuredFields({
    * drawer's own findings list instead.
    */
   layout?: 'form' | 'entry';
+  /** An entry's lists (Studio v1.1, §5.4.5): after its most-used fields, before More fields. */
+  lists?: ReactNode;
 }) {
   const portfolio = documents.portfolio;
   const file = fileName('portfolio', portfolio.format);
@@ -154,6 +157,7 @@ export function StructuredFields({
       <div className="studio-fields studio-fields--entry">
         {rewrites ? <p className="studio-alert">{JSON_REWRITE}</p> : null}
         {first.map((each) => part(each, 'first'))}
+        {lists}
         {more.length > 0 ? (
           <details className="studio-drawer__more">
             <summary>More fields</summary>

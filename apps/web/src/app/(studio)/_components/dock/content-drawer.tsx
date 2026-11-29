@@ -7,8 +7,9 @@ import {
   type ContentRoute,
   type DrawerEntry,
 } from '~/lib/studio/drawer';
+import type { ContentShape } from '~/lib/studio/content-shape';
 import type { DocumentName, SourceDocuments, StudioDraft } from '~/lib/studio/documents';
-import { fieldGroups, readDocument } from '~/lib/studio/fields';
+import { fieldGroups, readDocument, rewritesJson } from '~/lib/studio/fields';
 import {
   describeDraft,
   placeFindings,
@@ -18,13 +19,14 @@ import {
 } from '~/lib/studio/findings';
 import { CodeWords } from '../fields/code-words';
 import { StructuredFields } from '../fields/structured-fields';
+import { EntryLists } from './list-editor';
 import '../fields/fields.css';
 
 // Content in the dock shell (Studio v1.1, §5.4.1): a drawer of the site's sections. Its list is
 // You, Works, then each section with one line of what a visitor reads there, a mark where its
 // findings are, and Find a field; an entry shows only its fields, the most-used first and the
-// rest under More fields, after its findings. Its route is the page's fragment, so Back, a
-// reload and a link reach each. It imports nothing of the owner's adapter or transport, so
+// rest under More fields, after its findings, with its lists between them (§5.4.5). Its route is
+// the page's fragment, so Back, a reload and a link reach each. It imports nothing of the owner's adapter or transport, so
 // Demo renders it too.
 
 /** What the shell asks of the drawer: the next step a blocked preview or a check offers. */
@@ -65,6 +67,7 @@ const blocks = (entry: DrawerEntry) =>
   entry.findings.some(({ view }) => view.finding.severity !== 'warning');
 
 export function ContentDrawer({
+  content,
   documents,
   draft,
   fileName,
@@ -78,6 +81,8 @@ export function ContentDrawer({
   saving = false,
   onSource = () => {},
 }: {
+  /** The content schema as Studio reads it, which the list editors draw each list from. */
+  content: ContentShape;
   documents: SourceDocuments;
   /** The saved draft whose findings the drawer marks; null before there's one. */
   draft: StudioDraft | null;
@@ -107,7 +112,12 @@ export function ContentDrawer({
     () => (read.ok ? placeFindings(views, savedData, read.data) : []),
     [views, savedData, read],
   );
-  const entries = useMemo(() => drawerEntries(groups, placed), [groups, placed]);
+  const entries = useMemo(
+    () => drawerEntries(groups, placed, read.ok ? read.data : undefined),
+    [groups, placed, read],
+  );
+  // A JSON document a field edit would write out differently stays with Edit as file.
+  const rewrites = useMemo(() => rewritesJson(portfolio), [portfolio]);
   const open =
     route.kind === 'entry' ? (entries.find(({ key }) => key === route.key) ?? null) : null;
   const [query, setQuery] = useState('');
@@ -309,6 +319,18 @@ export function ContentDrawer({
         saveInBar
         only={open.groups.map(({ key }) => key)}
         layout="entry"
+        lists={
+          read.ok ? (
+            <EntryLists
+              content={content}
+              document={portfolio}
+              data={read.data}
+              lists={open.lists}
+              readOnly={readOnly || rewrites}
+              onEdit={(sourceText) => onEdit('portfolio', sourceText)}
+            />
+          ) : null
+        }
       />
     </section>
   );

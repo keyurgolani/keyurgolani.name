@@ -5,6 +5,7 @@ import type { Shape } from './content-shape';
 import type { SourceDocument } from './documents';
 import {
   addItem,
+  insertItem,
   mintId,
   moveItem,
   refChoices,
@@ -364,4 +365,24 @@ test('a block list and a flow list in one document each keep their own style', (
       `works:\n  - id: atlas\n    title: Atlas\n    medium: software\n  - id: beacon\n    title: Beacon\n    medium: software\n`,
     ),
   );
+});
+
+test('Add can name the value it adds: a reference chosen by title goes in as its id', () => {
+  const added = addItem(yaml(FLOW), '/featured', { kind: 'ref', to: 'work' }, data(FLOW), 'atlas');
+  assert.equal(
+    text(added),
+    FLOW.replace('featured: [beacon, compass, delta]', 'featured: [beacon, compass, delta, atlas]'),
+  );
+});
+
+test("Enter's insert puts a new line after the one it's on, in a block list and a flow list", () => {
+  const line: Shape = { kind: 'text', long: false };
+  const block = insertItem(yaml(BLOCK), '/works/0/highlights', 1, line, data(BLOCK));
+  assert.equal(
+    text(block),
+    BLOCK.replace('      - Shipped it\n', '      - Shipped it\n      - ""\n'),
+  );
+  assert.ok(block.ok && block.pointer === '/works/0/highlights/1');
+  const flow = insertItem(yaml(FLOW), '/practice/skills/1/items', 1, line, data(FLOW));
+  assert.equal(text(flow), FLOW.replace('[Java, Python,', '[Java, "", Python,'));
 });

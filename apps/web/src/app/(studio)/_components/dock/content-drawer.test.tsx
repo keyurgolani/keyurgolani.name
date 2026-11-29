@@ -59,10 +59,14 @@ const BLANK_BODY: DraftFinding = {
 
 const saved = draft(5, PORTFOLIO, { diagnostics: [BLANK_BODY] });
 
+/** No content schema: the entry draws no list, which list-editor.test.tsx covers. */
+const NO_CONTENT = { portfolio: { kind: 'object', fields: [] }, sections: {} } as const;
+
 async function render(route: React.ComponentProps<typeof Drawer>['route']) {
   const { ContentDrawer } = await loaded;
   return renderToStaticMarkup(
     <ContentDrawer
+      content={NO_CONTENT}
       documents={sourceOf(saved)}
       draft={saved}
       fileName={fileName}
@@ -121,6 +125,7 @@ test("a finding whose item is gone from the working text shows on You, where the
   const working = sourceOf(draft(6, PORTFOLIO.replace(/  - id: about[\s\S]*?(?=  - id: now)/, '')));
   const html = renderToStaticMarkup(
     <ContentDrawer
+      content={NO_CONTENT}
       documents={working}
       draft={saved}
       fileName={fileName}
