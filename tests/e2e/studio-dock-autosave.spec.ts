@@ -369,12 +369,204 @@ test(
       await expect(page.locator('.studio-status-region').getByRole('alert')).toContainText(
         'Not saved: a draft was started in another tab first.',
       );
-      await expect(saveState(page)).toContainText('Not saved');
+      // Nothing is left unsaved here, so the save state names the draft that shows, not a Retry
+      // that has nothing to retry; the alert says what became of the pick.
+      await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
+      await expect(saveState(page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
       // Nothing written over tab B's draft, and tab A now shows it, its Colors tab B's pick.
       expect(await savedValue(page, 'colorScheme')).toBe(theirs.other);
       await expect.poll(() => checkedInTray(mine.colors)).toBe(theirs.other);
     } finally {
       await other.close();
     }
+  },
+);
+
+/** The top bar's Publish, whatever count it carries. */
+const publishButton = (page: Page) => page.locator('[data-slot="publish"] button');
+
+/** Every applyEdits answers 500 from here on, as a store that's down. */
+const failLookSaves = (page: Page) =>
+  page.route(/\/api\/studio\/draft\.applyEdits/, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: { code: 'internal', message: 'The store had a problem.', requestId: 'req_e2e' },
+      }),
+    }),
+  );
+
+/** Reads the frames' phases for `ms`: true once every one is ready, false if one fails first. */
+async function framesLoad(page: Page, scope: string, ms: number): Promise<string> {
+  const frames = page.locator(`${scope} .preview-surface__stage`);
+  const until = Date.now() + ms;
+  let seen: (string | null)[] = [];
+  while (Date.now() < until) {
+    seen = await frames.evaluateAll((all) => all.map((each) => each.getAttribute('data-phase')));
+    if (seen.includes('failed')) return `failed: ${seen.join(', ')}`;
+    if (seen.length > 0 && seen.every((phase) => phase === 'ready')) return 'ready';
+    await page.waitForTimeout(100);
+  }
+  return `not ready: ${seen.join(', ')}`;
+}
+
+test(
+  'Publish holds while a pick is still saving, saying so, then offers the version the preview shows',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    const draft = await open(page, app, 'Rowan Publish Pending');
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/api\/studio\/draft\.applyEdits/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const { colors, other } = await otherScheme(page);
+    await pickInTray(colors, other);
+    await publishButton(page).click();
+    const asked = page.locator('dialog.studio-publish');
+    await expect(asked).toBeVisible();
+    await expect(asked).toContainText(
+      'Not ready to publish: your last Look change is still saving.',
+    );
+    const go = asked.locator('.studio-publish__actions button').nth(1);
+    await expect(go).toHaveAttribute('aria-disabled', 'true');
+    release();
+    await expect(
+      page.getByRole('dialog', { name: `Publish draft ${draft.version + 1}?` }),
+    ).toBeVisible();
+    await expect(go).not.toHaveAttribute('aria-disabled', 'true');
+    expect(await savedValue(page, 'colorScheme')).toBe(other);
+  },
+);
+
+test(
+  "a Look change that didn't save holds Publish, in its dialog and in History, with the reason, and Sign out asks before losing it",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Held');
+    await failLookSaves(page);
+    const { colors, other } = await otherScheme(page);
+    await pickInTray(colors, other);
+    await expect(saveState(page)).toContainText('Not saved');
+    await publishButton(page).click();
+    const asked = page.locator('dialog.studio-publish');
+    await expect(asked).toBeVisible();
+    await expect(asked).toContainText("Not ready to publish: your last Look change isn't saved.");
+    await expect(asked.locator('.studio-publish__actions button').nth(1)).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+    await expect(asked).toBeHidden();
+    await openSection(page, 'History');
+    const history = page.locator('.studio-history__publish');
+    await expect(history).toContainText("Not ready to publish: your last Look change isn't saved.");
+    await expect(history.getByRole('button')).toHaveAttribute('aria-disabled', 'true');
+    await openSection(page, 'Look');
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    const leave = page.getByRole('dialog', { name: 'Sign out without your Look change?' });
+    await expect(leave).toBeVisible();
+    await leave.getByRole('button', { name: 'Cancel' }).click();
+    await expect(leave).toBeHidden();
+    await expect(page).toHaveURL(/\/studio(?:#.*)?$/);
+  },
+);
+
+test(
+  'a pick, then Compare at once: every compared frame loads, none fails on the version it was kept at',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Compare Soon');
+    const { colors, other } = await otherScheme(page);
+    await pickInTray(colors, other);
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
+    const layout = await openTray(page, 'Layout');
+    await layout.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(page.locator('.studio-compare__room')).toBeVisible();
+    expect(await framesLoad(page, '.studio-compare__room', 8_000)).toBe('ready');
+  },
+);
+
+test(
+  'back on Look from History right after a pick, the frame loads at once',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Back Soon');
+    const { colors, other } = await otherScheme(page);
+    await pickInTray(colors, other);
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
+    await openSection(page, 'History');
+    await openSection(page, 'Look');
+    expect(await framesLoad(page, '.studio-dock-shell__stage', 6_000)).toBe('ready');
+    await expect.poll(() => inFrame(page, 'data-color-scheme')).toBe(other);
+  },
+);
+
+test(
+  "a pick's frame never reloads by itself afterwards",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    test.setTimeout(60_000);
+    await open(page, app, 'Rowan Still');
+    const { colors, other } = await otherScheme(page);
+    await pickInTray(colors, other);
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
+    const same = await markFrame(page);
+    await page.waitForTimeout(14_000);
+    expect(await same()).toBe(true);
+    await expect.poll(() => inFrame(page, 'data-color-scheme')).toBe(other);
+  },
+);
+
+test(
+  'Keep my changes saves over the newer version, and the save state says Draft saved, the alert cleared',
+  { annotation: [STUDIO] },
+  async ({ browser, page, app }) => {
+    const draft = await open(page, app, 'Rowan Keep Mine');
+    const signedIn = await page.context().storageState();
+    const a = await tab(browser, app.origin, signedIn);
+    const b = await tab(browser, app.origin, signedIn);
+    try {
+      await a.page.getByLabel('Tagline', { exact: true }).fill('Tab A was here.');
+      await a.page.getByLabel('Pronouns', { exact: true }).focus();
+      await expect(saveState(a.page)).toContainText(`Draft saved, version ${draft.version + 1}`);
+      await b.page.getByLabel('Tagline', { exact: true }).fill('Tab B was here.');
+      await b.page.getByLabel('Pronouns', { exact: true }).focus();
+      const panel = b.page.getByRole('region', {
+        name: `Version ${draft.version + 1} was saved first`,
+      });
+      await expect(panel).toBeVisible();
+      await expect(saveState(b.page)).toContainText('Not saved');
+      await panel.getByRole('button', { name: 'Keep my changes' }).click();
+      await expect(panel).toBeHidden();
+      await expect(saveState(b.page)).toContainText(`Draft saved, version ${draft.version + 2}`);
+      await expect(saveState(b.page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
+      await expect(b.page.locator('.studio-status-region').getByRole('alert')).toHaveText('');
+      const saved = await working(a.page);
+      expect(saved?.version).toBe(draft.version + 2);
+    } finally {
+      await a.context.close();
+      await b.context.close();
+    }
+  },
+);
+
+test(
+  'text this browser kept from before saves by itself once the draft loads',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    const draft = await open(page, app, 'Rowan Journal');
+    await page.route('**/api/studio/draft.save', (route) => route.abort('failed'));
+    await openSection(page, 'Content');
+    await page.getByLabel('Tagline', { exact: true }).fill('Kept by this browser.');
+    await expect(saveState(page)).toContainText('Not saved');
+    await page.unroute('**/api/studio/draft.save');
+    await page.reload();
+    await expect(page.getByLabel('Tagline', { exact: true })).toHaveValue('Kept by this browser.');
+    await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 1}`);
+    const saved = await working(page);
+    expect(saved?.version).toBe(draft.version + 1);
   },
 );

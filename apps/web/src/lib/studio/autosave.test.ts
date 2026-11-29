@@ -4,6 +4,7 @@ import {
   createAutosave,
   PICK_PAUSE_MS,
   saveStateWords,
+  shownSaveState,
   TEXT_PAUSE_MS,
   type SaveState,
 } from './autosave';
@@ -201,4 +202,58 @@ test('a run with nothing to write goes back to idle and announces nothing', asyn
   assert.equal(h.runs(), 1);
   assert.deepEqual(h.states.at(-1), { kind: 'idle' });
   assert.equal(saveStateWords({ kind: 'idle' }).announce, null);
+});
+
+test('a flush after a failed run runs again, as Publish and Sign out ask before they go', async () => {
+  let fail = true;
+  const h = harness(() =>
+    fail ? { ok: false, reason: 'the store refused it' } : { ok: true, version: 7 },
+  );
+  h.autosave.schedule('pick');
+  await h.time.advance(400);
+  assert.deepEqual(h.states.at(-1), { kind: 'failed', reason: 'the store refused it' });
+  await h.autosave.flush();
+  assert.equal(h.runs(), 2, 'what failed is still unsaved, so the flush tries it again');
+  fail = false;
+  await h.autosave.flush();
+  assert.equal(h.runs(), 3);
+  assert.deepEqual(h.states.at(-1), { kind: 'saved', version: 7 });
+  await h.autosave.flush();
+  assert.equal(h.runs(), 3, 'once it saved, a flush has nothing to run');
+});
+
+test('the save state shown follows what is unsaved, not only the last run', () => {
+  const idle: SaveState = { kind: 'idle' };
+  const failed: SaveState = { kind: 'failed', reason: 'the store refused it' };
+  // Nothing unsaved: the draft's version, whatever the last run said (a save elsewhere, as Keep
+  // my changes, or another tab's draft that replaced the pick).
+  assert.deepEqual(shownSaveState({ state: failed, unsaved: false, version: 9, held: null }), {
+    kind: 'saved',
+    version: 9,
+  });
+  assert.deepEqual(shownSaveState({ state: idle, unsaved: false, version: null, held: null }), idle);
+  // Unsaved, nothing failed: on its way (text this browser kept, restored, before its save runs).
+  assert.deepEqual(shownSaveState({ state: idle, unsaved: true, version: 9, held: null }), {
+    kind: 'pending',
+  });
+  // Unsaved after a failure: the failure, until a save goes through.
+  assert.deepEqual(
+    shownSaveState({ state: failed, unsaved: true, version: 9, held: null }),
+    failed,
+  );
+  // Held by a conflict: not saved, for that reason, which Retry can't mend.
+  assert.deepEqual(
+    shownSaveState({
+      state: idle,
+      unsaved: true,
+      version: 9,
+      held: 'version 10 was saved first',
+    }),
+    { kind: 'failed', reason: 'version 10 was saved first' },
+  );
+  // A run in flight says so.
+  assert.deepEqual(
+    shownSaveState({ state: { kind: 'saving' }, unsaved: true, version: 9, held: null }),
+    { kind: 'saving' },
+  );
 });

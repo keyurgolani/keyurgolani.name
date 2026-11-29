@@ -22,6 +22,11 @@ export interface StudioLayoutProps {
   readonly status: { readonly polite: string; readonly assertive: string };
   /** What the shell says without JavaScript, which Studio needs by design. */
   readonly noScript: ReactNode;
+  /**
+   * The shell's dialogs (Visitors can change, Publish's confirmation): inside the shell, so they
+   * wear its tokens, light and dark, as everything else in it does.
+   */
+  readonly dialogs?: ReactNode;
 }
 
 export function StudioLayout({
@@ -35,6 +40,7 @@ export function StudioLayout({
   notices,
   status,
   noScript,
+  dialogs,
 }: StudioLayoutProps) {
   return (
     <div
@@ -74,6 +80,7 @@ export function StudioLayout({
           </nav>
         </div>
       ) : null}
+      {dialogs}
     </div>
   );
 }

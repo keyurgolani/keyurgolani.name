@@ -38,6 +38,7 @@ export function PublishDialog({
   onMoved,
   blockingFirst = false,
   onSeeAllChecks,
+  held: heldBy = null,
 }: {
   open: boolean;
   backend: OwnerBackend;
@@ -53,6 +54,11 @@ export function PublishDialog({
   blockingFirst?: boolean;
   /** Studio v1.1's See all checks: the full findings list, after the dialog closes. */
   onSeeAllChecks?: () => void;
+  /**
+   * Why the draft can't go yet beyond the session's own reasons (Studio v1.1's autosave): a Look
+   * change still saving, or one that didn't save. Publish holds, with it as the reason.
+   */
+  held?: string | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
@@ -105,14 +111,14 @@ export function PublishDialog({
         : "Reading what's live…";
 
   const draft = session.draft;
-  const request = publishRequest(session);
+  const request = heldBy === null ? publishRequest(session) : null;
   const summary = draft
     ? publishSummary({
         draft,
         live: session.live,
         liveSite: liveSite?.id === liveId ? liveSite.model : null,
         catalog,
-        blocker: publishBlocker(session),
+        blocker: heldBy ?? publishBlocker(session),
       })
     : null;
   const held = !request || !summary || !summary.passes || busy;

@@ -4288,11 +4288,17 @@ details[open] > summary .studio-info__chevron {
 .studio-switch__track {
   position: relative;
   flex: none;
+  box-sizing: border-box;
   width: 34px;
   height: 20px;
+  /* Off: an outline in the quiet ink and a dark knob, 3:1 on the switch's ground (WCAG 1.4.11);
+     on: filled with the ink, the knob light and at the far end. They differ at a glance. */
+  border: 2px solid var(--st-ink-3);
   border-radius: 10px;
-  background: #b9b9b9;
-  transition: background-color var(--st-fast) var(--st-ease);
+  background: var(--st-raise);
+  transition:
+    background-color var(--st-fast) var(--st-ease),
+    border-color var(--st-fast) var(--st-ease);
 }
 
 .studio-switch__track::after {
@@ -4300,19 +4306,20 @@ details[open] > summary .studio-info__chevron {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  background: var(--st-ink-3);
   transition: transform var(--st-fast) var(--st-ease);
 }
 
 .studio-switch[aria-checked='true'] .studio-switch__track {
+  border-color: var(--st-ink);
   background: var(--st-ink);
 }
 
 .studio-switch[aria-checked='true'] .studio-switch__track::after {
+  background: var(--st-on-ink);
   transform: translateX(14px);
 }
 
@@ -5792,6 +5799,28 @@ details[open] > summary .studio-info__chevron {
     --st-rule: #7a7a7a;
     --st-attn: #ffc48f;
     --st-ok: #9fe6bd;
+  }
+}
+
+@media (forced-colors: active) {
+  /* A switch keeps its state in the system's colors: an outlined track off, a filled one on. */
+  .studio-switch__track {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: Canvas;
+  }
+
+  .studio-switch__track::after {
+    background: CanvasText;
+  }
+
+  .studio-switch[aria-checked='true'] .studio-switch__track {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .studio-switch[aria-checked='true'] .studio-switch__track::after {
+    background: HighlightText;
   }
 }
 

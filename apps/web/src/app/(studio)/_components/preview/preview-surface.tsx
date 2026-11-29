@@ -67,6 +67,12 @@ export interface PreviewSurfaceProps {
   readonly csrfToken: string;
   /** What the frame shows and the environment it starts in. */
   readonly request: MintRequest;
+  /**
+   * The subject every mint asks for, where it isn't `request`'s: the draft at its newest version,
+   * while the frame keeps showing an older one over this tab's own saves (Studio v1.1). `request`
+   * still decides when the frame mints again, so a save alone never reloads it.
+   */
+  readonly mintSubject?: MintRequest['subject'] | undefined;
   /** The frame's sandbox, which the page decided: '' when JavaScript is off. */
   readonly sandbox: string;
   /** The preview origin frames load from, or null for the deployment's own. */
@@ -224,6 +230,13 @@ const heldRequest = (request: MintRequest): MintRequest => ({
   ...request,
   environment: heldToSystem(request.environment, window.matchMedia(REDUCED_MOTION).matches),
 });
+
+/** What a mint asks for now: the frame's request, over its newest subject where it has one. */
+const mintOf = ({
+  request,
+  mintSubject,
+}: Pick<PreviewSurfaceProps, 'request' | 'mintSubject'>): MintRequest =>
+  heldRequest(mintSubject ? { ...request, subject: mintSubject } : request);
 
 /**
  * Sends a linked pair's move over `channel`: false with no channel open, or
@@ -448,6 +461,7 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
       call: studioFetch,
       csrfToken: latest.current.props.csrfToken,
       left: TAB_LEFT_GRANTS,
+      latest: () => mintOf(latest.current.props),
       onState: (state) => {
         if (state.kind === 'minting') setPhase((now) => (now === 'expired' ? now : 'loading'));
         else if (state.kind === 'active') load(state);
@@ -463,14 +477,14 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
     });
     session.current = grants;
     throttle.current = createRefreshThrottle({
-      run: () => void grants.mint(heldRequest(latest.current.props.request)),
+      run: () => void grants.mint(mintOf(latest.current.props)),
     });
-    void grants.mint(heldRequest(latest.current.props.request));
+    void grants.mint(mintOf(latest.current.props));
     // A reload or a closed tab unmounts nothing, so the grant goes with the
     // page, and a page back from the back-forward cache mints a new one.
     const onPageHide = () => grants.leave();
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) void grants.mint(heldRequest(latest.current.props.request));
+      if (event.persisted) void grants.mint(mintOf(latest.current.props));
     };
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
@@ -664,7 +678,7 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
 
   const retry = () => {
     setPhase('loading');
-    void session.current?.mint(heldRequest(latest.current.props.request));
+    void session.current?.mint(mintOf(latest.current.props));
   };
   const openLink = () => {
     if (link) window.open(link.href, '_blank', 'noopener,noreferrer');

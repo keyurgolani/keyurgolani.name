@@ -50,6 +50,11 @@ export interface PreviewChoice {
   readonly variant: string | null;
   /** The appearance its site selects, which a frame's override starts from, or null. */
   readonly appearance: AppearanceSelection | null;
+  /**
+   * The subject a mint asks for now, where it isn't `subject`: the draft at its newest version,
+   * while a kept frame shows an older one over this tab's own look-only saves (Studio v1.1).
+   */
+  readonly newest?: MintRequest['subject'];
 }
 
 export interface StudioPreviewProps {
@@ -238,6 +243,7 @@ export function StudioPreview({
         name={lead ?? 'Preview'}
         csrfToken={csrfToken}
         request={request}
+        mintSubject={choice.newest}
         sandbox={javascript ? sandbox : ''}
         previewOrigin={previewOrigin}
         viewport={viewport}

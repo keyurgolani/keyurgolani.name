@@ -832,9 +832,15 @@ export function useOwnerStudio({
       setSignOutState({ busy: false, failed: true, asking: false });
     }
   }
-  /** Sign out's click: asks first while text is unsaved here or kept for any tab, else signs out. */
-  const requestSignOut = () =>
-    journalHolds() ? setSignOutState((now) => ({ ...now, asking: true })) : void go(false);
+  /**
+   * Sign out's click: asks first while text is unsaved here or kept for any tab, or while a Look
+   * change didn't save (`look`, which signing out loses), else signs out.
+   */
+  const requestSignOut = (look = false) => {
+    const text = journalHolds();
+    if (text || look) setSignOutState((now) => ({ ...now, asking: true, look, text }));
+    else void go(false);
+  };
   /** Sign out's question, closed with nothing done. */
   const cancelSignOut = () =>
     setSignOutState((now) => (now.asking ? { ...now, asking: false } : now));

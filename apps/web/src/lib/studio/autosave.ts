@@ -53,6 +53,8 @@ export function createAutosave(options: {
   let timer: unknown = null;
   let running: Promise<void> | null = null;
   let again = false;
+  /** The last run failed: what it tried to write is still unsaved, so a flush runs again. */
+  let failedLast = false;
 
   const stopTimer = () => {
     if (timer !== null) timers.clear(timer);
@@ -67,6 +69,7 @@ export function createAutosave(options: {
       return running;
     }
     waiting.clear();
+    failedLast = false;
     options.onState({ kind: 'saving' });
     running = (async () => {
       let result: SaveResult | null;
@@ -75,6 +78,7 @@ export function createAutosave(options: {
       } catch (error) {
         result = { ok: false, reason: error instanceof Error ? error.message : String(error) };
       }
+      failedLast = result !== null && !result.ok;
       options.onState(
         result === null
           ? { kind: 'idle' }
@@ -118,7 +122,7 @@ export function createAutosave(options: {
     },
     async flush() {
       if (running) await running;
-      if (waiting.size > 0 || timer !== null || again) {
+      if (waiting.size > 0 || timer !== null || again || failedLast) {
         again = false;
         await start();
       }
@@ -134,6 +138,32 @@ export function createAutosave(options: {
       void start();
     },
   };
+}
+
+/**
+ * The save state the top bar shows: what's unsaved decides, the last run only says how it went.
+ * Nothing unsaved reads as the draft's version, whatever saved it (a run, Keep my changes, or
+ * another tab's draft that took the pick's place). Unsaved after a failure stays that failure
+ * until a save goes through; unsaved with nothing failed is on its way, as text this browser kept
+ * and restored, before its run; and a conflict (`held`) is not saved for that reason, which Retry
+ * can't mend.
+ */
+export function shownSaveState({
+  state,
+  unsaved,
+  version,
+  held,
+}: {
+  state: SaveState;
+  unsaved: boolean;
+  version: number | null;
+  held: string | null;
+}): SaveState {
+  if (state.kind === 'saving') return state;
+  if (!unsaved) return version === null ? { kind: 'idle' } : { kind: 'saved', version };
+  if (held !== null) return { kind: 'failed', reason: held };
+  if (state.kind === 'failed') return state;
+  return { kind: 'pending' };
 }
 
 /** What the top bar's save state shows and says for `state`. */

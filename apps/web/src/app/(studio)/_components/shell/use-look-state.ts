@@ -76,9 +76,6 @@ export const RAIL_AXES: readonly CatalogAxis[] = Object.freeze([
 
 const parse = (key: string) => JSON.parse(key) as Record<CatalogAxis, string>;
 
-/** How long after the last of this tab's own saves a kept frame catches up with the draft. */
-const FRAME_CATCH_UP_MS = 12_000;
-
 /** How long a pointer rests on an option before the frame previews it. */
 const INTENT_MS = 50;
 
@@ -225,7 +222,8 @@ export function useLookState({
   // own look-only saves move the draft on, since the frame already shows those picks over it, so
   // a pick saved never reloads the frame. Text saved, another tab's version, or a reload moves it.
   // Grants pin the documents they were minted for (server/owner/preview.ts), so the kept one
-  // still renders. Without ownSave, as the classic workspace has it, it follows the draft.
+  // still renders, and any new mint asks for the newest version (`choice.newest`). Without
+  // ownSave it follows the draft.
   const current = useMemo(
     () => frameOf(catalog, draft, live, saved),
     [catalog, draft, live, saved],
@@ -274,14 +272,6 @@ export function useLookState({
       }
     }
   }
-  // A kept frame catches up with the saved draft once the picks pause, a reload that shows what
-  // it showed already, so its grant is always one the store can mint again if it must.
-  const kept = frame.from !== current.from;
-  useEffect(() => {
-    if (!kept) return;
-    const timer = window.setTimeout(() => setFramed(current), FRAME_CATCH_UP_MS);
-    return () => window.clearTimeout(timer);
-  }, [kept, current, selectionKey]);
   const override = useMemo(
     () => (mintedKey === '' ? null : (JSON.parse(mintedKey) as AppearanceSelection)),
     [mintedKey],
@@ -361,7 +351,15 @@ export function useLookState({
     if (!history) return;
     setChosen({ from, history: direction === 'undo' ? undo(history) : redo(history) });
   };
-  const choice: PreviewChoice = frame.choice ?? frameOf(catalog, draft, live, saved).choice!;
+  // A kept frame's grant is for an older version than the draft's newest, the only one the store
+  // mints (server/owner/preview.ts, version_conflict): every mint, a compared frame's, a frame
+  // that comes back from History, a refresh or a grant minted again, asks for the newest, while
+  // the mounted frame keeps what it has and never reloads for a save alone.
+  const kept = frame.choice ?? frameOf(catalog, draft, live, saved).choice!;
+  const choice: PreviewChoice =
+    current.choice && frame.from !== current.from
+      ? { ...kept, newest: current.choice.subject }
+      : kept;
 
   const labelOf = (axis: CatalogAxis) =>
     catalog.axes.find((entry) => entry.axis === axis)?.label ?? axis;

@@ -3,7 +3,15 @@ import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
-import { currentSection, openDockStudio, status } from '../harness/studio-dock';
+import {
+  contrastOn,
+  currentSection,
+  luminanceOf,
+  openDockStudio,
+  standsOff,
+  status,
+  type Edge,
+} from '../harness/studio-dock';
 
 // Publish and Checks in the dock shell (Studio v1.1, §5.6): Publish carries the findings count
 // and stays available while a finding blocks, the dialog showing the blocking items first and
@@ -118,5 +126,47 @@ test(
     await openDockStudio(page, app, secret.password, '#validation');
     await expect(currentSection(page)).toHaveText('Look');
     await expect(checks(page)).toBeVisible();
+  },
+);
+
+test(
+  "Publish's dialog wears Studio's look, light and dark: Keep editing and Publish read as buttons, and the dialog follows the system",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Dialog Look', SITE);
+    await openDockStudio(page, app, secret.password);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await publishButton(page).click();
+      await expect(dialog(page)).toBeVisible();
+      const looks = await dialog(page).evaluate((element) => {
+        const edge = (node: Element) => {
+          const style = getComputedStyle(node);
+          return {
+            fill: style.backgroundColor,
+            line: style.borderTopColor,
+            width: Number.parseFloat(style.borderTopWidth) || 0,
+            ink: style.color,
+          };
+        };
+        const buttons = [...element.querySelectorAll('.studio-publish__actions button')];
+        return {
+          inScope: element.closest('.studio-shell--workspace') !== null,
+          ground: getComputedStyle(element).backgroundColor,
+          keep: edge(buttons[0]!),
+          go: edge(buttons[1]!),
+        };
+      });
+      expect(looks.inScope).toBe(true);
+      if (scheme === 'dark') expect(luminanceOf(looks.ground)).toBeLessThan(0.1);
+      else expect(luminanceOf(looks.ground)).toBeGreaterThan(0.8);
+      // Keep editing has its edge; Publish is filled, 3:1 off the dialog, its words readable.
+      expect(looks.keep.width).toBeGreaterThanOrEqual(1);
+      expect(contrastOn(looks.keep.line, looks.ground)).toBeGreaterThan(1.1);
+      expect(standsOff(looks.go as Edge, looks.ground)).toBeGreaterThanOrEqual(3);
+      expect(contrastOn(looks.go.ink, looks.go.fill)).toBeGreaterThanOrEqual(4.5);
+      await page.keyboard.press('Escape');
+      await expect(dialog(page)).toBeHidden();
+    }
   },
 );

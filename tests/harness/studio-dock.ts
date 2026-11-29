@@ -120,3 +120,55 @@ export async function shellReady(page: Page, options: { timeout?: number } = {})
 export async function saveNow(page: Page): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }
+
+/** A computed color's channels and alpha, from Chrome's rgb()/rgba() form; null for another form. */
+function channelsOf(color: string): [number, number, number, number] | null {
+  const match = /^rgba?\(([^)]+)\)$/.exec(color.trim());
+  if (!match) return null;
+  const parts = match[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
+  const [r = 0, g = 0, b = 0, a = 1] = parts;
+  return [r, g, b, a];
+}
+
+const linear = (channel: number) => {
+  const c = channel / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+/** `color` laid over `ground`, both computed colors: what a reader sees where they meet. */
+function over(color: string, ground: string): [number, number, number] {
+  const top = channelsOf(color) ?? [0, 0, 0, 0];
+  const under = channelsOf(ground) ?? [255, 255, 255, 1];
+  const a = top[3];
+  return [0, 1, 2].map((at) => top[at]! * a + under[at]! * (1 - a)) as [number, number, number];
+}
+
+/** A computed color's WCAG luminance, laid over white when it's translucent. */
+export function luminanceOf(color: string): number {
+  const [r, g, b] = over(color, 'rgb(255, 255, 255)');
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+/** The WCAG contrast of `color` laid over `ground`, both computed colors. */
+export function contrastOn(color: string, ground: string): number {
+  const shown = over(color, ground);
+  const base = over(ground, 'rgb(255, 255, 255)');
+  const lum = ([r, g, b]: readonly number[]) =>
+    0.2126 * linear(r!) + 0.7152 * linear(g!) + 0.0722 * linear(b!);
+  const [high, low] = [lum(shown), lum(base)].sort((x, y) => y - x) as [number, number];
+  return (high + 0.05) / (low + 0.05);
+}
+
+/** A control's fill and edge, as computed: what tells it apart from what it sits on. */
+export interface Edge {
+  readonly fill: string;
+  readonly line: string;
+  readonly width: number;
+}
+
+/** How well `edge` stands off `ground`: the better of its fill's contrast and its border's. */
+export function standsOff(edge: Edge, ground: string): number {
+  const fill = contrastOn(edge.fill, ground);
+  const line = edge.width >= 1 ? contrastOn(edge.line, ground) : 1;
+  return Math.max(fill, line);
+}

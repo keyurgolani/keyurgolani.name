@@ -3,7 +3,15 @@ import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
-import { openDockStudio, openTray, saveState } from '../harness/studio-dock';
+import {
+  contrastOn,
+  luminanceOf,
+  openDockStudio,
+  openTray,
+  saveState,
+  standsOff,
+  type Edge,
+} from '../harness/studio-dock';
 
 // Visitors can change (Studio v1.1, §5.3.6): one setting under More, the five settings with a
 // switch each, exactly the site's visitorControls, saved as any change is; no tray has one.
@@ -95,6 +103,81 @@ test(
     for (const name of ['Layout', 'Colors', 'Fonts', 'Style', 'Light & dark'] as const) {
       const tray = await openTray(page, name);
       await expect(tray.getByText('Let visitors choose')).toHaveCount(0);
+    }
+  },
+);
+
+test(
+  "Visitors can change wears Studio's look, light and dark: each switch's track stands 3:1 off its ground on and off, a focused switch shows its ring, and Done is a button",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Switches', SITE);
+    await openDockStudio(page, app, secret.password);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const dialog = await openVisitors(page);
+      const looks = await dialog.evaluate((element) => {
+        const edge = (node: Element) => {
+          const style = getComputedStyle(node);
+          return {
+            fill: style.backgroundColor,
+            line: style.borderTopColor,
+            width: Number.parseFloat(style.borderTopWidth) || 0,
+          };
+        };
+        const switches = [...element.querySelectorAll('[role="switch"]')];
+        const on = switches.find((each) => each.getAttribute('aria-checked') === 'true')!;
+        const off = switches.find((each) => each.getAttribute('aria-checked') === 'false')!;
+        const done = [...element.querySelectorAll('button')].find(
+          (each) => each.textContent?.trim() === 'Done',
+        )!;
+        return {
+          inScope: element.closest('.studio-shell--workspace') !== null,
+          ground: getComputedStyle(element).backgroundColor,
+          on: {
+            track: edge(on.querySelector('.studio-switch__track')!),
+            ground: getComputedStyle(on).backgroundColor,
+          },
+          off: {
+            track: edge(off.querySelector('.studio-switch__track')!),
+            ground: getComputedStyle(off).backgroundColor,
+          },
+          done: edge(done),
+          doneInk: getComputedStyle(done).color,
+        };
+      });
+      expect(looks.inScope).toBe(true);
+      // The dialog follows the system: light on a light system, dark on a dark one.
+      if (scheme === 'dark') expect(luminanceOf(looks.ground)).toBeLessThan(0.1);
+      else expect(luminanceOf(looks.ground)).toBeGreaterThan(0.8);
+      expect(standsOff(looks.on.track as Edge, looks.on.ground)).toBeGreaterThanOrEqual(3);
+      expect(standsOff(looks.off.track as Edge, looks.off.ground)).toBeGreaterThanOrEqual(3);
+      // On and off differ at a glance: the tracks don't look alike.
+      expect(contrastOn(looks.on.track.fill, looks.off.track.fill)).toBeGreaterThanOrEqual(3);
+      // Done is a button, not a word: an edge or a fill, with its ink readable on it.
+      expect(looks.done.width >= 1 || standsOff(looks.done as Edge, looks.ground) > 1.1).toBe(
+        true,
+      );
+      expect(contrastOn(looks.doneInk, looks.ground)).toBeGreaterThanOrEqual(4.5);
+      // A switch reached by keyboard shows its ring, 3:1 on the dialog.
+      await page.keyboard.press('Tab');
+      const ring = await page.evaluate(() => {
+        const focused = document.activeElement!;
+        const style = getComputedStyle(focused);
+        return {
+          role: focused.getAttribute('role'),
+          outline: style.outlineStyle,
+          width: Number.parseFloat(style.outlineWidth) || 0,
+          color: style.outlineColor,
+          ground: getComputedStyle(focused.closest('dialog')!).backgroundColor,
+        };
+      });
+      expect(ring.role).toBe('switch');
+      expect(ring.outline).not.toBe('none');
+      expect(ring.width).toBeGreaterThanOrEqual(2);
+      expect(contrastOn(ring.color, ring.ground)).toBeGreaterThanOrEqual(3);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
     }
   },
 );

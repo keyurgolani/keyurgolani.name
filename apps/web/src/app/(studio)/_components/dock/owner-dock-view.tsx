@@ -6,6 +6,7 @@ import type { CatalogAxis, SiteEdit } from '~/lib/studio/appearance';
 import {
   createAutosave,
   saveStateWords,
+  shownSaveState,
   type Autosave,
   type SaveState,
 } from '~/lib/studio/autosave';
@@ -152,12 +153,21 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   // Autosave (§5.4.4): every committed change saves the draft, the Look's picks and the text in
   // one write, coalesced, one at a time. Its run reads the newest edits and save when it starts.
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
-  const [alert, setAlert] = useState('');
+  // A failure said assertively, with the draft version it was said at: a save of this tab's
+  // since then, Keep my changes' included, with nothing left unsaved, ends it.
+  const [alert, setAlert] = useState<{ text: string; version: number | null }>({
+    text: '',
+    version: null,
+  });
   const latestEdits = useRef<SiteEdit[]>([]);
   const latestSave = useRef(saveLook);
+  const latestVersion = useRef<number | null>(null);
+  // How the last run went, read as it ends: a Look change it failed to save is still unsaved.
+  const lastRun = useRef<SaveState['kind']>('idle');
   useLayoutEffect(() => {
     latestEdits.current = shown ? [...shown.edits] : [];
     latestSave.current = saveLook;
+    latestVersion.current = session.draft?.version ?? null;
   });
   // Made once the page runs, so only events and effects reach it, never a render.
   const autosave = useRef<Autosave | null>(null);
@@ -165,13 +175,15 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     const created = createAutosave({
       run: () => latestSave.current(latestEdits.current),
       onState: (next) => {
+        lastRun.current = next.kind;
         // A run with nothing to write leaves a failure showing: what failed is still unsaved.
         setSaveState((now) => (next.kind === 'idle' && now.kind === 'failed' ? now : next));
         // Each save said once, politely; a failure assertively, until a save goes through.
         const words = saveStateWords(next);
-        if (next.kind === 'failed') setAlert(words.announce ?? '');
+        if (next.kind === 'failed')
+          setAlert({ text: words.announce ?? '', version: latestVersion.current });
         if (next.kind === 'saved') {
-          setAlert('');
+          setAlert({ text: '', version: null });
           if (words.announce) setNotice(words.announce);
         }
       },
@@ -187,10 +199,38 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   useEffect(() => {
     if (editsKey !== '' && editable) autosave.current?.schedule('pick');
   }, [editsKey, editable]);
-  const shownSave: SaveState =
-    saveState.kind === 'idle' && session.draft
-      ? { kind: 'saved', version: session.draft.version }
-      : saveState;
+  // What's unsaved decides what the save state shows (§5.1): the Look's picks, and the text.
+  const lookUnsaved = shown !== null && shown.edits.length > 0;
+  const unsaved = dirty || lookUnsaved;
+  const conflictHeld = session.conflict
+    ? `version ${session.conflict.version} was saved first`
+    : null;
+  const shownSave = shownSaveState({
+    state: saveState,
+    unsaved,
+    version: session.draft?.version ?? null,
+    held: conflictHeld,
+  });
+  // Text this browser kept and restored, or text a run left unwritten while another save went,
+  // saves as typed text does: nothing is left unsaved with nothing on its way to save it.
+  const draftSaving = session.saving;
+  useEffect(() => {
+    if (ready && editable && dirty && saveState.kind === 'idle' && !draftSaving)
+      autosave.current?.schedule('text');
+  }, [ready, editable, dirty, saveState.kind, draftSaving]);
+  // The failure said, until this tab's own save moves the draft on with nothing left unsaved.
+  const ownVersion = session.draft !== null && ownSave(session.draft) !== null;
+  const alertShown =
+    alert.text !== '' &&
+    (unsaved || !ownVersion || (session.draft?.version ?? null) === alert.version)
+      ? alert.text
+      : '';
+  // Publish waits on a Look change (§5.6): while it saves, and after it fails to.
+  const lookHeld = lookUnsaved
+    ? saveState.kind === 'failed'
+      ? "your last Look change isn't saved"
+      : 'your last Look change is still saving'
+    : null;
 
   // The dock's open tray, one at a time, and the settings Roll and Looks keep.
   const [tray, setTray] = useState<DockOpen>(null);
@@ -243,7 +283,12 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     <SignOut
       canSignOut={canSignOut}
       state={signOutState}
-      onSignOut={() => void (autosave.current?.flush() ?? Promise.resolve()).then(requestSignOut)}
+      onSignOut={() =>
+        void (autosave.current?.flush() ?? Promise.resolve()).then(() =>
+          // A Look change the flush couldn't save is lost by signing out: asked first.
+          requestSignOut(lastRun.current === 'failed' && latestEdits.current.length > 0),
+        )
+      }
       onChoose={(keep) => void go(keep)}
       onCancel={cancelSignOut}
     />
@@ -411,6 +456,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
           canRollback={policy.allowed.includes('rollback')}
           onMoved={() => load(ownerBackend)}
           catalog={appearance}
+          held={lookHeld}
         />
       ) : (
         <p className="studio-task__pending">
@@ -452,14 +498,22 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     <PublishButton
       count={session.draft ? draftFindings(session.draft).length : 0}
       blocking={session.draft ? blockingCount(session.draft) : 0}
-      onOpen={() => setPublishing(true)}
+      onOpen={() => {
+        // A Look change waiting or saving goes now; the dialog holds Publish until it lands.
+        setPublishing(true);
+        void autosave.current?.flush();
+      }}
       disabledReason={mayPublish ? null : "This session can't publish."}
     />
   );
 
   const saveIndicator =
     session.draft || saveState.kind !== 'idle' ? (
-      <SaveStateIndicator state={shownSave} onRetry={() => autosave.current?.retry()} />
+      <SaveStateIndicator
+        state={shownSave}
+        // A conflict isn't mended by Retry: its panel is how.
+        {...(conflictHeld ? {} : { onRetry: () => autosave.current?.retry() })}
+      />
     ) : null;
   const canUndo = (shown?.history?.past.length ?? 0) > 0;
   const canRedo = (shown?.history?.future.length ?? 0) > 0;
@@ -582,70 +636,71 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     ) : null;
 
   return (
-    <>
-      <StudioLayout
-        topBar={
-          <TopBar
-            brand={<StudioMark tag={siteName(host, session.draft ?? live) || undefined} site />}
-            section={section}
-            history={{
-              undo: () => shown?.move('undo'),
-              redo: () => shown?.move('redo'),
-              canUndo,
-              canRedo,
-              shortcut: shown?.shortcut ?? 'Ctrl+Z',
-            }}
-            widths={
-              shown ? (
-                <DeviceWidths value={shown.viewportId} onChange={shown.setViewportId} />
-              ) : null
-            }
-            save={saveIndicator}
-            publish={publish}
-            more={<MoreMenu items={[...phoneItems, ...moreItems, ...signOutItem]} />}
-            compact={phone}
-            signOut={signOut}
-          />
-        }
-        status={{ polite: notice, assertive: alert }}
-        noScript={NO_SCRIPT}
-        notices={notices}
-        panel={panel}
-        stage={stage}
-        stageHidden={!ready || section === 'history' || checksOpen}
-        drawer={drawer}
-        dock={dock}
-        tray={trayElement ?? looksTray}
-      />
-      {ready && shown ? (
-        <VisitorsPanel
-          open={visitorsOpen}
-          controls={shown.state.controls}
-          disabled={!editable}
-          onChange={(axis, control) =>
-            shown.change(
-              { ...shown.state, controls: { ...shown.state.controls, [axis]: control } },
-              null,
-            )
-          }
-          onClose={() => setVisitorsOpen(false)}
-        />
-      ) : null}
-      {ready && mayPublish && ownerBackend ? (
-        <PublishDialog
-          open={publishing}
-          backend={ownerBackend}
-          session={session}
-          catalog={appearance}
-          onClose={() => setPublishing(false)}
-          onMoved={async (report) => {
-            setNotice(report);
-            await load(ownerBackend);
+    <StudioLayout
+      topBar={
+        <TopBar
+          brand={<StudioMark tag={siteName(host, session.draft ?? live) || undefined} site />}
+          section={section}
+          history={{
+            undo: () => shown?.move('undo'),
+            redo: () => shown?.move('redo'),
+            canUndo,
+            canRedo,
+            shortcut: shown?.shortcut ?? 'Ctrl+Z',
           }}
-          blockingFirst
-          onSeeAllChecks={openChecks}
+          widths={
+            shown ? <DeviceWidths value={shown.viewportId} onChange={shown.setViewportId} /> : null
+          }
+          save={saveIndicator}
+          publish={publish}
+          more={<MoreMenu items={[...phoneItems, ...moreItems, ...signOutItem]} />}
+          compact={phone}
+          signOut={signOut}
         />
-      ) : null}
-    </>
+      }
+      status={{ polite: notice, assertive: alertShown }}
+      noScript={NO_SCRIPT}
+      notices={notices}
+      panel={panel}
+      stage={stage}
+      stageHidden={!ready || section === 'history' || checksOpen}
+      drawer={drawer}
+      dock={dock}
+      tray={trayElement ?? looksTray}
+      dialogs={
+        <>
+          {ready && shown ? (
+            <VisitorsPanel
+              open={visitorsOpen}
+              controls={shown.state.controls}
+              disabled={!editable}
+              onChange={(axis, control) =>
+                shown.change(
+                  { ...shown.state, controls: { ...shown.state.controls, [axis]: control } },
+                  null,
+                )
+              }
+              onClose={() => setVisitorsOpen(false)}
+            />
+          ) : null}
+          {ready && mayPublish && ownerBackend ? (
+            <PublishDialog
+              open={publishing}
+              backend={ownerBackend}
+              session={session}
+              catalog={appearance}
+              onClose={() => setPublishing(false)}
+              onMoved={async (report) => {
+                setNotice(report);
+                await load(ownerBackend);
+              }}
+              blockingFirst
+              onSeeAllChecks={openChecks}
+              held={lookHeld}
+            />
+          ) : null}
+        </>
+      }
+    />
   );
 }
