@@ -22,7 +22,7 @@ export interface DockProps {
   readonly roll: { readonly onRoll: () => void; readonly disabledReason: string | null };
   /** Whether the settings can change: a session that can't write sees them, held. */
   readonly disabled?: boolean;
-  /** The phone's dock: Roll and Looks large, the settings a scrolling row. */
+  /** The phone's dock: Roll and Looks large, the settings in rows (Phase 4, B2). */
   readonly compact?: boolean;
 }
 
@@ -84,12 +84,7 @@ export function Dock({
           Looks
         </button>
       </div>
-      <div
-        className="studio-dock__settings"
-        role="group"
-        aria-label="Settings"
-        {...(compact ? { tabIndex: 0 } : {})}
-      >
+      <div className="studio-dock__settings" role="group" aria-label="Settings">
         {DOCK_ORDER.filter((axis) => catalog.axes.some((entry) => entry.axis === axis)).map(
           (axis) => {
             const label = SETTING_LABEL[axis];

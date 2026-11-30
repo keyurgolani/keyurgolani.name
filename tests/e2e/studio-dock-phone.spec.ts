@@ -98,14 +98,15 @@ test('Publish is on the phone and publishes', { annotation: [STUDIO] }, async ({
 });
 
 test(
-  "the dock is Roll and Looks, then a scrolling row of the five settings; a setting's tray is a bottom sheet with Close",
+  "the dock is Roll and Looks, then the five settings in rows (the coordinator, 2026-11-30: never a sideways strip); a setting's tray is a bottom sheet with Close",
   { annotation: [STUDIO] },
   async ({ page, app }) => {
     await open(page, app, 'Rowan Phone Dock');
     const settings = page.getByRole('group', { name: 'Settings' });
-    await expect(settings).toHaveAttribute('tabindex', '0');
+    // No scroll region, so no Tab stop of its own.
+    await expect(settings).not.toHaveAttribute('tabindex');
     const scrolls = await settings.evaluate((element) => element.scrollWidth > element.clientWidth);
-    expect(scrolls).toBe(true);
+    expect(scrolls).toBe(false);
     const rollBox = (await page.getByRole('button', { name: 'Roll', exact: true }).boundingBox())!;
     expect(rollBox.height).toBeGreaterThanOrEqual(44);
     const colors = await openTray(page, 'Colors');
@@ -249,5 +250,36 @@ test(
     // Saved, the state goes back under More, and the bar to its four slots.
     await expect(bar(page).locator('[data-slot="save"]')).toHaveCount(0, { timeout: 15_000 });
     await expect(bar(page).locator('[data-slot]')).toHaveCount(4);
+  },
+);
+
+test(
+  'on a phone the five settings wrap into rows, each wholly in view with its value whole, no sideways scroll, and the frame keeps most of the screen (Phase 4, B2: the focus perimeter cell)',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Rows', { width: 390, height: 844 });
+    const strip = page.getByRole('group', { name: 'Settings' });
+    await expect(strip).toBeVisible();
+    const sideways = await strip.evaluate(
+      (element) => element.scrollWidth > element.clientWidth + 1,
+    );
+    expect(sideways, 'the settings scroll sideways').toBe(false);
+    const viewport = page.viewportSize()!;
+    for (const setting of await strip.locator('.studio-dock__setting').all()) {
+      const box = (await setting.boundingBox())!;
+      expect(box.x, 'a setting past the left edge').toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, 'a setting past the right edge').toBeLessThanOrEqual(
+        viewport.width,
+      );
+      // Its value is whole: no ellipsis cuts it.
+      const cut = await setting
+        .locator('.studio-dock__value')
+        .evaluate((element) => element.scrollWidth > element.clientWidth + 1);
+      expect(cut, 'a value cut short').toBe(false);
+    }
+    // The frame keeps most of the screen: 550 of 844 px at 390 with the settings in rows (648 with
+    // the old sideways strip).
+    const frame = (await page.locator('iframe.preview-surface__frame').boundingBox())!;
+    expect(frame.height, 'the frame keeps its room').toBeGreaterThan(viewport.height * 0.6);
   },
 );

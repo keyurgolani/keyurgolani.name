@@ -4815,32 +4815,32 @@ select.studio-list__add {
     white-space: normal;
   }
 
+  /* The settings wrap into rows, as many to a row as fit whole, never a sideways strip that cuts
+     one at the screen's edge (Phase 4, B2: the focus perimeter cell): two to a row at 390, one at
+     320 or with large text. A value wraps rather than being cut short. */
+  .studio-dock {
+    inline-size: 100%;
+  }
+
   .studio-dock__settings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     min-inline-size: 0;
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: thin;
-    padding-block-end: 0.125rem;
   }
 
   .studio-dock__setting {
-    flex: none;
+    min-inline-size: 0;
+  }
+
+  .studio-dock__open {
+    min-inline-size: 0;
+    flex: 1;
   }
 
   .studio-dock__value {
-    max-inline-size: 8rem;
-  }
-
-  /* The settings strip scrolls sideways, so its edge would cut a ring drawn outside a setting:
-     the rings sit inside (Phase 4, B2: the focus perimeter cell). */
-  .studio-shell--workspace .studio-dock__settings :focus-visible {
-    outline-offset: -2px;
-  }
-
-  /* A setting focused at the strip's edge scrolls in with room, its ring whole. */
-  .studio-dock__settings {
-    scroll-padding-inline: 0.75rem;
+    max-inline-size: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .studio-dock-area__tray {
@@ -4882,6 +4882,16 @@ select.studio-list__add {
     max-block-size: calc(100vh - 4rem);
     max-block-size: calc(100dvh - 4rem);
     overflow: auto;
+  }
+}
+
+/* A phone on its side: Content's sheet stops short of the frame's centre, so the frame, focused,
+   is never hidden under it (WCAG 2.4.11; Phase 4, B2: the occlusion cell). At 844x390 the frame's
+   centre is 217 px down and a 40dvh sheet starts at 234. */
+@media (max-height: 29.99rem) and (max-height: 599.98px) {
+  .studio-drawer {
+    max-block-size: 40vh;
+    max-block-size: 40dvh;
   }
 }
 

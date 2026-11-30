@@ -227,3 +227,20 @@ test(
     }
   },
 );
+
+test(
+  "at 844x390 Content's sheet leaves the frame's centre in view, so the frame, focused, is never hidden under it (Phase 4, B2: the occlusion cell, WCAG 2.4.11)",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page, { width: 844, height: 390 }, '#content');
+    await expect(page.getByRole('complementary', { name: 'Content' })).toBeVisible();
+    const frame = page.locator('iframe').first();
+    await expect(frame).toBeVisible();
+    const hit = await frame.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return at === element || (at !== null && element.contains(at));
+    });
+    expect(hit, "the frame's centre is under the sheet").toBe(true);
+  },
+);
