@@ -71,12 +71,38 @@ function groupPlace(input: Input, name: string, described = false): At | undefin
   return t >= 0 ? ['practice', 'tools', t] : undefined;
 }
 
-/** A term's name in its Mark, where it's written, with its item: a group's name where it's one. */
+/**
+ * How many places write `name`: practice skills and tools, spine entries' skills, works' tools,
+ * and the practice groups' names. The index shows a term once for all of them.
+ */
+function sourcesOf(input: Input, name: string): number {
+  const { practice, chronology, works } = input.portfolio;
+  const count = (items: readonly string[] | undefined) =>
+    (items ?? []).filter((item) => item.trim() === name).length;
+  return (
+    (practice?.skills ?? []).reduce((sum, group) => sum + count(group.items), 0) +
+    (practice?.tools ?? []).reduce(
+      (sum, group) => sum + count(group.items.map((item) => item.name)),
+      0,
+    ) +
+    chronology.reduce((sum, entry) => sum + count(entry.skills), 0) +
+    works.reduce((sum, work) => sum + count(work.tools), 0) +
+    [...(practice?.skills ?? []), ...(practice?.tools ?? [])].filter((group) => group.name === name)
+      .length
+  );
+}
+
+/**
+ * A term's name in its Mark, where it's first written, with its item: a group's name where it's
+ * one. A term several places write is marked derived: renaming the first leaves the others, so
+ * the reload decides what the index shows (the Phase 3 review's I3).
+ */
 function TermName({ input, name }: { input: Input; name: string }): ReactNode {
+  const derived = sourcesOf(input, name) > 1;
   const place = termPlace(input, name);
-  if (place) return mk(input, name, place.at, { item: place.item });
+  if (place) return mk(input, name, place.at, { item: place.item, derived });
   const group = groupPlace(input, name);
-  return group ? mk(input, name, [...group, 'name'], { item: group }) : name;
+  return group ? mk(input, name, [...group, 'name'], { item: group, derived }) : name;
 }
 
 /** A tool's version in its Mark: the last tool of that name with one, as the index takes it. */

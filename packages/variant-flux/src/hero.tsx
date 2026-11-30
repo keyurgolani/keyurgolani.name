@@ -198,6 +198,12 @@ function Plate({ input, pool }: { input: VariantRenderInput; pool: boolean }) {
     ...(work.tools ?? []).map((tool, index) => ({ text: tool, at: at('tools', index) })),
   ]
     .filter((part): part is { text: string; at: ReturnType<typeof at> } => present(part.text))
+    // A repeat shows once, as its first, which then stands for each field that holds the words:
+    // derived, so Studio waits for the reload (the Phase 3 review's I3).
+    .map((part, _, all) => ({
+      ...part,
+      repeated: all.filter((one) => one.text === part.text).length > 1,
+    }))
     .filter((part, index, all) => all.findIndex((one) => one.text === part.text) === index);
   const meta = metaParts.map((part) => part.text);
   return (
@@ -264,7 +270,7 @@ function Plate({ input, pool }: { input: VariantRenderInput; pool: boolean }) {
               ? metaParts.map((part, index) => (
                   <Fragment key={index}>
                     {index > 0 ? ', ' : null}
-                    <Mark input={input} at={part.at}>
+                    <Mark input={input} at={part.at} derived={part.repeated}>
                       {part.text}
                     </Mark>
                   </Fragment>

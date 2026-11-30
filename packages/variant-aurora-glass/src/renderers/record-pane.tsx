@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Evidence, Section } from '@portfolio/schema';
-import { fieldMark, itemMark } from '@portfolio/kit';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import { hrefFor, recordAnchor } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { present } from '../model';
@@ -39,6 +39,8 @@ interface WherePart {
   readonly text: string;
   readonly key?: (typeof WHERE_KEYS)[number];
   readonly list?: 'authors' | 'inventors';
+  /** Whether another field holds the same words, which this part then stands for (I3). */
+  readonly repeated?: boolean;
 }
 
 /**
@@ -56,7 +58,12 @@ function whereParts(entry: Evidence): WherePart[] {
   if (entry.inventors?.length) {
     parts.push({ text: entry.inventors.filter(present).join(', '), list: 'inventors' });
   }
-  return parts.filter((part, index) => parts.findIndex((one) => one.text === part.text) === index);
+  return parts
+    .map((part) => ({
+      ...part,
+      repeated: parts.filter((one) => one.text === part.text).length > 1,
+    }))
+    .filter((part, index) => parts.findIndex((one) => one.text === part.text) === index);
 }
 
 /** A where part's words: the field's text, or its list's names each in its Mark, in a preview render. */
@@ -76,9 +83,9 @@ function WhereWords({
   );
 }
 
-/** A where part's marks: its field's, where it shows one. */
+/** A where part's marks: its field's, where it shows one; derived where it stands for a repeat (I3). */
 const whereMarks = (input: VariantRenderInput, entry: Evidence, part: WherePart): Marks =>
-  part.key ? fieldMark(input, 'evidence', entry.id, part.key) : {};
+  part.key ? (part.repeated ? derivedMark : fieldMark)(input, 'evidence', entry.id, part.key) : {};
 
 /** The link a record's title takes: its URL, else its PDF or slides, else its first link. */
 const linkOf = (entry: Evidence) =>

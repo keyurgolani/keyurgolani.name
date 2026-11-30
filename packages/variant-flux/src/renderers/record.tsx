@@ -97,6 +97,8 @@ function whereParts(entry: Evidence): {
   text: string;
   key?: (typeof WHERE_KEYS)[number];
   list?: 'authors' | 'inventors' | 'categories';
+  /** Whether another field holds the same words, which this part then stands for (I3). */
+  repeated?: boolean;
 }[] {
   const parts: {
     text: string;
@@ -107,7 +109,12 @@ function whereParts(entry: Evidence): {
     if (entry[list]?.length) parts.push({ text: entry[list]!.filter(present).join(', '), list });
   const categories = (entry.categories ?? []).filter(present);
   if (categories.length > 0) parts.push({ text: phraseOf(categories), list: 'categories' });
-  return parts.filter((part, index) => parts.findIndex((one) => one.text === part.text) === index);
+  return parts
+    .map((part) => ({
+      ...part,
+      repeated: parts.filter((one) => one.text === part.text).length > 1,
+    }))
+    .filter((part, index) => parts.findIndex((one) => one.text === part.text) === index);
 }
 
 /** A where part's words in a preview render: a field's text, or its list's names each in its Mark. */
@@ -548,7 +555,11 @@ export function Rows({
                     {whereList.map((part) => (
                       <span
                         key={part.text}
-                        {...(part.key ? fieldMark(input, ...at(part.key)) : {})}
+                        {...(part.key
+                          ? part.repeated
+                            ? derivedMark(input, ...at(part.key))
+                            : fieldMark(input, ...at(part.key))
+                          : {})}
                       >
                         <WhereWords entry={entry} part={part} input={input} />
                       </span>
