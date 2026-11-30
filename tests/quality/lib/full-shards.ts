@@ -159,9 +159,10 @@ export const JOB_LIMIT_MINUTES = 360;
  */
 export const NIGHTLY_TIMEOUT_MINUTES = 120;
 /**
- * The minutes the release shard's target, RELEASE_CEILING, is fitted to over TIMEOUT_MARGIN: 120,
- * the cap the coordinator's release-path ruling set (2026-11-07), and never moved to fit a target.
- * RELEASE_PARALLEL went from 10 to 16 with the split into three jobs (the sizing ruling,
+ * The release shard's fit target: the minutes its target, RELEASE_CEILING, is fitted to over
+ * TIMEOUT_MARGIN, 120. They were the shards' cap from the coordinator's release-path ruling
+ * (2026-11-07) until the cap went to 180 (RELEASE_TIMEOUT_MINUTES, 2026-11-30); the target stays
+ * fitted to 120, never the 120 moved to fit a target. RELEASE_PARALLEL went from 10 to 16 with the split into three jobs (the sizing ruling,
  * 2026-11-11), to 18 with each job at 6, and to 19 with the first at 7 (c496dda5), so 1 of the
  * account's 20 job slots stays free.
  */
