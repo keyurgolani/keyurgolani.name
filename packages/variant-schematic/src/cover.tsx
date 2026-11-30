@@ -2,11 +2,20 @@ import type { ReactNode } from 'react';
 import type { Evidence, Section } from '@portfolio/schema';
 import { hrefFor, type SectionRendererProps, type SectionOf } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import { TitleBlock } from './chrome/title-block';
 import { Balloon, Dimension } from './drawing/dimension';
 import { SheetBorder } from './drawing/sheet-border';
 import { InterfaceFigure } from './figure/interface';
-import { dimensionLabels, heroOf, outbound, present, sheetSet } from './model';
+import {
+  currentRole,
+  dimensionLabels,
+  heroOf,
+  outbound,
+  present,
+  sheetSet,
+  squash,
+} from './model';
 import { figure, ownId, Phrase, Ui, When, words } from './parts';
 
 // The cover sheet (brief §5.4, step 5): the owner drawn as a dimensioned
@@ -45,17 +54,46 @@ function Note({
         entry.organization ?? entry.publication ?? entry.venue,
       ].filter(present);
   const date = metric ? undefined : (entry.receivedAt ?? entry.publishedAt ?? entry.presentedAt);
+  // Each text part's field, as `text` takes them.
+  const place = (['organization', 'publication', 'venue'] as const).find(
+    (key) => entry[key] !== undefined && entry[key] !== null,
+  );
+  const textKeys = metric
+    ? (['statement', 'description'] as const).filter((key) => present(entry[key]))
+    : ([present(entry.title) ? 'statement' : undefined, place] as const).filter(
+        (key): key is 'statement' | 'organization' | 'publication' | 'venue' =>
+          key !== undefined && present(entry[key]),
+      );
+  const valueKey = entry.title !== undefined && entry.title !== null ? 'title' : 'statement';
   return (
-    <li className="sx-note" data-metric={metric ? '' : undefined}>
+    <li
+      className="sx-note"
+      data-metric={metric ? '' : undefined}
+      {...itemMark(input, 'evidence', entry.id)}
+    >
       <Balloon n={n} />
       <p className="sx-note__value" data-type-role={metric ? 'headline' : 'title'}>
-        {metric ? value : <Phrase source={value} input={input} />}
+        {metric ? (
+          value
+        ) : (
+          <Phrase
+            source={value}
+            input={input}
+            field={fieldMark(input, 'evidence', entry.id, valueKey)}
+          />
+        )}
       </p>
       {text.length || date ? (
         <p className="sx-note__text" data-type-role="body-compact">
           {text.map((part, i) => (
             <span key={i}>
-              <Phrase source={part} input={input} />
+              <Phrase
+                source={part}
+                input={input}
+                field={
+                  textKeys[i] ? fieldMark(input, 'evidence', entry.id, textKeys[i]) : undefined
+                }
+              />
               {i < text.length - 1 || date ? '. ' : ''}
             </span>
           ))}
@@ -89,18 +127,42 @@ export function CoverIdentity({
   const [primary, ...rest] = ctas;
   // The hero's own name, when it gives one, is the part drawn; else the identity's.
   const name = hero && present(hero.name) ? hero.name : input.portfolio.identity.name;
+  const at = (...rest: (string | number)[]) => ['sections', hero?.id ?? '', ...rest] as const;
+  // The width label's field, by its source: the thesis's first sentence, the role, the tagline.
+  const role = currentRole(input);
+  const thesis = input.portfolio.practice?.thesis;
+  const widthMarks =
+    labels.width?.source === 'thesis' && thesis !== undefined
+      ? labels.width.text === squash(thesis)
+        ? fieldMark(input, 'practice', 'thesis')
+        : derivedMark(input, 'practice', 'thesis')
+      : labels.width?.source === 'role' && role
+        ? {
+            ...fieldMark(input, 'chronology', role.id, 'title'),
+            ...itemMark(input, 'chronology', role.id),
+          }
+        : labels.width?.source === 'tagline'
+          ? fieldMark(input, 'identity', 'tagline')
+          : {};
   return (
     <>
       <div className="sx-elev">
         <div className="sx-elev__part">
           <Dimension delay={0} className="sx-elev__w">
             {labels.width ? (
-              <span data-type-role="headline" data-source={labels.width.source}>
+              <span data-type-role="headline" data-source={labels.width.source} {...widthMarks}>
                 {labels.width.text}
               </span>
             ) : undefined}
           </Dimension>
-          <h1 className="sx-elev__name" id={coverHeading(input)} data-type-role="display">
+          <h1
+            className="sx-elev__name"
+            id={coverHeading(input)}
+            data-type-role="display"
+            {...(hero && present(hero.name)
+              ? fieldMark(input, ...at('name'))
+              : fieldMark(input, 'identity', 'name'))}
+          >
             {name}
           </h1>
         </div>
@@ -115,17 +177,29 @@ export function CoverIdentity({
         <div className="sx-lede">
           {present(hero.subtitle) ? (
             <p className="sx-lede__sub" data-type-role="label">
-              <Phrase source={hero.subtitle} input={input} />
+              <Phrase
+                source={hero.subtitle}
+                input={input}
+                field={fieldMark(input, ...at('subtitle'))}
+              />
             </p>
           ) : null}
           {present(hero.tagline) ? (
             <p className="sx-lede__tag" data-type-role="body">
-              <Phrase source={hero.tagline} input={input} />
+              <Phrase
+                source={hero.tagline}
+                input={input}
+                field={fieldMark(input, ...at('tagline'))}
+              />
             </p>
           ) : null}
           {present(hero.subtagline) ? (
             <p className="sx-lede__sub" data-type-role="body-compact">
-              <Phrase source={hero.subtagline} input={input} />
+              <Phrase
+                source={hero.subtagline}
+                input={input}
+                field={fieldMark(input, ...at('subtagline'))}
+              />
             </p>
           ) : null}
           {primary ? (
@@ -134,15 +208,19 @@ export function CoverIdentity({
                 className="sx-btn sx-btn--primary"
                 href={hrefFor(primary.url, input)}
                 data-type-role="label"
+                {...itemMark(input, ...at('ctas', 0))}
+                {...fieldMark(input, ...at('ctas', 0, 'label'))}
               >
                 {primary.label}
               </a>
-              {rest.map((cta) => (
+              {rest.map((cta, index) => (
                 <a
                   key={cta.url}
                   href={hrefFor(cta.url, input)}
                   data-out={outbound(cta.url) ? '' : undefined}
                   data-type-role="body"
+                  {...itemMark(input, ...at('ctas', index + 1))}
+                  {...fieldMark(input, ...at('ctas', index + 1, 'label'))}
                 >
                   {cta.label}
                 </a>

@@ -1,5 +1,6 @@
 import type { SectionComposition, SectionFrameProps } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark } from '@portfolio/kit';
 import { coverHeading, HeroRenderer } from './cover';
 import { ViewBubble } from './drawing/dimension';
 import { countOf, githubRepos, present, sheetSet } from './model';
@@ -60,6 +61,17 @@ export function compositionFor(input: VariantRenderInput): SectionComposition {
     const id = `${frame.id ?? ownId(input.ids.prefix, section.id)}--h`;
     const Heading = `h${level}` as 'h3';
     const title = view?.title ?? section.title ?? section.kind;
+    // The owner's title, as the view takes it; else a kind word of Schematic's own.
+    const own = view ? view.own : present(section.title);
+    const subtitle = present(section.subtitle) ? (
+      <p className="sx-vt__sub" data-type-role="body-compact">
+        <Phrase
+          source={section.subtitle}
+          input={input}
+          field={fieldMark(input, 'sections', section.id, 'subtitle')}
+        />
+      </p>
+    ) : null;
     const head = (
       <>
         {view ? <ViewBubble view={view.no} sheet={view.sheet.n} /> : null}
@@ -68,14 +80,11 @@ export function compositionFor(input: VariantRenderInput): SectionComposition {
           className="sx-vt__title"
           data-type-role="title"
           lang={view && !view.own ? lang : undefined}
+          {...(own ? fieldMark(input, 'sections', section.id, 'title') : {})}
         >
           {title}
         </Heading>
-        {present(section.subtitle) && !view?.closed ? (
-          <p className="sx-vt__sub" data-type-role="body-compact">
-            <Phrase source={section.subtitle} input={input} />
-          </p>
-        ) : null}
+        {!view?.closed ? subtitle : null}
         {view?.closed && count !== undefined ? (
           <span className="sx-vt__count" data-type-role="numeric">
             <Ui lang={lang}>
@@ -101,11 +110,7 @@ export function compositionFor(input: VariantRenderInput): SectionComposition {
           <details className="sx-fold" data-sx-outline="">
             <summary className="sx-vt">{head}</summary>
             <div className="sx-view__body">
-              {present(section.subtitle) ? (
-                <p className="sx-vt__sub" data-type-role="body-compact">
-                  <Phrase source={section.subtitle} input={input} />
-                </p>
-              ) : null}
+              {subtitle}
               {children}
             </div>
           </details>

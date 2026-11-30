@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Work } from '@portfolio/schema';
 import { Enhancement } from '@portfolio/kit/enhancements';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import {
   evidenceByIds,
   hrefFor,
@@ -17,8 +18,30 @@ import { Cell, IndexControl } from './chrome/title-block';
 import { Dimension } from './drawing/dimension';
 import { SheetBorder } from './drawing/sheet-border';
 import { InterfaceFigure } from './figure/interface';
-import { detailOf, drawingNumber, filledRows, plainInline, type DetailView } from './model';
-import { Phrase, Port, Prose, Span, Ui, words } from './parts';
+import { detailOf, drawingNumber, filledRows, plainInline, squash, type DetailView } from './model';
+import { Fields, listParts, Phrase, Port, Prose, Span, Ui, words } from './parts';
+
+/** A record's title as `plainInline(title ?? statement)` shows it, in its Mark: derived where flattened. */
+function RecordTitle({
+  input,
+  entry,
+  text,
+}: {
+  input: VariantRenderInput;
+  entry: { id: string; title?: string; statement?: string };
+  text: string;
+}) {
+  const key = entry.title !== undefined && entry.title !== null ? 'title' : 'statement';
+  return (
+    <Mark
+      input={input}
+      at={['evidence', entry.id, key]}
+      derived={text !== squash(entry[key] ?? '')}
+    >
+      {text}
+    </Mark>
+  );
+}
 
 // A work's own page, /work/<slug> (brief §5.4, step 8): the detail sheet.
 // One sheet in the set's border, numbered W-nn among the works with their
@@ -71,15 +94,27 @@ function FactSheet({ work, input }: { work: Work; input: VariantRenderInput }) {
   const made = (work.tools ?? []).filter(present);
   // Each recognition in its own entry's language, else the work's (P2 review).
   const recognition = evidenceByIds(work.evidence ?? [], input)
-    .map((entry) => ({
-      text: [
-        plainInline(entry.title ?? entry.statement ?? ''),
-        entry.organization ?? entry.publication ?? entry.venue,
-      ]
-        .filter(present)
-        .join(', '),
-      lang: entry.lang ?? work.lang,
-    }))
+    .map((entry) => {
+      const title = plainInline(entry.title ?? entry.statement ?? '');
+      const place = (['organization', 'publication', 'venue'] as const).find(
+        (key) => entry[key] !== undefined && entry[key] !== null,
+      );
+      return {
+        text: [title, place ? entry[place] : undefined].filter(present).join(', '),
+        lang: entry.lang ?? work.lang,
+        node: (
+          <Mark input={input} item={['evidence', entry.id]}>
+            {present(title) ? <RecordTitle input={input} entry={entry} text={title} /> : null}
+            {present(title) && place && present(entry[place]) ? ', ' : null}
+            {place && present(entry[place]) ? (
+              <Mark input={input} at={['evidence', entry.id, place]}>
+                {entry[place]}
+              </Mark>
+            ) : null}
+          </Mark>
+        ),
+      };
+    })
     .filter((entry) => present(entry.text));
   // Each fact's cell, at its own width: the short facts (medium, who for) a column, the rest two or the row.
   const facts: { key: string; name: string; span: 1 | 2 | 4; value: ReactNode }[] = [];
@@ -88,7 +123,11 @@ function FactSheet({ work, input }: { work: Work; input: VariantRenderInput }) {
       key: 'role',
       name: t.roleField,
       span: 2,
-      value: <span lang={work.lang}>{work.role}</span>,
+      value: (
+        <span lang={work.lang} {...fieldMark(input, 'works', work.id, 'role')}>
+          {work.role}
+        </span>
+      ),
     });
   if (work.period)
     facts.push({
@@ -104,14 +143,22 @@ function FactSheet({ work, input }: { work: Work; input: VariantRenderInput }) {
       key: 'for',
       name: t.forOrg,
       span: 1,
-      value: <span lang={work.lang}>{work.organization}</span>,
+      value: (
+        <span lang={work.lang} {...fieldMark(input, 'works', work.id, 'organization')}>
+          {work.organization}
+        </span>
+      ),
     });
   if (made.length)
     facts.push({
       key: 'made',
       name: t.madeWith,
       span: 2,
-      value: <span lang={work.lang}>{made.join(', ')}</span>,
+      value: (
+        <span lang={work.lang}>
+          <Fields input={input} parts={listParts(work.tools, ['works', work.id, 'tools'])} />
+        </span>
+      ),
     });
   if (recognition.length)
     facts.push({
@@ -121,7 +168,7 @@ function FactSheet({ work, input }: { work: Work; input: VariantRenderInput }) {
       value: recognition.map((entry, i) => (
         <span key={i}>
           {i > 0 ? '; ' : null}
-          <span lang={entry.lang}>{entry.text}</span>
+          <span lang={entry.lang}>{input.marks ? entry.node : entry.text}</span>
         </span>
       )),
     });
@@ -162,14 +209,20 @@ function Elevation({
   const ratio = media?.width && media.height ? ratioOf(media.width, media.height) : undefined;
   // Every placement past the cover: an image drawn as a plate, any other kind by its caption alone.
   const plates = (work.media ?? [])
-    .map((placement) => ({ placement, placed: placedImage(placement, input, undefined) }))
+    .map((placement, at) => ({ placement, at, placed: placedImage(placement, input, undefined) }))
     .filter(({ placement, placed }) => placed || present(placement.caption));
   return (
     <>
       <ViewHead view={view} lang={lang} />
       <div className="sx-view__body sx-elevation">
         {present(work.description) ? (
-          <Prose source={work.description} input={input} lang={work.lang} className="sx-spec" />
+          <Prose
+            source={work.description}
+            input={input}
+            lang={work.lang}
+            className="sx-spec"
+            field={fieldMark(input, 'works', work.id, 'description')}
+          />
         ) : null}
         {challenge && present(work.caseStudy?.challenge) ? (
           <div id={challenge.anchor} className="sx-dpart" data-part="challenge">
@@ -178,6 +231,7 @@ function Elevation({
               input={input}
               lang={work.lang}
               className="sx-spec"
+              field={fieldMark(input, 'works', work.id, 'caseStudy', 'challenge')}
             />
           </div>
         ) : null}
@@ -202,9 +256,18 @@ function Elevation({
                 <Ui lang={lang}>{t.viewA}</Ui>
               </span>{' '}
               {present(work.cover?.caption) ? (
-                <Phrase source={work.cover!.caption!} input={input} lang={work.lang} />
+                <Phrase
+                  source={work.cover!.caption!}
+                  input={input}
+                  lang={work.lang}
+                  field={fieldMark(input, 'works', work.id, 'cover', 'caption')}
+                />
+              ) : placed.alt === undefined ? (
+                <Mark input={input} at={['works', work.id, 'title']}>
+                  {work.title}
+                </Mark>
               ) : (
-                (placed.alt ?? work.title)
+                placed.alt
               )}
             </figcaption>
           </figure>
@@ -212,7 +275,7 @@ function Elevation({
         {/* The work's other media, each a further view of the elevation, as its caption names it. */}
         {plates.length ? (
           <div className="sx-plates">
-            {plates.map(({ placement, placed }, i) => (
+            {plates.map(({ placement, placed, at }, i) => (
               <figure key={i} className="sx-cover-view">
                 {placed ? (
                   <div className="sx-cover-view__plate">
@@ -229,9 +292,18 @@ function Elevation({
                     <Ui lang={lang}>{t.viewA}</Ui>.{i + 2}
                   </span>{' '}
                   {present(placement.caption) ? (
-                    <Phrase source={placement.caption} input={input} lang={work.lang} />
+                    <Phrase
+                      source={placement.caption}
+                      input={input}
+                      lang={work.lang}
+                      field={fieldMark(input, 'works', work.id, 'media', at, 'caption')}
+                    />
+                  ) : placed?.alt === undefined ? (
+                    <Mark input={input} at={['works', work.id, 'title']}>
+                      {work.title}
+                    </Mark>
                   ) : (
-                    (placed?.alt ?? work.title)
+                    placed.alt
                   )}
                 </figcaption>
               </figure>
@@ -293,7 +365,12 @@ function SectionCut({
               <p className="sx-stratum__h sx-field-name" data-type-role="label">
                 <Ui lang={lang}>{name}</Ui>
               </p>
-              <Prose source={text} input={input} lang={work.lang} />
+              <Prose
+                source={text}
+                input={input}
+                lang={work.lang}
+                field={fieldMark(input, 'works', work.id, 'caseStudy', key)}
+              />
             </div>
           ))}
         </div>
@@ -316,46 +393,66 @@ function ChangeNotices({
 }) {
   const { t, lang } = words(input);
   const part = partOf(parts, 'decisions')!;
-  const decisions = (work.caseStudy?.decisions ?? []).filter((d) => present(d.decision));
+  const decisions = (work.caseStudy?.decisions ?? [])
+    .map((decision, at) => ({ ...decision, at }))
+    .filter((d) => present(d.decision));
   return (
     <>
       <ViewHead view={view} lang={lang} note={t.ecnCaption} />
       <div className="sx-view__body" id={part.anchor} data-part="decisions">
         <ol className="sx-ecns" role="list">
-          {decisions.map((decision, i) => (
-            <li key={i} className="sx-ecn">
-              <p className="sx-ecn__no" data-type-role="numeric">
-                <Ui lang={lang}>{t.ecn}</Ui> {i + 1}
-              </p>
-              <h3 className="sx-ecn__title" data-type-role="title">
-                <Phrase source={decision.decision} input={input} lang={work.lang} />
-              </h3>
-              {present(decision.rationale) || present(decision.alternatives) ? (
-                <dl className="sx-ecn__fields">
-                  {present(decision.rationale) ? (
-                    <div>
-                      <dt className="sx-field-name" data-type-role="label">
-                        <Ui lang={lang}>{t.reason}</Ui>
-                      </dt>
-                      <dd>
-                        <Prose source={decision.rationale} input={input} lang={work.lang} />
-                      </dd>
-                    </div>
-                  ) : null}
-                  {present(decision.alternatives) ? (
-                    <div>
-                      <dt className="sx-field-name" data-type-role="label">
-                        <Ui lang={lang}>{t.supersedes}</Ui>
-                      </dt>
-                      <dd>
-                        <Prose source={decision.alternatives} input={input} lang={work.lang} />
-                      </dd>
-                    </div>
-                  ) : null}
-                </dl>
-              ) : null}
-            </li>
-          ))}
+          {decisions.map((decision, i) => {
+            const at = ['works', work.id, 'caseStudy', 'decisions', decision.at] as const;
+            return (
+              <li key={i} className="sx-ecn" {...itemMark(input, ...at)}>
+                <p className="sx-ecn__no" data-type-role="numeric">
+                  <Ui lang={lang}>{t.ecn}</Ui> {i + 1}
+                </p>
+                <h3 className="sx-ecn__title" data-type-role="title">
+                  <Phrase
+                    source={decision.decision}
+                    input={input}
+                    lang={work.lang}
+                    field={fieldMark(input, ...at, 'decision')}
+                  />
+                </h3>
+                {present(decision.rationale) || present(decision.alternatives) ? (
+                  <dl className="sx-ecn__fields">
+                    {present(decision.rationale) ? (
+                      <div>
+                        <dt className="sx-field-name" data-type-role="label">
+                          <Ui lang={lang}>{t.reason}</Ui>
+                        </dt>
+                        <dd>
+                          <Prose
+                            source={decision.rationale}
+                            input={input}
+                            lang={work.lang}
+                            field={fieldMark(input, ...at, 'rationale')}
+                          />
+                        </dd>
+                      </div>
+                    ) : null}
+                    {present(decision.alternatives) ? (
+                      <div>
+                        <dt className="sx-field-name" data-type-role="label">
+                          <Ui lang={lang}>{t.supersedes}</Ui>
+                        </dt>
+                        <dd>
+                          <Prose
+                            source={decision.alternatives}
+                            input={input}
+                            lang={work.lang}
+                            field={fieldMark(input, ...at, 'alternatives')}
+                          />
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                ) : null}
+              </li>
+            );
+          })}
         </ol>
       </div>
     </>
@@ -388,7 +485,12 @@ function TestReport({
               <p className="sx-field-name" data-type-role="label">
                 <Ui lang={lang}>{t.observed}</Ui>
               </p>
-              <Prose source={work.caseStudy!.outcomes!} input={input} lang={work.lang} />
+              <Prose
+                source={work.caseStudy!.outcomes!}
+                input={input}
+                lang={work.lang}
+                field={fieldMark(input, 'works', work.id, 'caseStudy', 'outcomes')}
+              />
             </div>
           ) : null}
           {evidence ? (
@@ -397,7 +499,12 @@ function TestReport({
                 <Ui lang={lang}>{t.witnessedBy}</Ui>
               </p>
               {present(work.caseStudy?.evidence) ? (
-                <Prose source={work.caseStudy!.evidence!} input={input} lang={work.lang} />
+                <Prose
+                  source={work.caseStudy!.evidence!}
+                  input={input}
+                  lang={work.lang}
+                  field={fieldMark(input, 'works', work.id, 'caseStudy', 'evidence')}
+                />
               ) : null}
               {cited.length ? (
                 <ul className="sx-refs" role="list" data-type-role="body-compact">
@@ -407,10 +514,32 @@ function TestReport({
                       .filter(present)
                       .join(', ');
                     const title = plainInline(entry.title ?? entry.statement ?? '');
+                    const place = (['organization', 'publication', 'venue'] as const).find(
+                      (key) => entry[key] !== undefined && entry[key] !== null,
+                    );
+                    const shown = <RecordTitle input={input} entry={entry} text={title} />;
                     return (
-                      <li key={entry.id} lang={entry.lang}>
-                        {entry.url ? <Port href={hrefFor(entry.url, input)}>{title}</Port> : title}
-                        {by ? <span className="sx-muted">, {by}</span> : null}
+                      <li
+                        key={entry.id}
+                        lang={entry.lang}
+                        {...itemMark(input, 'evidence', entry.id)}
+                      >
+                        {entry.url ? <Port href={hrefFor(entry.url, input)}>{shown}</Port> : shown}
+                        {by ? (
+                          <span className="sx-muted">
+                            {', '}
+                            {input.marks && place && present(entry[place]) ? (
+                              <>
+                                <Mark input={input} at={['evidence', entry.id, place]}>
+                                  {entry[place]}
+                                </Mark>
+                                {date ? `, ${date}` : null}
+                              </>
+                            ) : (
+                              by
+                            )}
+                          </span>
+                        ) : null}
                       </li>
                     );
                   })}
@@ -447,7 +576,12 @@ function NextRevision({
             <span className="sx-delta__mark" aria-hidden="true" />
             <Ui lang={lang}>{t.notedByAuthor}</Ui>
           </p>
-          <Prose source={work.caseStudy!.reflection!} input={input} lang={work.lang} />
+          <Prose
+            source={work.caseStudy!.reflection!}
+            input={input}
+            lang={work.lang}
+            field={fieldMark(input, 'works', work.id, 'caseStudy', 'reflection')}
+          />
         </div>
       </div>
     </>
@@ -483,7 +617,9 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             <header className="sx-dhead">
               <div className="sx-dhead__id">
                 <p className="sx-crumb" data-type-role="label">
-                  <a href={homeHref}>{input.portfolio.identity.name}</a>
+                  <a href={homeHref} {...fieldMark(input, 'identity', 'name')}>
+                    {input.portfolio.identity.name}
+                  </a>
                   <span aria-hidden="true"> / </span>
                   {detail.home ? (
                     <>
@@ -500,7 +636,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 {/* The cover's device, on the work: its role and period the dimension over its title. */}
                 {present(work.role) || work.period ? (
                   <Dimension className="sx-dhead__dim">
-                    <span lang={work.lang}>{work.role}</span>
+                    <span
+                      lang={work.lang}
+                      {...(present(work.role) ? fieldMark(input, 'works', work.id, 'role') : {})}
+                    >
+                      {work.role}
+                    </span>
                     {present(work.role) && work.period ? ', ' : null}
                     {work.period ? <Span period={work.period} input={input} /> : null}
                   </Dimension>
@@ -511,6 +652,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   data-type-role="display"
                   lang={work.lang}
                   style={{ '--layout-word': String(longestWord(work.title)) } as CSSProperties}
+                  {...fieldMark(input, 'works', work.id, 'title')}
                 >
                   {work.title}
                 </h1>
@@ -520,6 +662,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     input={input}
                     lang={work.lang}
                     className="sx-dlede"
+                    field={fieldMark(input, 'works', work.id, 'summary')}
                   />
                 ) : null}
               </div>
@@ -567,21 +710,29 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
               {outline.previous || outline.next ? (
                 <ul className="sx-return__ways" role="list" data-type-role="body-compact">
                   {outline.previous ? (
-                    <li>
+                    <li {...itemMark(input, 'works', outline.previous.id)}>
                       <span className="sx-field-name" data-type-role="label">
                         <Ui lang={lang}>{t.previousDetail}</Ui>
                       </span>{' '}
-                      <a href={outline.previous.href} lang={outline.previous.lang}>
+                      <a
+                        href={outline.previous.href}
+                        lang={outline.previous.lang}
+                        {...fieldMark(input, 'works', outline.previous.id, 'title')}
+                      >
                         {outline.previous.title}
                       </a>
                     </li>
                   ) : null}
                   {outline.next ? (
-                    <li>
+                    <li {...itemMark(input, 'works', outline.next.id)}>
                       <span className="sx-field-name" data-type-role="label">
                         <Ui lang={lang}>{t.nextDetail}</Ui>
                       </span>{' '}
-                      <a href={outline.next.href} lang={outline.next.lang}>
+                      <a
+                        href={outline.next.href}
+                        lang={outline.next.lang}
+                        {...fieldMark(input, 'works', outline.next.id, 'title')}
+                      >
                         {outline.next.title}
                       </a>
                     </li>
@@ -598,9 +749,13 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     <Ui lang={lang}>{t.relatedSets}</Ui>
                   </span>{' '}
                   {outline.related.slice(0, 3).map((related, i) => (
-                    <span key={related.id}>
+                    <span key={related.id} {...itemMark(input, 'works', related.id)}>
                       {i > 0 ? ', ' : null}
-                      <a href={related.href} lang={related.lang}>
+                      <a
+                        href={related.href}
+                        lang={related.lang}
+                        {...fieldMark(input, 'works', related.id, 'title')}
+                      >
                         {related.title}
                       </a>
                     </span>
@@ -620,7 +775,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   <span data-type-role="numeric">{`${dwg} / ${detail.no}`}</span>
                 </Cell>
               ) : null}
-              <Cell name={t.title} lang={lang} span={dwg ? 2 : 3}>
+              <Cell
+                name={t.title}
+                lang={lang}
+                span={dwg ? 2 : 3}
+                marks={fieldMark(input, 'works', work.id, 'title')}
+              >
                 {work.title}
               </Cell>
               <Cell name={t.sheet} lang={lang}>

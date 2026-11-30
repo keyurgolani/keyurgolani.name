@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark, type MarkInput } from '@portfolio/kit';
 import {
   DateText,
   formatFigure,
@@ -6,9 +7,71 @@ import {
   renderContext,
   RichText,
 } from '@portfolio/kit/sections';
-import type { Period } from '@portfolio/schema';
+import type { Link, Period } from '@portfolio/schema';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import { outbound } from './model';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
+import { outbound, present } from './model';
+
+/** Marks for Studio's click to edit, as fieldMark() and itemMark() give them: attributes in a preview render. */
+export type Marks = Readonly<Record<string, string>>;
+
+/** A field's marker, fieldMark()'s or derivedMark()'s, for an element that shows one field. */
+export type FieldMarks = ReturnType<typeof derivedMark>;
+
+/** One part of a joined line: its text, and its field. */
+export type Part = readonly [text: string | undefined, at: readonly AddressSegment[] | undefined];
+
+/**
+ * Fields joined by a separator: one string in a public render, each field in its Mark in a preview
+ * one. Blank parts are left out, as `filter(present)` does; `blanks` keeps them, as `join()` does.
+ */
+export function Fields({
+  input,
+  parts,
+  separator = ', ',
+  blanks = false,
+}: {
+  input: MarkInput;
+  parts: readonly Part[];
+  separator?: string;
+  blanks?: boolean;
+}): ReactNode {
+  const shown = parts.filter(
+    (part): part is readonly [string, readonly AddressSegment[] | undefined] =>
+      typeof part[0] === 'string' && (blanks || part[0].trim() !== ''),
+  );
+  if (!input.marks) return shown.map(([text]) => text).join(separator);
+  return shown.map(([text, at], index) => (
+    <Fragment key={index}>
+      {index > 0 ? separator : null}
+      {at ? (
+        <Mark input={input} at={at}>
+          {text}
+        </Mark>
+      ) : (
+        text
+      )}
+    </Fragment>
+  ));
+}
+
+/** A list field's items as Fields parts, each at its own index. */
+export const listParts = (
+  items: readonly (string | undefined)[] | undefined,
+  at: readonly AddressSegment[],
+): readonly Part[] => (items ?? []).map((item, index) => [item, [...at, index]]);
+
+/** A link's marks as linkLabel() words it: its label's field where it has one, and its item. */
+export function linkMarks(
+  input: MarkInput,
+  link: Pick<Link, 'label'>,
+  at: readonly AddressSegment[],
+): Marks {
+  return {
+    ...(present(link.label) ? fieldMark(input, ...at, 'label') : {}),
+    ...itemMark(input, ...at),
+  };
+}
 import { stringsFor, type Strings } from './strings';
 
 // The small pieces every Schematic part is built from: its own words marked
@@ -67,12 +130,15 @@ export function Phrase({
   source,
   input,
   lang,
+  field,
 }: {
   source: string;
   input: VariantRenderInput;
   lang?: string;
+  /** Its field's marker, in a preview render. */
+  field?: FieldMarks;
 }) {
-  const text = <RichText source={source} inline input={input} />;
+  const text = <RichText source={source} inline input={input} field={field} />;
   return lang ? <span lang={lang}>{text}</span> : text;
 }
 
@@ -82,14 +148,19 @@ export function Prose({
   input,
   className,
   lang,
+  field,
 }: {
   source: string;
   input: VariantRenderInput;
   className?: string;
   /** The record's own language, when it differs from the page's. */
   lang?: string;
+  /** Its field's marker, in a preview render. */
+  field?: FieldMarks;
 }) {
-  const text = <RichText source={source} input={input} className={className} typeRole="body" />;
+  const text = (
+    <RichText source={source} input={input} className={className} typeRole="body" field={field} />
+  );
   return lang ? <div lang={lang}>{text}</div> : text;
 }
 
@@ -98,13 +169,16 @@ export function Port({
   href,
   children,
   className,
+  marks,
 }: {
   href: string;
   children: ReactNode;
   className?: string;
+  /** Its text's marks, in a preview render. */
+  marks?: Marks;
 }) {
   return (
-    <a href={href} className={className} data-out={outbound(href) ? '' : undefined}>
+    <a href={href} className={className} data-out={outbound(href) ? '' : undefined} {...marks}>
       {children}
     </a>
   );
