@@ -56,13 +56,28 @@ function times(overheadSeconds: number, pace?: number): ReleaseTimes {
   return { source: 'a made-up run', overheadSeconds, tests };
 }
 
-test('the release cap stays 120 minutes, 19 at a time across its three jobs, and the per-shard target is the one the inventory run measured fits to it: 5,041 s', () => {
-  assert.equal(RELEASE_TIMEOUT_MINUTES, 120);
+// v1.0.1-rc.3's shard 284/640 ran on a runner at about 1.8 times the run's median pace: 111 minutes
+// against 61. A shard at the ceiling takes 80 minutes at the median, so at that pace it takes about
+// 146, past a 120-minute timeout, and a candidate can't re-run a failed shard, since a re-run's
+// timing never counts. The cap is 180 minutes (the coordinator's ruling, 2026-11-30), while the
+// target stays fitted to 120 of them, so the plan keeps its shard count and a runner at up to 2.25
+// times the median pace finishes a shard at the ceiling.
+const RC3_SLOW_RUNNER_PACE = 111 / 61;
+
+test("rc-quality's cap is 180 minutes, 19 at a time across its three jobs, and the per-shard target is still the one the inventory run measured fits to 120 of them: 5,041 s, which a runner at rc.3's slow pace finishes within the cap", () => {
+  assert.equal(RELEASE_TIMEOUT_MINUTES, 180);
   assert.equal(releaseTimeoutMinutes(), RELEASE_TIMEOUT_MINUTES);
   assert.equal(RELEASE_PARALLEL, 19);
   assert.ok(RELEASE_PACE.source.trim().length > 0, 'RELEASE_PACE names its source');
-  assert.equal(RELEASE_CEILING, fitReleaseCeiling(RELEASE_PACE));
+  assert.equal(RELEASE_CEILING, fitReleaseCeiling(RELEASE_PACE, 120));
   assert.equal(RELEASE_CEILING, 5041);
+  // At the median pace a shard at the ceiling takes 80 minutes (the next test); at rc.3's slow
+  // runner's, it still ends within the cap.
+  assert.ok(80 * RC3_SLOW_RUNNER_PACE < RELEASE_TIMEOUT_MINUTES, String(80 * RC3_SLOW_RUNNER_PACE));
+  assert.ok(
+    80 * RC3_SLOW_RUNNER_PACE > 120,
+    "past the 120 minutes the cap was, as rc.3's shard was",
+  );
 });
 
 test("RELEASE_PACE is inventory run 43166869592's at its median shard, over the release weights that run measured: a shard at the ceiling takes 80 minutes at the median, and the runners' spread past it stays inside the 1.5x margin", () => {
