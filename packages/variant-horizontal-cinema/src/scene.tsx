@@ -135,7 +135,7 @@ export function SceneFrame({
           {scene.kind === 'sections' || scene.kind === 'lead' ? (
             <span
               className="hc-bar__title"
-              {...(scene.kind === 'lead' ? {} : markProps(scene.field, scene.item))}
+              {...(scene.kind === 'lead' ? {} : markProps(scene.field ?? null, scene.item ?? null))}
             >
               {scene.kind === 'lead' ? 'The signature work' : scene.title}
             </span>

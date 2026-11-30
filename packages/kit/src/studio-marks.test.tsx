@@ -7,6 +7,7 @@ import { RichText } from './sections/rich-text';
 import { Heading, LinkText } from './sections/primitives';
 import {
   addressFor,
+  addresses,
   CONTROL_ATTRIBUTE,
   controlMark,
   COPY_ATTRIBUTE,
@@ -43,6 +44,8 @@ test('in a public render the helpers add nothing: the HTML is what it was', () =
   );
   assert.deepEqual(itemMark(pub, 'links', 0), {});
   assert.equal(addressFor(pub, 'links', 0), null);
+  // An island's props hold no address, not even a null one (the Phase 3 review's I4).
+  assert.deepEqual(addresses({ field: addressFor(pub, 'links', 0, 'label'), item: null }), {});
   assert.deepEqual(markProps(null), {});
   assert.deepEqual(markProps(null, null), {});
 });
@@ -64,6 +67,10 @@ test('in a preview render they mark the element with its address, and Mark wraps
   });
   // A client island takes the address from its server parent, as text.
   assert.equal(addressFor(pre, 'links', 0), 'links[0]');
+  assert.deepEqual(
+    addresses({ field: addressFor(pre, 'links', 0, 'label'), item: addressFor(pub, 'links', 0) }),
+    { field: 'links[0].label' },
+  );
   assert.deepEqual(markProps('links[0].label', 'links[0]'), {
     'data-studio-field': 'links[0].label',
     'data-studio-item': 'links[0]',

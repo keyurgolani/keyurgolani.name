@@ -7,7 +7,7 @@ import {
   type HomePageProps,
 } from '@portfolio/kit/sections';
 import { fieldMark, itemMark } from '@portfolio/kit';
-import { addressFor } from '@portfolio/kit/studio-marks';
+import { addresses, addressFor } from '@portfolio/kit/studio-marks';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { CHAPTERS } from './chapters';
 import { CaseStudyPage } from './board';
@@ -172,8 +172,10 @@ function HomePage({ input }: HomePageProps) {
           {
             title: found.title ?? section.id,
             href: found.href,
-            field: titled ? addressFor(input, 'sections', section.id, 'title') : null,
-            item: titled ? addressFor(input, 'sections', section.id) : null,
+            ...addresses({
+              field: titled ? addressFor(input, 'sections', section.id, 'title') : null,
+              item: titled ? addressFor(input, 'sections', section.id) : null,
+            }),
           },
         ]
       : [];

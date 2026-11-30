@@ -12,11 +12,14 @@ const DEMO = { type: 'profile', description: 'demo' };
 test.use({ appOptions: DEMO_APP });
 
 test(
-  "public pages carry no Studio marker: Demo's /sample, its work page, and /sample?variant= for each registered id, in HTML and RSC",
+  "public pages carry no Studio marker or address: Demo's /sample, its work page, and /sample?variant= with a work page for each registered id, in HTML and RSC",
   { annotation: [{ type: 'route', description: '/sample' }, DEMO] },
   async ({ request }) => {
     const sample = await unmarked(request, '/sample');
     await unmarked(request, workLink(sample, '/sample'));
-    for (const { manifest } of VARIANTS) await unmarked(request, `/sample?variant=${manifest.id}`);
+    for (const { manifest } of VARIANTS) {
+      const home = await unmarked(request, `/sample?variant=${manifest.id}`);
+      await unmarked(request, `${workLink(home, '/sample')}?variant=${manifest.id}`);
+    }
   },
 );

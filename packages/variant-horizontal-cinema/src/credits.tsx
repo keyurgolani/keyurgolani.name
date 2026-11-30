@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { addressFor, fieldMark, Mark } from '@portfolio/kit';
+import { addresses, addressFor, fieldMark, Mark } from '@portfolio/kit';
 import { footerLinkMarks, sameTarget, type FooterOutline } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import type { AddressSegment } from '@portfolio/variant-contract/field-address';
@@ -166,7 +166,7 @@ export function Credits({
         <CreditsName
           id={headingId}
           name={footer.name}
-          field={input ? addressFor(input, 'identity', 'name') : null}
+          {...addresses({ field: input ? addressFor(input, 'identity', 'name') : null })}
         />
         {footer.tagline ? (
           <p

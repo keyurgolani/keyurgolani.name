@@ -7,7 +7,7 @@ import {
   worksByIds,
   worksOf,
 } from '@portfolio/kit/sections';
-import { addressFor } from '@portfolio/kit/studio-marks';
+import { addresses, addressFor } from '@portfolio/kit/studio-marks';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { CHAPTERS, RESERVED_ANCHORS } from './chapters';
 import { yearOf as yearText } from './parts';
@@ -127,10 +127,10 @@ export type PlacedScene = Scene & {
   readonly own: boolean;
   /** A reel's later part. */
   readonly continued: boolean;
-  /** Its title's field address, in a preview render (Studio's click to edit); null in a public one. */
-  readonly field: string | null;
+  /** Its title's field address, in a preview render (Studio's click to edit); none in a public one. */
+  readonly field?: string;
   /** The item that field is in: the title shows in the scene's bars, outside it. */
-  readonly item: string | null;
+  readonly item?: string;
 };
 
 export interface HomeScenes {
@@ -556,21 +556,21 @@ function pack(
 function titleAddress(
   scene: Scene,
   input: Pick<VariantRenderInput, 'marks'>,
-): { readonly field: string | null; readonly item: string | null } {
-  const none = { field: null, item: null };
+): { readonly field?: string; readonly item?: string } {
+  const none = {};
   const ofSection = (section: ViewSection | undefined) =>
     section
-      ? {
+      ? addresses({
           field: addressFor(input, 'sections', section.id, 'title'),
           item: addressFor(input, 'sections', section.id),
-        }
-      : { field: addressFor(input, 'identity', 'name'), item: null };
+        })
+      : addresses({ field: addressFor(input, 'identity', 'name') });
   switch (scene.kind) {
     case 'lead':
-      return {
+      return addresses({
         field: addressFor(input, 'works', scene.work.id, 'title'),
         item: addressFor(input, 'works', scene.work.id),
-      };
+      });
     case 'reel':
       return ofSection(scene.section.title?.trim() ? scene.section : undefined);
     case 'sections':

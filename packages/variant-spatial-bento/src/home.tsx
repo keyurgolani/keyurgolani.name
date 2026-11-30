@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { addressFor, derivedMark, fieldMark, itemMark } from '@portfolio/kit';
+import { addresses, addressFor, derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import {
   footerOutline,
   Heading,
@@ -231,7 +231,7 @@ export function HomePage({ input, outline }: HomePageProps) {
     <>
       <Dock
         name={portfolio.identity.name}
-        nameField={addressFor(input, 'identity', 'name')}
+        {...addresses({ nameField: addressFor(input, 'identity', 'name') })}
         overview={overviewId}
         boards={boards.map((board) => ({
           anchor: boardTarget(input, board),

@@ -1,7 +1,7 @@
 import { Children, type ComponentType, type ReactNode } from 'react';
 import type { OutlineSection } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import { addressFor, itemMark, markProps } from '@portfolio/kit';
+import { addresses, addressFor, itemMark, markProps } from '@portfolio/kit';
 import type { AtelierModel } from './model';
 import { destination, type DestinationId } from './navigation';
 import { homeHref, numbers, ownId, Words } from './parts';
@@ -91,7 +91,9 @@ export function Plan({
         className="oa-plan__name"
         href={exitEntry?.href ?? homeHref(input, `${input.ids.prefix}${model.exit.id}`)}
         lang={exitEntry?.title ? exitEntry.lang : undefined}
-        field={exitEntry?.title ? addressFor(input, 'sections', model.exit.id, 'title') : null}
+        {...addresses({
+          field: exitEntry?.title ? addressFor(input, 'sections', model.exit.id, 'title') : null,
+        })}
       >
         {exitEntry?.title ?? <Words input={input}>Last word</Words>}
       </Link>
@@ -131,7 +133,7 @@ export function Plan({
                   <Link
                     href={section.href!}
                     lang={section.lang}
-                    field={addressFor(input, 'sections', section.id, 'title')}
+                    {...addresses({ field: addressFor(input, 'sections', section.id, 'title') })}
                   >
                     {section.title}
                   </Link>
@@ -166,7 +168,7 @@ export function Plan({
               className="oa-plan__name"
               href={homeHref(input, room.anchor)}
               lang={room.work.lang}
-              field={addressFor(input, 'works', room.work.id, 'title')}
+              {...addresses({ field: addressFor(input, 'works', room.work.id, 'title') })}
             >
               {room.work.title}
             </Link>
@@ -197,7 +199,7 @@ export function Plan({
                     <Link
                       href={section.href!}
                       lang={section.lang}
-                      field={addressFor(input, 'sections', section.id, 'title')}
+                      {...addresses({ field: addressFor(input, 'sections', section.id, 'title') })}
                     >
                       {section.title}
                     </Link>
@@ -220,7 +222,7 @@ export function Plan({
                     <Link
                       href={section.href!}
                       lang={section.lang}
-                      field={addressFor(input, 'sections', section.id, 'title')}
+                      {...addresses({ field: addressFor(input, 'sections', section.id, 'title') })}
                     >
                       {section.title}
                     </Link>

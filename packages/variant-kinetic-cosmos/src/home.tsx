@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Section } from '@portfolio/schema';
-import { addressFor, fieldMark, itemMark } from '@portfolio/kit';
+import { addresses, addressFor, fieldMark, itemMark } from '@portfolio/kit';
 import {
   anchorSection,
   chronologyOf,
@@ -637,7 +637,7 @@ export function SystemIndex({
                       lang={section.lang}
                       className="kc-index__link"
                       at={at}
-                      field={addressFor(input, 'sections', section.id, 'title')}
+                      {...addresses({ field: addressFor(input, 'sections', section.id, 'title') })}
                       readout={
                         count
                           ? `${section.title}: ${count}, in ${group.label}`

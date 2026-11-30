@@ -111,9 +111,9 @@ export interface StageProps {
     readonly marks: readonly {
       readonly title: string;
       readonly href: string;
-      /** Its title's field and its section's item, in a preview render; null in a public one. */
-      readonly field: string | null;
-      readonly item: string | null;
+      /** Its title's field and its section's item, in a preview render; none in a public one. */
+      readonly field?: string;
+      readonly item?: string;
     }[];
   };
   /** `en` when the portfolio isn't in English, for the words the controller adds. */
@@ -395,7 +395,7 @@ function Jump({
             <ul className="hc-jump__scenes" role="list" data-type-role="label">
               {record.marks.map((mark) => (
                 <li key={mark.href}>
-                  <a href={mark.href} {...markProps(mark.field, mark.item)}>
+                  <a href={mark.href} {...markProps(mark.field ?? null, mark.item ?? null)}>
                     {mark.title}
                   </a>
                 </li>

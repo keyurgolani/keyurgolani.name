@@ -72,6 +72,19 @@ export function addressFor(input: MarkInput, ...at: AddressSegment[]): string | 
   return input.marks ? fieldAddress(...at) : null;
 }
 
+/**
+ * A client island's address props, each one that's there: `{...addresses({ field, item })}`. A
+ * public render's nulls are left out, so its hydration data holds no address prop at all (the
+ * Phase 3 review's I4).
+ */
+export function addresses<K extends string>(
+  props: Readonly<Record<K, string | null>>,
+): Partial<Record<K, string>> {
+  return Object.fromEntries(
+    Object.entries(props).filter(([, address]) => address !== null),
+  ) as Partial<Record<K, string>>;
+}
+
 /** The marks a client island spreads, from the addresses its server parent gave it; `derived` as derivedMark's. */
 export function markProps(
   field: string | null,
@@ -106,7 +119,10 @@ export function Mark({
   readonly derived?: boolean;
   readonly children?: ReactNode;
 }): ReactNode {
-  if (!input.marks) return children;
+  // A public render gives back its children as they came: one child as itself, never in an
+  // array of its own, so the page's hydration data keeps its shape (the Phase 3 review's I4).
+  if (!input.marks)
+    return Array.isArray(children) && children.length === 1 ? children[0] : children;
   return (
     <span
       {...{ [MARK_ATTRIBUTE]: '' }}
