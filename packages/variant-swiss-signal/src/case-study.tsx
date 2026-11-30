@@ -1,4 +1,6 @@
-import type { CSSProperties } from 'react';
+import { Fragment, type CSSProperties, type ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import type { Evidence } from '@portfolio/schema';
 import {
   evidenceByIds,
@@ -32,7 +34,8 @@ import {
   workWhen,
   yearOf,
 } from './model';
-import { Out, ownId, Paren, Phrase, Prose, uiLang, When, Words } from './parts';
+import { Joined, Out, ownId, Paren, Phrase, Prose, titleMarks, uiLang, When, Words } from './parts';
+import { linkMarks } from './renderers/words';
 import { Position } from './position';
 import { RuledTable } from './renderers/ruled-table';
 
@@ -67,6 +70,141 @@ function citedLabel(entry: Evidence): string {
   return entry.publication ?? entry.organization ?? entry.statement ?? entry.id;
 }
 
+/** citedLabel()'s field, or none for the record's id. */
+function citedLabelKey(entry: Evidence): string | undefined {
+  if (present(entry.title)) return 'title';
+  return entry.publication !== undefined
+    ? 'publication'
+    : entry.organization !== undefined
+      ? 'organization'
+      : entry.statement !== undefined
+        ? 'statement'
+        : undefined;
+}
+
+/** A value's Mark: the field word for word, else derived (squashed, a sentence's stop added). */
+function Shown({
+  input,
+  text,
+  value,
+  at,
+}: {
+  input: VariantRenderInput;
+  text: string;
+  value: string | undefined;
+  at: readonly AddressSegment[];
+}) {
+  return (
+    <Mark input={input} at={at} derived={text !== value}>
+      {text}
+    </Mark>
+  );
+}
+
+/** A fact's value with its fields' Marks, in a preview render; the very string in a public one. */
+function factValue(
+  fact: { term: string; value: string },
+  index: number,
+  work: CaseStudyPageProps['work'],
+  cited: readonly Evidence[],
+  input: VariantRenderInput,
+): ReactNode {
+  if (!input.marks) return fact.value;
+  const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+  switch (fact.term) {
+    case 'Role':
+      return (
+        <Shown input={input} text={fact.value} value={work.role} at={['works', work.id, 'role']} />
+      );
+    case 'Organization':
+      return (
+        <Shown
+          input={input}
+          text={fact.value}
+          value={work.organization}
+          at={['works', work.id, 'organization']}
+        />
+      );
+    case 'Made with':
+      return (work.tools ?? [])
+        .map((tool, at) => ({ tool, at }))
+        .filter(({ tool }) => present(tool))
+        .map(({ tool, at }, shown) => (
+          <Fragment key={at}>
+            {shown > 0 ? ', ' : null}
+            <Shown
+              input={input}
+              text={squash(tool)}
+              value={tool}
+              at={['works', work.id, 'tools', at]}
+            />
+          </Fragment>
+        ));
+    case 'Reach':
+      return (work.highlights ?? [])
+        .map((text, at) => ({ text, at }))
+        .filter(({ text }) => present(text))
+        .map(({ text, at }, shown) => {
+          const squashed = squash(text);
+          const line = /[.!?…]$/.test(squashed) ? squashed : `${squashed}.`;
+          return (
+            <Fragment key={at}>
+              {shown > 0 ? ' ' : null}
+              <Shown
+                input={input}
+                text={line}
+                value={text}
+                at={['works', work.id, 'highlights', at]}
+              />
+            </Fragment>
+          );
+        });
+    case 'Recognition': {
+      // The awards' facts follow the others in cited order: this one is the n-th award with a title.
+      const awards = cited.filter((entry) => entry.type === 'award' && present(entry.title));
+      const before = index - (awardsStart(work, cited) ?? index);
+      const award = awards[before];
+      if (!award) return fact.value;
+      return (
+        <Joined
+          input={input}
+          parts={[
+            [squash(award.title!), ['evidence', award.id, 'title']],
+            [award.organization, ['evidence', award.id, 'organization']],
+            [yearOf(award.receivedAt), undefined],
+          ]}
+        />
+      );
+    }
+    default:
+      return fact.value;
+  }
+}
+
+/** Where the awards start among caseFacts(): after every other fact the work has. */
+function awardsStart(
+  work: CaseStudyPageProps['work'],
+  cited: readonly Evidence[],
+): number | undefined {
+  const facts = caseFacts(work, cited);
+  const at = facts.findIndex((fact) => fact.term === 'Recognition');
+  return at < 0 ? undefined : at;
+}
+
+/** A fact row's item: an award's, for its Recognition row. */
+function factItem(
+  fact: { term: string },
+  index: number,
+  work: CaseStudyPageProps['work'],
+  cited: readonly Evidence[],
+  input: VariantRenderInput,
+): Readonly<Record<string, string>> {
+  if (fact.term !== 'Recognition') return {};
+  const awards = cited.filter((entry) => entry.type === 'award' && present(entry.title));
+  const award = awards[index - (awardsStart(work, cited) ?? index)];
+  return award ? itemMark(input, 'evidence', award.id) : {};
+}
+
 /**
  * One part's body: its words, or for the decisions, their ruled table. The
  * kit counts an Evidence part when the work cites records even where the
@@ -80,6 +218,7 @@ function PartBody({
   lang,
   cited,
   citedId,
+  workId,
 }: {
   part: CaseStudyPart;
   study: Study;
@@ -87,7 +226,15 @@ function PartBody({
   lang: 'en' | undefined;
   cited: readonly Evidence[];
   citedId: (id: string) => string;
+  workId: string;
 }) {
+  const decisionAt = (index: number): readonly AddressSegment[] => [
+    'works',
+    workId,
+    'caseStudy',
+    'decisions',
+    index,
+  ];
   if (part.key === 'decisions') {
     return (
       <div className="ss-spec__wide">
@@ -99,6 +246,7 @@ function PartBody({
           columns={DECISION_HEADS.map((label, index) => ({ label, span: 4, wide: index > 0 }))}
           rows={(study.decisions ?? []).map((decision, index) => ({
             key: String(index),
+            marks: itemMark(input, ...decisionAt(index)),
             narrow: (
               <dl className="ss-decision">
                 {present(decision.rationale) ? (
@@ -107,7 +255,11 @@ function PartBody({
                       <Words lang={lang}>{DECISION_HEADS[1]}</Words>
                     </dt>
                     <dd>
-                      <Phrase source={decision.rationale} input={input} />
+                      <Phrase
+                        source={decision.rationale}
+                        input={input}
+                        at={[...decisionAt(index), 'rationale']}
+                      />
                     </dd>
                   </div>
                 ) : null}
@@ -117,7 +269,11 @@ function PartBody({
                   </dt>
                   <dd>
                     {present(decision.alternatives) ? (
-                      <Phrase source={decision.alternatives} input={input} />
+                      <Phrase
+                        source={decision.alternatives}
+                        input={input}
+                        at={[...decisionAt(index), 'alternatives']}
+                      />
                     ) : (
                       <span className="ss-muted">
                         <Words lang={lang}>Not recorded</Words>
@@ -129,13 +285,27 @@ function PartBody({
             ),
             cells: [
               <span key="d" className="ss-strong">
-                <Phrase source={decision.decision} input={input} />
+                <Phrase
+                  source={decision.decision}
+                  input={input}
+                  at={[...decisionAt(index), 'decision']}
+                />
               </span>,
               present(decision.rationale) ? (
-                <Phrase key="w" source={decision.rationale} input={input} />
+                <Phrase
+                  key="w"
+                  source={decision.rationale}
+                  input={input}
+                  at={[...decisionAt(index), 'rationale']}
+                />
               ) : null,
               present(decision.alternatives) ? (
-                <Phrase key="i" source={decision.alternatives} input={input} />
+                <Phrase
+                  key="i"
+                  source={decision.alternatives}
+                  input={input}
+                  at={[...decisionAt(index), 'alternatives']}
+                />
               ) : (
                 <span key="i" className="ss-muted">
                   <Words lang={lang}>Not recorded</Words>
@@ -149,7 +319,14 @@ function PartBody({
   }
   const text = study[part.key];
   if (typeof text === 'string' && present(text))
-    return <Prose source={text} input={input} className="ss-spec__text" />;
+    return (
+      <Prose
+        source={text}
+        input={input}
+        className="ss-spec__text"
+        at={['works', workId, 'caseStudy', part.key]}
+      />
+    );
   if (part.key === 'evidence' && cited.length > 0) {
     return (
       <ul className="ss-spec__text ss-spec__cited" data-type-role="body">
@@ -160,11 +337,35 @@ function PartBody({
           const raw = entry.organization ?? entry.publication ?? entry.venue;
           const by = raw && raw !== label ? raw : undefined;
           return (
-            <li key={entry.id} lang={entry.lang}>
-              <a href={`#${citedId(entry.id)}`}>{label}</a>
+            <li key={entry.id} lang={entry.lang} {...itemMark(input, 'evidence', entry.id)}>
+              <a
+                href={`#${citedId(entry.id)}`}
+                {...(citedLabelKey(entry)
+                  ? fieldMark(input, 'evidence', entry.id, citedLabelKey(entry)!)
+                  : {})}
+              >
+                {label}
+              </a>
               {by || year ? (
                 <span className="ss-muted" data-type-role="body-compact">
-                  {by}
+                  {by ? (
+                    <Mark
+                      input={input}
+                      at={[
+                        'evidence',
+                        entry.id,
+                        entry.organization !== undefined
+                          ? 'organization'
+                          : entry.publication !== undefined
+                            ? 'publication'
+                            : 'venue',
+                      ]}
+                    >
+                      {by}
+                    </Mark>
+                  ) : (
+                    by
+                  )}
                   {by && year ? ', ' : null}
                   {year ? <span className="ss-num">{year}</span> : null}
                 </span>
@@ -195,21 +396,36 @@ function Cited({
         <blockquote data-type-role="quote">
           <p>
             {'“'}
-            <Phrase source={quote} input={input} />
+            <Phrase
+              source={quote}
+              input={input}
+              at={['evidence', entry.id, entry.excerpt !== undefined ? 'excerpt' : 'statement']}
+            />
             {'”'}
           </p>
         </blockquote>
         <figcaption data-type-role="body-compact">
           {present(entry.publication) ? (
-            <span className="ss-strong">{entry.publication}</span>
+            <span className="ss-strong" {...fieldMark(input, 'evidence', entry.id, 'publication')}>
+              {entry.publication}
+            </span>
           ) : null}
           <span className="ss-muted">
-            {entry.author}
+            {entry.author ? (
+              <Mark input={input} at={['evidence', entry.id, 'author']}>
+                {entry.author}
+              </Mark>
+            ) : (
+              entry.author
+            )}
             {entry.author && entry.publishedAt ? ', ' : null}
             <When raw={entry.publishedAt} lang={lang} />
           </span>
           {present(entry.title) && entry.url ? (
-            <a href={hrefFor(entry.url, input)}>
+            <a
+              href={hrefFor(entry.url, input)}
+              {...fieldMark(input, 'evidence', entry.id, 'title')}
+            >
               {entry.title}
               <Out href={entry.url} />
             </a>
@@ -226,7 +442,15 @@ function Cited({
   return (
     <div className="ss-cited">
       <p className="ss-cited__main">
-        <span className="ss-strong" data-type-role="title">
+        <span
+          className="ss-strong"
+          data-type-role="title"
+          {...(present(entry.title)
+            ? fieldMark(input, 'evidence', entry.id, 'title')
+            : entry.statement !== undefined
+              ? fieldMark(input, 'evidence', entry.id, 'statement')
+              : {})}
+        >
           {entry.url ? (
             <a href={hrefFor(entry.url, input)}>
               {title}
@@ -238,13 +462,37 @@ function Cited({
         </span>
         {present(description) ? (
           <span className="ss-sub" data-type-role="body">
-            <Phrase source={description} input={input} />
+            <Phrase
+              source={description}
+              input={input}
+              at={[
+                'evidence',
+                entry.id,
+                entry.description !== undefined ? 'description' : 'statement',
+              ]}
+            />
           </span>
         ) : null}
       </p>
       {by || year ? (
         <p className="ss-cited__by" data-type-role="body-compact">
-          {by ? <span className="ss-strong">{by}</span> : null}
+          {by ? (
+            <span
+              className="ss-strong"
+              {...fieldMark(
+                input,
+                'evidence',
+                entry.id,
+                entry.organization !== undefined
+                  ? 'organization'
+                  : entry.publication !== undefined
+                    ? 'publication'
+                    : 'venue',
+              )}
+            >
+              {by}
+            </span>
+          ) : null}
           {year ? <span className="ss-num">{year}</span> : null}
         </p>
       ) : null}
@@ -303,7 +551,12 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         <article className="ss-case" aria-labelledby={own('title')} lang={work.lang}>
           <div className="ss-grid">
             <p className="ss-crumb" data-type-role="body-compact">
-              <a href={back}>{place?.title ?? <Words lang={lang}>Work</Words>}</a>
+              <a
+                href={back}
+                {...(place ? titleMarks(input, place.section, { item: true }).text : {})}
+              >
+                {place?.title ?? <Words lang={lang}>Work</Words>}
+              </a>
               {place && place.position > 0 ? (
                 <span className="ss-num">
                   <Words lang={lang}>
@@ -324,8 +577,16 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
               data-word={fits ? 'long' : undefined}
               style={length !== 'long' ? (wordFit(title) as CSSProperties) : undefined}
             >
-              <h1 className="ss-case__title" id={own('title')}>
-                <span className="ss-poster__text" data-type-role="display">
+              <h1
+                className="ss-case__title"
+                id={own('title')}
+                {...(authoredAside ? derivedMark(input, 'works', work.id, 'title') : {})}
+              >
+                <span
+                  className="ss-poster__text"
+                  data-type-role="display"
+                  {...(authoredAside ? {} : fieldMark(input, 'works', work.id, 'title'))}
+                >
                   {title}
                 </span>
                 {authoredAside ? (
@@ -357,13 +618,17 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             <div className="ss-poster__left">
               {present(work.summary) ? (
                 <p className="ss-poster__lede" data-type-role="quote">
-                  <Phrase source={work.summary} input={input} />
+                  <Phrase source={work.summary} input={input} at={['works', work.id, 'summary']} />
                 </p>
               ) : null}
               {work.links?.length ? (
                 <p className="ss-links ss-case__links" data-type-role="body">
-                  {work.links.map((link) => (
-                    <a key={link.url} href={hrefFor(link.url, input)}>
+                  {work.links.map((link, index) => (
+                    <a
+                      key={link.url}
+                      href={hrefFor(link.url, input)}
+                      {...linkMarks(input, link, ['works', work.id, 'links', index])}
+                    >
                       {link.label ?? link.platform ?? link.url}
                       <Out href={link.url} />
                     </a>
@@ -378,7 +643,10 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 </h2>
                 <dl className="ss-dl" data-type-role="body-compact">
                   {facts.map((fact, index) => (
-                    <div key={`${fact.term}-${index}`}>
+                    <div
+                      key={`${fact.term}-${index}`}
+                      {...factItem(fact, index, work, cited, input)}
+                    >
                       <dt>
                         <Words lang={lang}>{fact.term}</Words>
                       </dt>
@@ -386,7 +654,7 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                         {fact.term === 'Medium' || fact.term === 'Period' ? (
                           <Words lang={lang}>{fact.value}</Words>
                         ) : (
-                          fact.value
+                          factValue(fact, index, work, cited, input)
                         )}
                       </dd>
                     </div>
@@ -412,7 +680,13 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   <span>
                     {coverCaption(work) ?? (
                       <>
-                        {title}
+                        {authoredAside ? (
+                          title
+                        ) : (
+                          <Mark input={input} at={['works', work.id, 'title']}>
+                            {title}
+                          </Mark>
+                        )}
                         <Words lang={lang}>, cover.</Words>
                       </>
                     )}
@@ -426,7 +700,12 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
               <h2 className="ss-hidden" id={own('overview')}>
                 <Words lang={lang}>Overview</Words>
               </h2>
-              <Prose source={work.description} input={input} className="ss-overview__text" />
+              <Prose
+                source={work.description}
+                input={input}
+                className="ss-overview__text"
+                at={['works', work.id, 'description']}
+              />
             </section>
           ) : null}
           {outline.parts.length > 0 ? (
@@ -461,6 +740,7 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                       lang={lang}
                       cited={cited}
                       citedId={citedId}
+                      workId={work.id}
                     />
                   </li>
                 ))}
@@ -503,7 +783,12 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
               </header>
               <ul className="ss-case__cited">
                 {cited.map((entry) => (
-                  <li key={entry.id} id={citedId(entry.id)} lang={entry.lang}>
+                  <li
+                    key={entry.id}
+                    id={citedId(entry.id)}
+                    lang={entry.lang}
+                    {...itemMark(input, 'evidence', entry.id)}
+                  >
                     <Cited entry={entry} input={input} lang={lang} />
                   </li>
                 ))}
@@ -520,6 +805,16 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 data-type-role="display"
                 href={next ? next.href : back}
                 lang={next?.lang}
+                {...(next
+                  ? splitAside(next.title).aside
+                    ? itemMark(input, 'works', next.id)
+                    : {
+                        ...fieldMark(input, 'works', next.id, 'title'),
+                        ...itemMark(input, 'works', next.id),
+                      }
+                  : place
+                    ? titleMarks(input, place.section, { item: true }).text
+                    : {})}
                 style={
                   wordFit(
                     next ? splitAside(next.title).text : (place?.title ?? 'All work'),
@@ -536,8 +831,11 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     const when = workWhen(other);
                     const medium = mediumWord(other);
                     return (
-                      <li key={other.id} lang={other.lang}>
+                      <li key={other.id} lang={other.lang} {...itemMark(input, 'works', other.id)}>
                         <a
+                          {...(splitAside(other.title).aside
+                            ? {}
+                            : fieldMark(input, 'works', other.id, 'title'))}
                           href={homeHref(
                             recordAnchor(place.section, other, input) ??
                               `${prefix}${place.section.id}`,

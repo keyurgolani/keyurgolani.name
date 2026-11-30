@@ -1,7 +1,10 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { Fragment, type CSSProperties, type ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark, MarkedList, type MarkInput } from '@portfolio/kit';
 import { RichText } from '@portfolio/kit/sections';
+import type { Section } from '@portfolio/schema';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import { shortDate } from './model';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
+import { shortDate, splitAside } from './model';
 
 // The small pieces every Swiss Signal component shares: its own ids, the
 // language of the words it adds, the parenthetical, and Markdown in one
@@ -55,9 +58,18 @@ export function Paren({
 }
 
 /** Text for assistive technology alone. */
-export function Hidden({ children, id }: { children: ReactNode; id?: string }) {
+export function Hidden({
+  children,
+  id,
+  marks,
+}: {
+  children: ReactNode;
+  id?: string;
+  /** Its field's marks, in a preview render. */
+  marks?: Readonly<Record<string, string>>;
+}) {
   return (
-    <span className="ss-hidden" id={id}>
+    <span className="ss-hidden" id={id} {...marks}>
       {children}
     </span>
   );
@@ -69,18 +81,126 @@ export function Prose({
   input,
   role = 'body',
   className,
+  at,
 }: {
   source: string;
   input: VariantRenderInput;
   role?: string;
   className?: string;
+  /** The field it is, for its mark in a preview render (Studio's click to edit). */
+  at?: readonly AddressSegment[];
 }) {
-  return <RichText source={source} input={input} typeRole={role} className={className} />;
+  return (
+    <RichText
+      source={source}
+      input={input}
+      typeRole={role}
+      className={className}
+      field={at ? fieldMark(input, ...at) : undefined}
+    />
+  );
 }
 
 /** Owner Markdown as a phrase, inside a heading or a sentence. */
-export function Phrase({ source, input }: { source: string; input: VariantRenderInput }) {
-  return <RichText source={source} input={input} inline />;
+export function Phrase({
+  source,
+  input,
+  at,
+  derived = false,
+}: {
+  source: string;
+  input: VariantRenderInput;
+  /** The field it is, for its mark in a preview render. */
+  at?: readonly AddressSegment[];
+  /** Its words are made from the field's, not the field word for word. */
+  derived?: boolean;
+}) {
+  return (
+    <RichText
+      source={source}
+      input={input}
+      inline
+      field={at ? (derived ? derivedMark(input, ...at) : fieldMark(input, ...at)) : undefined}
+    />
+  );
+}
+
+/** Fields joined by a separator: one string in a public render, each field in its Mark in a preview one. */
+export function Joined({
+  input,
+  parts,
+  separator = ', ',
+  blanks = false,
+}: {
+  input: MarkInput;
+  parts: ReadonlyArray<
+    readonly [text: string | undefined, at: readonly AddressSegment[] | undefined]
+  >;
+  separator?: string;
+  /** Keep blank parts, as a plain `join()` does; else they're left out, as `filter(present)` does. */
+  blanks?: boolean;
+}): ReactNode {
+  const shown = parts.filter(
+    (part): part is readonly [string, readonly AddressSegment[] | undefined] =>
+      typeof part[0] === 'string' && (blanks || part[0].trim() !== ''),
+  );
+  if (!input.marks) return shown.map(([text]) => text).join(separator);
+  return shown.map(([text, at], index) => (
+    <Fragment key={index}>
+      {index > 0 ? separator : null}
+      {at ? (
+        <Mark input={input} at={at}>
+          {text}
+        </Mark>
+      ) : (
+        text
+      )}
+    </Fragment>
+  ));
+}
+
+/** Names as `listed()` joins them, each its own field's in a preview render. */
+export function Listed({
+  input,
+  names,
+}: {
+  input: VariantRenderInput;
+  names: ReadonlyArray<readonly [text: string, at: readonly AddressSegment[]]>;
+}): ReactNode {
+  return (
+    <MarkedList
+      input={input}
+      ctx={{ formatLocale: input.portfolio.locale }}
+      names={names.map(([text, at]) => ({ text, at }))}
+    />
+  );
+}
+
+/**
+ * A section title's marks, by how the composition sets it: the title word for word (its field, on
+ * `text`), its text before an aside the head sets as the parenthetical (the field derived, on the
+ * element that holds both, `whole`), or none for an untitled section's kind word. `item` is the
+ * section's, where the title shows outside its frame.
+ */
+export function titleMarks(
+  input: MarkInput,
+  section: Pick<Section, 'id' | 'title'>,
+  { item = false }: { readonly item?: boolean } = {},
+): {
+  readonly text: Readonly<Record<string, string>>;
+  readonly whole: Readonly<Record<string, string>>;
+} {
+  const title = section.title;
+  const items = item ? itemMark(input, 'sections', section.id) : {};
+  if (typeof title !== 'string' || title.trim() === '') return { text: items, whole: {} };
+  const split = splitAside(title);
+  if (split.aside) {
+    return {
+      text: {},
+      whole: { ...derivedMark(input, 'sections', section.id, 'title'), ...items },
+    };
+  }
+  return { text: { ...fieldMark(input, 'sections', section.id, 'title'), ...items }, whole: {} };
 }
 
 /** Whether a link leaves the site, for the outbound mark. */

@@ -1,4 +1,5 @@
 import type { Work } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import { anchorSection, pageOutline, recordAnchor, worksOf } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { readyImage, Img } from './media';
@@ -11,7 +12,7 @@ import {
   selectedWorks,
   workWhen,
 } from './model';
-import { ownId, Paren, uiLang, Words } from './parts';
+import { Joined, ownId, Paren, uiLang, Words } from './parts';
 
 // The selected index (brief §5.1, the poster's proof): the curation as a
 // ruled, numbered list, each row a thumbnail, the title linking its case
@@ -25,6 +26,25 @@ export function workHref(work: Work, input: VariantRenderInput): string | undefi
   const anchor = section ? recordAnchor(section, work, input) : undefined;
   if (anchor) return `#${anchor}`;
   return work.url ?? work.links?.[0]?.url;
+}
+
+/** The highlight proofOf() sets, with its index, or none. */
+function proofHighlight(work: Work): number | undefined {
+  const at = (work.highlights ?? []).findIndex((highlight) => highlight.trim() !== '');
+  return at < 0 ? undefined : at;
+}
+
+/** The proof's marks: its highlight's field (derived where squashed); none for the composition's words. */
+function proofMarks(
+  input: VariantRenderInput,
+  work: Work,
+  proof: { text: string; own: boolean },
+): Readonly<Record<string, string>> {
+  const at = proofHighlight(work);
+  if (proof.own || at === undefined) return {};
+  return proof.text === work.highlights![at]
+    ? fieldMark(input, 'works', work.id, 'highlights', at)
+    : derivedMark(input, 'works', work.id, 'highlights', at);
 }
 
 export function SelectedIndex({ input }: { input: VariantRenderInput }) {
@@ -57,7 +77,12 @@ export function SelectedIndex({ input }: { input: VariantRenderInput }) {
           const when = workWhen(item);
           const proof = proofOf(input, item);
           return (
-            <li key={item.id} className="ss-sel__row" data-thumb={thumb ? '' : undefined}>
+            <li
+              key={item.id}
+              className="ss-sel__row"
+              data-thumb={thumb ? '' : undefined}
+              {...itemMark(input, 'works', item.id)}
+            >
               <span className="ss-sel__no" data-type-role="numeric" aria-hidden="true">
                 {formatNumber(index + 1, input.portfolio.locale)}
               </span>
@@ -76,7 +101,12 @@ export function SelectedIndex({ input }: { input: VariantRenderInput }) {
                   />
                 </span>
               ) : null}
-              <p className="ss-sel__title" data-type-role="body" lang={item.lang}>
+              <p
+                className="ss-sel__title"
+                data-type-role="body"
+                lang={item.lang}
+                {...fieldMark(input, 'works', item.id, 'title')}
+              >
                 {href ? <a href={href}>{item.title}</a> : item.title}
               </p>
               {medium || when ? (
@@ -91,8 +121,25 @@ export function SelectedIndex({ input }: { input: VariantRenderInput }) {
                 </p>
               ) : null}
               {proof ? (
-                <p className="ss-sel__proof ss-num" data-type-role="body-compact">
-                  {proof.own ? <Words lang={lang}>{proof.text}</Words> : proof.text}
+                <p
+                  className="ss-sel__proof ss-num"
+                  data-type-role="body-compact"
+                  {...proofMarks(input, item, proof)}
+                >
+                  {proof.own ? (
+                    <Words lang={lang}>{proof.text}</Words>
+                  ) : proofHighlight(item) === undefined ? (
+                    // The first two tools, each in its Mark: the public render's one string.
+                    <Joined
+                      input={input}
+                      parts={(item.tools ?? [])
+                        .map((tool, index) => [tool, ['works', item.id, 'tools', index]] as const)
+                        .filter(([tool]) => tool.trim() !== '')
+                        .slice(0, 2)}
+                    />
+                  ) : (
+                    proof.text
+                  )}
                 </p>
               ) : null}
             </li>
