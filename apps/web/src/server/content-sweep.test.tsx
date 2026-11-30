@@ -3,22 +3,23 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { resolvePortfolioView, routedWorks, type PublicView } from '@portfolio/schema';
-import { readPair, readUnitFiles } from '@portfolio/schema/node';
-import {
-  buildRenderInput,
-  compositionStatus,
-  href,
-  type RouteTarget,
-  type VariantManifest,
-} from '@portfolio/variant-contract';
-import { CONTRACT_FIXTURES } from '@portfolio/variant-contract/node';
+import { resolvePortfolioView, type PublicView } from '@portfolio/schema';
+import { readPair } from '@portfolio/schema/node';
+import { compositionStatus, href, type VariantManifest } from '@portfolio/variant-contract';
 // The registry loads the variant packages, which need React's client build,
 // so this test runs without the react-server condition (a .test.tsx file).
-import { variantLoader } from '~/lib/variant-loaders';
 import { REGISTRY } from '~/lib/variants';
-import { resolveVisitorPath } from '~/lib/visitor-routes';
+import { PAIRS, homeViews, linkedViews, pagesOf, viewOf, visitorRoutes } from './sweep-pages';
+import {
+  authored,
+  corpusOf,
+  fieldMatcher,
+  rulingProblems,
+  shows,
+  squash,
+  type Authored,
+  type ContentRuling,
+} from './sweep-text';
 
 // The content sweep (stream E, from Flux P1's content test and Mission
 // Control P2's code review, which found MC dropping 218 strings the
@@ -70,290 +71,6 @@ Object.assign(globalThis, { React });
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const REPORT = `${REPO}reports/content-sweep/content-sweep.json`;
 
-/** Every pair a published page renders here: the contract fixtures, and the bundled sample. */
-const PAIRS = [
-  ...CONTRACT_FIXTURES.map((fixture) => ({
-    name: fixture.name,
-    files: fixture.files,
-    dir: fixture.files.portfolio.replace(/\/portfolio\.yml$/, ''),
-  })),
-  {
-    name: 'sample',
-    files: { portfolio: `${REPO}portfolio.example.yml`, site: `${REPO}site.example.yml` },
-    dir: null,
-  },
-];
-
-/**
- * Fields that carry no visible words: ids, URLs, dates, enums, numbers and
- * flags (Flux's list, less the media placements, whose captions and alt
- * text are words, a testimonial's source, and a metric's unit).
- */
-const NOT_WORDS = new Set([
-  'id',
-  'url',
-  'href',
-  'slug',
-  'asset',
-  'kind',
-  'type',
-  'medium',
-  'part',
-  'visibility',
-  'lang',
-  'locale',
-  'direction',
-  'schemaVersion',
-  'src',
-  'start',
-  'end',
-  'publishedAt',
-  'releasedAt',
-  'presentedAt',
-  'receivedAt',
-  'grantedAt',
-  'filedAt',
-  'takenAt',
-  'asOf',
-  'extensions',
-  'thread',
-  'branchesFrom',
-  'mergesInto',
-  'focalPoint',
-  'fit',
-  'organizationUrl',
-  'pdfUrl',
-  'slidesUrl',
-  'videoUrl',
-  'audioUrl',
-  'sourceUrl',
-  'username',
-  'value',
-  'key',
-  'featured',
-  'archived',
-  'status',
-  'format',
-  'platform',
-  'durationMinutes',
-  'durationSeconds',
-  'readingTimeMinutes',
-  'stars',
-  'year',
-  'show',
-  'timeZone',
-  'iconName',
-  'metric',
-  'filter',
-  'limit',
-  'ids',
-  'sort',
-  'layout',
-  // A GitHub section's repository names are references the snapshot resolves.
-  'featuredRepos',
-  'excludeRepos',
-]);
-
-/** Fields that hold references to records when they're a list or a map, and words when they're text. */
-const REFERENCE_LISTS = new Set(['evidence', 'works', 'related', 'relations']);
-
-/** The portfolio's top-level lists of record ids. */
-const TOP_REFERENCES = new Set(['signature', 'featured', 'proof', 'archive']);
-
-/** The record collections, each with its singular name and the field its records are told apart by. */
-const COLLECTIONS: Readonly<Record<string, readonly [string, string]>> = {
-  works: ['work', 'medium'],
-  evidence: ['evidence', 'type'],
-  chronology: ['chronology', 'kind'],
-  media: ['media', 'kind'],
-};
-
-/** A section kind whose items are references to records, not words. */
-const REFERENCE_ITEMS = new Set(['works', 'evidence', 'chronology']);
-
-/** One authored string: where it is, its field, and its text. */
-export interface Authored {
-  /** Its place in the portfolio, by record id: `works[harbors].media[1].caption`. */
-  readonly path: string;
-  /** Its field, by collection and kind, without ids or indices: `work(image-series).media.caption`. */
-  readonly field: string;
-  readonly text: string;
-}
-
-function walk(value: unknown, at: string, field: string, out: Authored[]): void {
-  if (typeof value === 'string') {
-    if (value.trim()) out.push({ path: at, field, text: value });
-    return;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => walk(item, `${at}[${index}]`, field, out));
-    return;
-  }
-  if (!value || typeof value !== 'object') return;
-  for (const [key, item] of Object.entries(value)) {
-    if (NOT_WORDS.has(key)) continue;
-    if (REFERENCE_LISTS.has(key) && typeof item !== 'string') continue;
-    walk(item, `${at}.${key}`, `${field}.${key}`, out);
-  }
-}
-
-/** Every authored string in a portfolio, with where it came from. */
-export function authored(portfolio: PublicView['portfolio']): Authored[] {
-  const out: Authored[] = [];
-  for (const [key, value] of Object.entries(portfolio as unknown as Record<string, unknown>)) {
-    if (NOT_WORDS.has(key) || TOP_REFERENCES.has(key)) continue;
-    if (key === 'sections' && Array.isArray(value)) {
-      for (const section of value as Record<string, unknown>[]) {
-        const kind = String(section.kind);
-        const own = Object.fromEntries(
-          Object.entries(section).filter(
-            ([name]) => !(name === 'items' && REFERENCE_ITEMS.has(kind)),
-          ),
-        );
-        walk(own, `sections[${String(section.id)}]`, `section(${kind})`, out);
-      }
-      continue;
-    }
-    const collection = COLLECTIONS[key];
-    if (collection && Array.isArray(value)) {
-      const [singular, by] = collection;
-      (value as Record<string, unknown>[]).forEach((record, index) => {
-        // A media asset's source is a file path, not words.
-        const own = Object.fromEntries(
-          Object.entries(record).filter(([name]) => !(key === 'media' && name === 'source')),
-        );
-        const id = typeof record.id === 'string' ? record.id : String(index);
-        walk(own, `${key}[${id}]`, `${singular}(${String(record[by] ?? '-')})`, out);
-      });
-      continue;
-    }
-    walk(value, key, key, out);
-  }
-  return out;
-}
-
-const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
-
-/** Inline Markdown as its words (Flux's plainInline). */
-function plainInline(markdown: string): string {
-  return squash(
-    markdown
-      .replace(/`([^`\n]+)`/g, '$1')
-      .replace(/!\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
-      .replace(/\[([^\]\n]+)\]\([^)\n]*\)/g, '$1')
-      .replace(/\*\*\*(?!\s)(.+?)(?<!\s)\*\*\*/g, '$1')
-      .replace(/\*\*(?!\s)(.+?)(?<!\s)\*\*/g, '$1')
-      .replace(/\*(?!\s)(.+?)(?<!\s)\*/g, '$1')
-      .replace(/(?<![\p{L}\p{N}_])(_{1,3})(?!\s)(.+?)(?<!\s)\1(?![\p{L}\p{N}_])/gu, '$2'),
-  );
-}
-
-const decode = (text: string) =>
-  text
-    .replace(/&#x27;/g, "'")
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&');
-
-/** A render's visible text, and its alt, aria-label and title attributes, as one string each (Flux's textOf). */
-export function textOf(html: string): { text: string; attrs: string } {
-  const text = squash(
-    decode(
-      html
-        .replace(/<style[\s\S]*?<\/style>/g, ' ')
-        .replace(/<script[\s\S]*?<\/script>/g, ' ')
-        .replace(/<[^>]+>/g, ' '),
-    ).replace(/\u00a0/g, ' '),
-  );
-  const attrs = squash(
-    decode(
-      [...html.matchAll(/\s(?:alt|aria-label|title)="([^"]*)"/g)].map((m) => m[1]).join(' | '),
-    ),
-  );
-  return { text, attrs };
-}
-
-/** Text as the match compares it: Markdown reduced to its words, lower case, with no whitespace or punctuation. */
-export const norm = (text: string) =>
-  plainInline(text)
-    .toLocaleLowerCase()
-    .replace(/[\s\p{P}]+/gu, '');
-
-/** Pages' text as one string the match searches: each page's text and attributes, apart. */
-export const corpusOf = (pages: readonly string[]) =>
-  pages
-    .map((html) => {
-      const { text, attrs } = textOf(html);
-      return `${norm(text)}\u0000${norm(attrs)}`;
-    })
-    .join('\u0000');
-
-/** Whether `corpus` shows `text`: all of it, or a long text's head and tail. */
-export function shows(corpus: string, text: string): boolean {
-  const words = norm(text);
-  if (!words) return true;
-  const parts = words.length > 80 ? [words.slice(0, 50), words.slice(-30)] : [words];
-  return parts.every((part) => corpus.includes(part));
-}
-
-/** What a composition leaves out on purpose: a field pattern, and why. */
-export interface ContentRuling {
-  readonly field: string;
-  readonly reason: string;
-}
-
-/** A field pattern as a match: `*` any run within one step, `**` any run of steps. */
-export function fieldMatcher(pattern: string): RegExp {
-  const source = pattern
-    .split('**')
-    .map((part) =>
-      part
-        .split('*')
-        .map((piece) => piece.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-        .join('[^.]*'),
-    )
-    .join('.*');
-  return new RegExp(`^${source}$`);
-}
-
-/** A reason, as the quality plan's registration check reads one (isReason in tests/quality/lib/checks.ts): a sentence of three words or more. */
-const isReason = (text: unknown): boolean =>
-  typeof text === 'string' &&
-  text.trim() === text &&
-  text.length >= 16 &&
-  text.split(/\s+/).length >= 3 &&
-  /[.!?]$/.test(text);
-
-/** What's wrong with a unit's contentRuled, if anything. */
-export function rulingProblems(value: unknown): string[] {
-  if (!Array.isArray(value) || value.length === 0) {
-    return ['contentRuled is a list of at least one { field, reason }'];
-  }
-  const problems: string[] = [];
-  const seen = new Set<string>();
-  value.forEach((item: Record<string, unknown> | null, index) => {
-    const at = `contentRuled[${index}]`;
-    if (!item || typeof item !== 'object') {
-      problems.push(`${at} is an object, { field, reason }`);
-      return;
-    }
-    const unknown = Object.keys(item).filter((key) => key !== 'field' && key !== 'reason');
-    if (unknown.length > 0) problems.push(`${at} has unknown fields: ${unknown.join(', ')}`);
-    if (typeof item.field !== 'string' || item.field.trim() === '') {
-      problems.push(`${at}.field is a field pattern`);
-    } else if (seen.has(item.field)) {
-      problems.push(`${at}.field ${item.field} is ruled twice`);
-    } else seen.add(item.field);
-    if (!isReason(item.reason)) {
-      problems.push(`${at}.reason says why the composition leaves the field out, in a sentence`);
-    }
-  });
-  return problems;
-}
-
 /** Each registered composition's content rulings, from its quality unit, and what's wrong with them. */
 async function rulings(): Promise<{
   readonly ruled: ReadonlyMap<string, readonly ContentRuling[]>;
@@ -371,97 +88,6 @@ async function rulings(): Promise<{
     if (found.length === 0) ruled.set(manifest.id, unit.contentRuled as ContentRuling[]);
   }
   return { ruled, problems };
-}
-
-/**
- * Every visitor route `view` has for a composition: home, each work's case
- * study, and each of the manifest's path views without a parameter, under
- * home and under each case study. A path view under home that takes a
- * parameter, such as Chapters' chapters/{chapter}, is read from home's own
- * links (homeViews), as network-off.test.tsx reads it; one under a work has
- * none to read, so it asks for its values.
- */
-function visitorRoutes(view: PublicView, manifest: VariantManifest): RouteTarget[] {
-  const slugs = [...routedWorks(view).values()].map((path) => path.slice('/work/'.length));
-  const targets: RouteTarget[] = [
-    { route: 'home' },
-    ...slugs.map((slug) => ({ route: 'work' as const, slug })),
-  ];
-  for (const declared of manifest.routes.views) {
-    if (declared.type !== 'path') continue;
-    if (declared.segment.includes('{')) {
-      assert.ok(
-        declared.under === 'home',
-        `${manifest.id}'s ${declared.id} takes a parameter: give this sweep its values`,
-      );
-      continue;
-    }
-    // A view without a parameter is read once the page above it links it (linkedViews).
-  }
-  return targets;
-}
-
-/**
- * The path views without a parameter that a page links to: from home, those under home;
- * from a work's own page, those under that work. A view no page links adds nothing to the
- * reading, so what only it prints counts as dropped (the lead's ruling on 064edf083).
- */
-export function linkedViews(
-  manifest: VariantManifest,
-  from: RouteTarget,
-  html: string,
-): RouteTarget[] {
-  const links = rootLinks(html);
-  return manifest.routes.views.flatMap((declared): RouteTarget[] => {
-    if (declared.type !== 'path' || declared.segment.includes('{')) return [];
-    const target: RouteTarget | undefined =
-      from.route === 'home' && declared.under === 'home'
-        ? { route: 'view', view: declared, params: {} }
-        : from.route === 'work' && declared.under === 'work'
-          ? { route: 'view', view: declared, params: {}, slug: from.slug }
-          : undefined;
-    return target && links.has(href(target).replace(/\/$/, '') || '/') ? [target] : [];
-  });
-}
-
-/** A page's root-relative link paths, without query, fragment, or trailing slash. */
-function rootLinks(html: string): Set<string> {
-  return new Set(
-    [...html.matchAll(/\shref="(\/[^"?#]*)/g)].map(([, path]) => path!.replace(/\/$/, '') || '/'),
-  );
-}
-
-/**
- * The parameterized path views under home that home's markup links to, with the values its
- * links give, as a visitor reaches them (the same reading as network-off.test.tsx's).
- * It reads root-relative links (`href="/…"`) only: a relative one is missed, and its page's
- * strings count as dropped, so it fails closed.
- */
-export function homeViews(manifest: VariantManifest, homeHtml: string): RouteTarget[] {
-  const paths = rootLinks(homeHtml);
-  const targets: RouteTarget[] = [];
-  for (const declared of manifest.routes.views) {
-    if (declared.type !== 'path' || declared.under !== 'home' || !declared.segment.includes('{'))
-      continue;
-    const names: string[] = [];
-    const pattern = declared.segment
-      .split('/')
-      .map((piece) => {
-        const param = /^\{([a-z][a-zA-Z0-9]*)\}$/.exec(piece);
-        if (!param) return piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        names.push(param[1]!);
-        return '([a-z0-9]+(?:-[a-z0-9]+)*)';
-      })
-      .join('/');
-    const exact = new RegExp(`^/${pattern}$`);
-    for (const path of paths) {
-      const match = exact.exec(path);
-      if (!match) continue;
-      const params = Object.fromEntries(names.map((name, i) => [name, match[i + 1]!]));
-      targets.push({ route: 'view', view: declared, params });
-    }
-  }
-  return targets;
 }
 
 /** One drop: the pair, where and what. */
@@ -495,63 +121,16 @@ function sweep(): Promise<Sweep> {
   swept ??= (async () => {
     const drops = new Map<string, Drop[]>();
     const pairs: { name: string; authored: number; fallbackShows: number }[] = [];
-    for (const { name, files, dir } of PAIRS) {
-      const read = readPair(files);
-      assert.ok(read.ok, name);
-      if (!read.ok) continue;
-      const unit = dir ? readUnitFiles(dir) : { snapshots: {} };
-      const view = resolvePortfolioView(
-        read.pair,
-        {
-          snapshots: unit.snapshots,
-          ...('media' in unit && unit.media ? { media: unit.media } : {}),
-        },
-        { mediaBase: '/media' },
-      );
-      // A page the host renders in the same composition at the same path is the same page.
-      const rendered = new Map<string, string>();
-      const corpus = async (selected: VariantManifest): Promise<string> => {
-        const pages: string[] = [];
-        const targets = visitorRoutes(view, selected);
-        for (let i = 0; i < targets.length; i += 1) {
-          const target = targets[i]!;
-          const segments = href(target).split('/').filter(Boolean).map(decodeURIComponent);
-          const resolved = await resolveVisitorPath(
-            { segments, basePath: '', selected: selected.id },
-            async () => view,
-          );
-          assert.equal(resolved.kind, 'render', `${name} ${selected.id} ${JSON.stringify(target)}`);
-          if (resolved.kind !== 'render') continue;
-          const { manifest } = resolved.composition.rendered;
-          const key = `${manifest.id} ${href(resolved.target)}`;
-          let html = rendered.get(key);
-          if (html === undefined) {
-            const Variant = (await variantLoader(manifest.id)()).default;
-            const input = buildRenderInput({
-              view,
-              manifest,
-              route: resolved.target,
-              basePath: '',
-              origin: 'https://rowan.test',
-              requestTime: '2026-01-01T00:00:00Z',
-            });
-            html = renderToStaticMarkup(<Variant input={input} />);
-            rendered.set(key, html);
-          }
-          // Home's links give its parameterized views their values (its chapters, for
-          // Chapters), and home's and a work page's links name the other views to read.
-          if (manifest.id === selected.id && resolved.target.route !== 'view') {
-            if (resolved.target.route === 'home') targets.push(...homeViews(manifest, html));
-            targets.push(...linkedViews(manifest, resolved.target, html));
-          }
-          pages.push(html);
-        }
-        return corpusOf(pages);
-      };
+    for (const pair of PAIRS) {
+      const { name } = pair;
+      const view = viewOf(pair);
+      // Every page a visitor reaches with `id` selected, as the server sends it (sweep-pages.tsx).
+      const corpus = async (id: string): Promise<string> =>
+        corpusOf((await pagesOf(id, pair, { marks: false })).map(({ html }) => html));
       const items = authored(view.portfolio);
       const fallbackEntry = REGISTRY.find(({ manifest }) => manifest.id === 'fallback');
       assert.ok(fallbackEntry, 'the fallback composition is registered');
-      const fallback = await corpus(fallbackEntry.manifest);
+      const fallback = await corpus(fallbackEntry.manifest.id);
       pairs.push({
         name,
         authored: items.length,
@@ -559,7 +138,7 @@ function sweep(): Promise<Sweep> {
       });
       for (const { manifest } of REGISTRY) {
         if (manifest.id === 'fallback') continue;
-        const own = dropsOf(name, items, fallback, await corpus(manifest));
+        const own = dropsOf(name, items, fallback, await corpus(manifest.id));
         drops.set(manifest.id, [...(drops.get(manifest.id) ?? []), ...own]);
       }
     }
@@ -872,6 +451,24 @@ test('the authored strings: every record and section field with words, never ids
       'sections[work].title section(works).title',
       'sections[focus].items[0] section(focus).items',
     ],
+  );
+});
+
+test('no public render carries a Studio marker: every registered composition, on every pair and visitor route (Studio v1.1, §5.4.2)', async () => {
+  const marked: string[] = [];
+  for (const pair of PAIRS) {
+    for (const { manifest } of REGISTRY) {
+      for (const page of await pagesOf(manifest.id, pair, { marks: false })) {
+        if (page.html.includes('data-studio-')) {
+          marked.push(`${pair.name} ${page.composition} ${page.route}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(
+    marked.slice(0, 20),
+    [],
+    `${marked.length} public renders carry a Studio marker`,
   );
 });
 

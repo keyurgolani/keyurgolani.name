@@ -243,6 +243,25 @@ test("a unit's contentRuled names each field once, each with its reason; one wit
   }
 });
 
+test("a unit's marksRuled names each field once, each with its reason, as contentRuled does (Studio v1.1, §5.4.2)", () => {
+  const file = 'quality/units/shell.ts';
+  const good = {
+    field: 'work(*).tags',
+    reason: 'The tag line joins every tag into one run of text, which no marker splits.',
+  };
+  assert.deepEqual(validateUnit({ marksRuled: [good] }, file).marksRuled, [good]);
+  assert.equal(validateUnit({ notApplicable: [] }, file).marksRuled, undefined);
+  const bad: [unknown, RegExp][] = [
+    [[], /marksRuled lists at least one \{ field, reason \}/],
+    [[{ field: good.field }], /marksRuled\[0\]\.reason says why/],
+    [[good, good], /marksRuled\[1\]\.field work\(\*\)\.tags is ruled twice/],
+    [[{ ...good, why: 'x' }], /marksRuled\[0\] has unknown fields: why/],
+  ];
+  for (const [value, message] of bad) {
+    assert.throws(() => validateUnit({ marksRuled: value }, file), message, JSON.stringify(value));
+  }
+});
+
 test('a signed-in Studio surface may say it needs its script, with why; nothing else may', async () => {
   const file = 'quality/surfaces/studio.ts';
   const studio = {

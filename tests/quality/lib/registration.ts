@@ -3,7 +3,7 @@
 // quality/surfaces/<id>.ts with the exports below; a registered variant or
 // fixture unit may add quality/units/<registry id>.ts exporting only
 // interactions, primaryActions, notApplicable, distinct, coverage,
-// outlineKnown, and contentRuled. The harness reads both
+// outlineKnown, contentRuled, and marksRuled. The harness reads both
 // directories, so a new surface, variant, pack, route, or fixture adds cells
 // without a harness edit. A file that exports anything else, or leaves a
 // field out, fails the plan, and with it the run. So does a unit whose id
@@ -178,6 +178,13 @@ export interface UnitRegistration {
    * the list; a composition flips to ready only with no unruled drop.
    */
   readonly contentRuled?: readonly ContentRuling[];
+  /**
+   * What the composition shows in a way no Studio marker can reach, and why:
+   * field patterns as contentRuled has them, which the mark sweep
+   * (apps/web/src/server/mark-sweep-run.test.tsx) rules out of the problems
+   * it finds in preview renders (Studio v1.1, §5.4.2).
+   */
+  readonly marksRuled?: readonly ContentRuling[];
 }
 
 /** One field a composition leaves out on purpose: its pattern (`*` within a step, `**` across steps), and why. */
@@ -208,7 +215,13 @@ const SURFACE_EXPORTS = [
 ] as const;
 const UNIT_EXPORTS = ['interactions', 'primaryActions', 'notApplicable'] as const;
 /** What a unit may export besides UNIT_EXPORTS. */
-const OPTIONAL_UNIT_EXPORTS = ['distinct', 'coverage', 'outlineKnown', 'contentRuled'] as const;
+const OPTIONAL_UNIT_EXPORTS = [
+  'distinct',
+  'coverage',
+  'outlineKnown',
+  'contentRuled',
+  'marksRuled',
+] as const;
 /** The one value a unit's `distinct` takes. */
 export const DISTINCT_PENDING = 'pending';
 /** The one value a unit's `coverage` takes. */
@@ -479,6 +492,7 @@ export function validateUnit(exports: Exports, file: string): UnitRegistration {
   const id = path.basename(file, path.extname(file));
   if ('outlineKnown' in exports) outlineKnown(exports.outlineKnown, id, problems);
   if ('contentRuled' in exports) contentRuled(exports.contentRuled, problems);
+  if ('marksRuled' in exports) contentRuled(exports.marksRuled, problems, 'marksRuled');
   if ('interactions' in exports) {
     interactions(
       exports.interactions,
@@ -500,20 +514,21 @@ export function validateUnit(exports: Exports, file: string): UnitRegistration {
     ...('contentRuled' in exports
       ? { contentRuled: exports.contentRuled as readonly ContentRuling[] }
       : {}),
+    ...('marksRuled' in exports
+      ? { marksRuled: exports.marksRuled as readonly ContentRuling[] }
+      : {}),
   };
 }
 
-/** A unit's contentRuled: a list of { field, reason }, each field once, each with its reason. */
-function contentRuled(value: unknown, problems: string[]): void {
+/** A unit's contentRuled, or its `name` list: { field, reason }, each field once, each with its reason. */
+function contentRuled(value: unknown, problems: string[], name = 'contentRuled'): void {
   if (!Array.isArray(value) || value.length === 0) {
-    problems.push(
-      "contentRuled lists at least one { field, reason }: remove contentRuled once there's none",
-    );
+    problems.push(`${name} lists at least one { field, reason }: remove ${name} once there's none`);
     return;
   }
   const seen = new Set<string>();
   value.forEach((item: Record<string, unknown> | null, index) => {
-    const at = `contentRuled[${index}]`;
+    const at = `${name}[${index}]`;
     if (item === null || typeof item !== 'object') {
       problems.push(`${at} is an object, { field, reason }`);
       return;

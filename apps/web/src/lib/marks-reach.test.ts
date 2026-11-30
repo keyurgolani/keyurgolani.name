@@ -10,11 +10,15 @@ import { fileURLToPath } from 'node:url';
 
 const SRC = fileURLToPath(new URL('../', import.meta.url));
 
-/** The modules that may pass marks: the preview routes and ExperienceDocument, which hands them on. */
+/**
+ * The modules that may pass marks: the preview routes, ExperienceDocument, which hands them on,
+ * and the sweeps' pages, which tests alone import (the mark sweep reads preview renders).
+ */
 const ALLOWED = [
   /^app\/\(preview\)\//,
   /^server\/preview-page\.ts$/,
   /^lib\/experience-document\.tsx$/,
+  /^server\/sweep-pages\.tsx$/,
 ];
 
 function sources(dir: string): string[] {
