@@ -375,12 +375,18 @@ const INVENTORY_SLOWEST_DEFAULT_MS = 258_000;
 // contrast-more cell 246 s, with its default row at 264 s, and timed it out at 240 s.
 const RC2_SLOWEST_WALK_MS = 246_000;
 
-test("a default-row cell's own budget is at least 1.25 times the slowest default cell CI Linux ran (252 s, so 315 s) and more than the inventory's slowest (258 s); every other row that walks by keyboard has the same budget, over rc.2's slowest walk (246 s); and a row with no walk keeps 240 s", async () => {
+// A row with no walk ran past 240 s too, on a slow runner: v1.0.1-rc.3's shard 284/640 ran 111
+// minutes against the run's median of 61, and timed out Terra Field's 390x844
+// reduced-transparency cell at 240 s, still sampling contrast on its packs table. rc.2 ran that
+// cell in 132 s. Any failed shard ends a candidate, since a re-run's timing never counts.
+const RC3_SLOW_RUNNER_TIMEOUT_MS = 240_000;
+
+test("every cell test has the default row's budget, at least 1.25 times the slowest default cell CI Linux ran (252 s, so 315 s) and more than the inventory's slowest (258 s): a row that walks by keyboard, over rc.2's slowest walk (246 s); a row with no walk, over the 240 s rc.3's slow runner ran Terra Field's reduced-transparency cell past; and a swept cell's four passes", async () => {
   const plan = planCells({ meta: twoPacks(), registrations, mode: 'pr', changes: CHANGES });
-  const budget = async (rowId: string) => {
-    // A plain cell's test in the row: the PR plan reads some rows on other cells than the first.
-    const own = plan.tests.find((each) => !each.cell.sweep && each.row.id === rowId)!;
-    assert.ok(own, `a plain ${rowId} test`);
+  const budget = async (rowId: string, swept = false) => {
+    // A cell's test in the row: the PR plan reads some rows on other cells than the first.
+    const own = plan.tests.find((each) => !!each.cell.sweep === swept && each.row.id === rowId)!;
+    assert.ok(own, `a ${swept ? 'swept' : 'plain'} ${rowId} test`);
     const { dir, testInfo, expect, page } = stubRun(null);
     const set: number[] = [];
     testInfo.setTimeout = (ms: number) => void set.push(ms);
@@ -419,22 +425,28 @@ test("a default-row cell's own budget is at least 1.25 times the slowest default
   );
   const walks = new Set(['forced-colors', 'contrast-more', 'high-contrast', 'no-javascript']);
   let walked = 0;
+  let still = 0;
   for (const row of PREFERENCE_ROWS.filter((each) => each.id !== 'default')) {
     if (!plan.tests.some((each) => !each.cell.sweep && each.row.id === row.id)) continue;
     const own = await budget(row.id);
+    assert.equal(own, defaultRow, `${row.id} has the default row's budget`);
     if (walks.has(row.id)) {
       walked += 1;
-      assert.equal(
-        own,
-        defaultRow,
-        `${row.id} walks by keyboard, so it has the default row's budget`,
-      );
       assert.ok(own > RC2_SLOWEST_WALK_MS, `${row.id}: ${own} ms is over rc.2's slowest walk`);
     } else {
-      assert.equal(own, 240_000, `${row.id} doesn't walk, so it keeps 240 s`);
+      still += 1;
+      assert.ok(
+        own > RC3_SLOW_RUNNER_TIMEOUT_MS,
+        `${row.id}: ${own} ms is over the 240 s rc.3's slow runner ran past`,
+      );
     }
   }
   assert.ok(walked >= 3, `the plan's walking rows besides the default (${walked})`);
+  assert.ok(still >= 1, `the plan's rows with no walk (${still})`);
+  // A swept cell runs four passes on one page, so it has the same budget as one row's pass.
+  const swept = plan.tests.find((each) => each.cell.sweep)!;
+  assert.ok(swept, 'a swept test');
+  assert.equal(await budget(swept.row.id, true), defaultRow, "a swept cell has the default row's");
 });
 
 /** A stand-in for a Playwright run of one cell test: its output in a temp dir, its soft expectations kept. */
