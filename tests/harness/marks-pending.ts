@@ -6,6 +6,5 @@
 
 /** The first-party compositions still being marked. Each leaves as its task marks it. */
 export const MARKS_PENDING: ReadonlySet<string> = new Set([
-  'chapters',
   'pull-request',
 ]);
