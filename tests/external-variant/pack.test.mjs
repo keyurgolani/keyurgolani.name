@@ -63,21 +63,39 @@ test(
       // As `pnpm exec` starts it: no npm_execpath, so run.mjs takes the pnpm on PATH.
       delete env.npm_execpath;
       delete env.COREPACK_DEFAULT_TO_LATEST;
+      /** Runs `command` with that env in `cwd`: its exit status, stdout and stderr. */
+      const run = async (command, args, cwd) => {
+        const child = spawn(command, args, {
+          cwd,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: 170_000,
+        });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (chunk) => (stdout += chunk));
+        child.stderr.on('data', (chunk) => (stderr += chunk));
+        const [status] = await once(child, 'close');
+        return { status, stdout, stderr };
+      };
+      // The case this test is for: the pnpm on PATH is Corepack's, so a folder no field pins
+      // asks this registry for the latest pnpm, as rc.3's plan job did. Where it isn't (a
+      // standalone pnpm first on PATH), packing would never meet Corepack, so it proves nothing.
+      await run('pnpm', ['--version'], work);
+      if (!asked.includes('/pnpm/latest')) {
+        t.skip("the pnpm on PATH isn't Corepack's: an unpinned folder asked no registry");
+        return;
+      }
+      asked.length = 0;
       const script = `
         import { packReference } from ${JSON.stringify(MODULE)};
         console.log(packReference(${JSON.stringify(ROOT)}, ${JSON.stringify(work)}));
       `;
-      const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
-        cwd: ROOT,
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: 170_000,
-      });
-      let stdout = '';
-      let stderr = '';
-      child.stdout.on('data', (chunk) => (stdout += chunk));
-      child.stderr.on('data', (chunk) => (stderr += chunk));
-      const [status] = await once(child, 'close');
+      const { status, stdout, stderr } = await run(
+        process.execPath,
+        ['--input-type=module', '-e', script],
+        ROOT,
+      );
       assert.deepEqual(asked, [], 'packing asks the registry nothing');
       assert.equal(status, 0, `packing failed:\n${stderr}`);
       const tarball = stdout.trim().split('\n').at(-1) ?? '';
