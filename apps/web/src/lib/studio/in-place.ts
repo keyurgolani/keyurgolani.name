@@ -166,7 +166,7 @@ function sameLists(segments: readonly AddressSegment[], saved: unknown, working:
 const NOT_TEXT = /^(?:url|href|asOf|since|start|end)$|Url$|At$/;
 
 /** The label the drawer gives the field at `pointer`: a group's own, else the content shape's. */
-function fieldLabel(
+export function fieldLabel(
   pointer: string,
   data: unknown,
   shape: ContentShape,

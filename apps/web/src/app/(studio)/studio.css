@@ -3917,8 +3917,10 @@ details[open] > summary .studio-info__chevron {
   min-block-size: 0;
 }
 
-/* The room the frame fits, width and height (preview-surface's data-fit-room). */
+/* The room the frame fits, width and height (preview-surface's data-fit-room). It holds the
+   in-place editor over the frame, so it's the editor's containing block. */
 .studio-dock-shell__room {
+  position: relative;
   display: grid;
   justify-items: center;
   align-items: start;
@@ -4948,4 +4950,80 @@ select.studio-list__add {
   inline-size: 0;
   block-size: 0;
   overflow: hidden;
+}
+
+/* Click to edit's in-place editor (Studio v1.1, §5.4.2): beside the piece on a desktop, a sheet
+   on a phone, with the field's label as its title, the field, an alert when the text refused the
+   edit, and Cancel and Done. */
+.studio-inplace--beside {
+  position: absolute;
+  z-index: 3;
+  inline-size: min(24rem, calc(100% - 1rem));
+  box-sizing: border-box;
+  padding: 0.75rem;
+  border: 1px solid var(--st-rule);
+  border-radius: 0.75rem;
+  background: var(--st-raise);
+  box-shadow: 0 12px 36px -14px rgb(0 0 0 / 0.4);
+}
+
+.studio-inplace--beside:has(.studio-inplace__field--long) {
+  inline-size: min(36rem, calc(100% - 1rem));
+}
+
+.studio-inplace--sheet {
+  inset-block: auto 0;
+  inset-inline: 0;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  max-block-size: min(85dvh, 100%);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 1rem 1rem max(1rem, env(safe-area-inset-bottom));
+  overflow: auto;
+  border: 1px solid var(--st-rule);
+  border-radius: 0.75rem 0.75rem 0 0;
+  background: var(--st-raise);
+  color: inherit;
+}
+
+.studio-inplace--sheet::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.studio-inplace__form {
+  display: grid;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.studio-inplace__title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.studio-inplace__field {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.studio-inplace__field--long {
+  min-block-size: 10rem;
+  resize: vertical;
+  font: inherit;
+}
+
+.studio-inplace__error {
+  margin: 0;
+  color: var(--st-attn);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.studio-inplace__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }

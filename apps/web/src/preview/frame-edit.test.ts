@@ -317,3 +317,16 @@ test('under (hover: hover) a hovered piece gets a dashed outline, and its own in
   win.fire('pointerover', { target: name });
   assert.equal(name.style.outline, '1px solid red', 'no hover, no outline');
 });
+
+test("the pieces a page doesn't show (a closed popover's, a hidden span's) are no stop: the arrows step over them, and the first shown piece is the frame's", (t) => {
+  const { mode, key, name, tagline, label, document } = setup(t);
+  name.shown = false;
+  tagline.shown = false;
+  mode.set(true);
+  assert.equal(label.getAttribute('tabindex'), '0', 'the first piece shown');
+  label.focus();
+  assert.equal(key('ArrowUp').defaultPrevented, true);
+  assert.equal(document.activeElement, label, 'nothing shown before it');
+  key('ArrowDown');
+  assert.notEqual(document.activeElement, tagline);
+});

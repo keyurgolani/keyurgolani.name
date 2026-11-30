@@ -264,3 +264,22 @@ export async function toggleReducedMotionByKeyboard(page: Page): Promise<void> {
       ).toContain('✓');
   }
 }
+
+/** The preview frame's first piece marked with `address` that the page shows (Studio v1.1, §5.4.2). */
+export const framePiece = (page: Page, address: string): Locator =>
+  page
+    .frameLocator('iframe.preview-surface__frame')
+    .locator(`[data-studio-field="${address}"]`)
+    .filter({ visible: true })
+    .first();
+
+/** Clicks the frame's first piece marked with `address`, as the owner does to edit it in place. */
+export async function pickInFrame(page: Page, address: string): Promise<void> {
+  const piece = framePiece(page, address);
+  await piece.scrollIntoViewIfNeeded();
+  await piece.click();
+}
+
+/** The in-place editor, by its title, the field's label. */
+export const inPlaceEditor = (page: Page, label: string): Locator =>
+  page.locator('.studio-inplace').filter({ has: page.getByText(label, { exact: true }) });

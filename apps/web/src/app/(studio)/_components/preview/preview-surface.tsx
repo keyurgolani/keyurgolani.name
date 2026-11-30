@@ -555,8 +555,9 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
             ...(origin === undefined ? {} : { frameOrigin: origin }),
             on: {
               ready: ({ route }) => {
-                settle('ready');
+                // Edit mode first, so what the settle asks of the frame (a focus) finds it on.
                 editLink.current?.ready();
+                settle('ready');
                 latest.current.props.onArrived?.(route);
                 // Back where the reader was before this load, as the Appearance view keeps it.
                 const place = latest.current.place;

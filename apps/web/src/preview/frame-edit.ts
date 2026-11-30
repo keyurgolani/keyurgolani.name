@@ -90,6 +90,16 @@ const rectOf = (element: Element): Rect => {
 const textOf = (element: Element) =>
   (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, PICKED_TEXT);
 
+/** Whether the page shows `element`: a piece in a closed popover or a hidden span is no stop. */
+const shown = (element: Element) => {
+  const check = (element as Partial<Element>).checkVisibility;
+  if (typeof check === 'function') {
+    return check.call(element, { visibilityProperty: true, contentVisibilityAuto: true });
+  }
+  const rects = (element as Partial<Element>).getClientRects;
+  return typeof rects !== 'function' || rects.call(element).length > 0;
+};
+
 const modified = (event: MouseEvent | KeyboardEvent) =>
   event.ctrlKey || event.metaKey || event.altKey || ('shiftKey' in event && event.shiftKey);
 
@@ -137,7 +147,8 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
         saved.set(element, element.getAttribute('tabindex'));
       }
       for (const stop of stops) stop.setAttribute('tabindex', '-1');
-      if (pieces[0]) rove(pieces[0]);
+      const first = pieces.find(shown) ?? pieces[0];
+      if (first) rove(first);
       return;
     }
     for (const [element, value] of saved) {
@@ -170,8 +181,7 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
   const onKey = (event: KeyboardEvent) => {
     if (!on || modified(event)) return;
     const active = win.document.activeElement;
-    const at = active ? pieces.indexOf(active) : -1;
-    if (at === -1) return;
+    if (!active || !pieces.includes(active)) return;
     if (event.key === 'Enter') {
       const found = locate(active!);
       if (!found) return;
@@ -184,10 +194,13 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
       });
       return;
     }
-    const next = nextPiece(pieces.length, at, event.key);
+    // The arrows reach the pieces the page shows now: a details opened since counts, a closed
+    // popover's don't.
+    const live = pieces.filter((piece) => piece === active || shown(piece));
+    const next = nextPiece(live.length, live.indexOf(active), event.key);
     if (next === null) return;
     event.preventDefault();
-    const piece = pieces[next]!;
+    const piece = live[next]!;
     rove(piece);
     (piece as HTMLElement).focus();
   };

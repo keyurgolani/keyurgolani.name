@@ -15,7 +15,10 @@ import { fileNameOf, namesIn, type DocumentName } from '~/lib/studio/documents';
 import { blockingCount, draftFindings } from '~/lib/studio/publication';
 import { readLocks, writeLocks } from '~/lib/studio/locks';
 import { rollLook, rolledLine } from '~/lib/studio/roll';
-import { contentFragment, contentRoute } from '~/lib/studio/drawer';
+import { contentFragment, contentRoute, drawerEntries } from '~/lib/studio/drawer';
+import { fieldGroups, readDocument } from '~/lib/studio/fields';
+import { addressPointer, commitInPlace, fieldLabel, pickAction } from '~/lib/studio/in-place';
+import type { EditTarget } from '~/preview/protocol';
 import { sectionFor } from '~/lib/studio/sections';
 import { siteName } from '~/lib/studio/site-name';
 import type { FramePage } from '~/lib/studio/pages';
@@ -34,6 +37,8 @@ import {
 } from '../split/studio-split';
 import { ChecksPanel } from './checks-panel';
 import { ContentDrawer } from './content-drawer';
+import { InPlaceEditor } from './in-place-editor';
+import type { EditBridge, EditControls, FramePick, StageBox } from '../preview/preview-surface';
 import { FileEditor } from './file-editor';
 import { goToFragment, useHash } from './use-hash-route';
 import { useTimeline } from './use-timeline';
@@ -257,7 +262,16 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     setSeenKey(savedKey);
     if (session.draft && ownSave(session.draft) === 'text') setUpdating(true);
   }
-  const frameSettled = useCallback(() => setUpdating(false), []);
+  // Click to edit (Studio v1.1, §5.4.2): after a keyboard pick's Done, focus goes back to the
+  // piece once the frame's next document is there.
+  const editControls = useRef<EditControls | null>(null);
+  const refocus = useRef<EditTarget | null>(null);
+  const frameSettled = useCallback(() => {
+    setUpdating(false);
+    const target = refocus.current;
+    refocus.current = null;
+    if (target) editControls.current?.focusTarget(target);
+  }, []);
   useEffect(() => {
     if (!updating) return;
     // A frame that never settles (it couldn't load) doesn't keep the cue for good.
@@ -420,6 +434,155 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     />
   ) : null;
 
+  // Content's route: the list, an entry open, or Edit as file, full width in the drawer's place.
+  const route = contentRoute(hash) ?? { kind: 'list' };
+
+  /** A text edit: `step` for a whole Undo step at once (a list's add, remove or move). */
+  const editText = (name: DocumentName, sourceText: string, step = false) => {
+    timeline.edited(name, sourceText, step);
+    edit(name, sourceText);
+    autosave.current?.schedule('text');
+  };
+
+  // Click to edit (Studio v1.1, §5.4.2): in Content, the frame's marked pieces open their editor
+  // here, a row or a section in the drawer, or say the preview is catching up.
+  const editOn =
+    ready && section === 'content' && route.kind !== 'file' && editable && session.local !== null;
+  const room = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState<{
+    readonly pointer: string;
+    readonly label: string;
+    readonly long: boolean;
+    readonly value: string;
+    readonly target: EditTarget;
+    /** The piece's box, in the room's coordinates. */
+    readonly box: StageBox;
+    readonly via: FramePick['via'];
+  } | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  /** The working text as data, and the drawer's entries over it, for a pick to read. */
+  const readWorking = () => {
+    if (!session.local) return null;
+    const read = readDocument(session.local.portfolio);
+    if (!read.ok) return null;
+    return {
+      document: session.local.portfolio,
+      data: read.data,
+      entries: drawerEntries(fieldGroups(read.data), [], read.data),
+    };
+  };
+  /** A box in the stage's coordinates, in the room's, where the editor is drawn. */
+  const inRoom = (box: StageBox): StageBox => {
+    const holder = room.current;
+    const stageElement = holder?.querySelector('.preview-surface__stage');
+    if (!holder || !stageElement) return box;
+    const outer = holder.getBoundingClientRect();
+    const inner = stageElement.getBoundingClientRect();
+    return { ...box, x: box.x + inner.left - outer.left, y: box.y + inner.top - outer.top };
+  };
+  const closeEditor = (was: { readonly target: EditTarget; readonly via: FramePick['via'] }) => {
+    setEditing(null);
+    setEditError(null);
+    editControls.current?.track(null);
+    room.current?.querySelector<HTMLIFrameElement>('iframe.preview-surface__frame')?.focus();
+    if (was.via === 'keyboard') editControls.current?.focusTarget(was.target);
+  };
+  const onPick = (pick: FramePick) => {
+    // The drawer's text first: a pick reads the newest, typed or not.
+    timeline.left();
+    void autosave.current?.flush();
+    const working = readWorking();
+    if (!working) return;
+    const saved = session.draft ? readDocument(session.draft.documents.portfolio) : null;
+    const action = pickAction({
+      target: pick.target,
+      text: pick.text,
+      working: working.data,
+      saved: saved?.ok ? saved.data : null,
+      shape: content,
+      entries: working.entries,
+    });
+    switch (action.kind) {
+      case 'edit':
+        setEditError(null);
+        setEditing({
+          pointer: action.pointer,
+          label: action.label,
+          long: action.long,
+          value: action.value,
+          target: pick.target,
+          box: inRoom(pick.box),
+          via: pick.via,
+        });
+        editControls.current?.track(pick.target);
+        return;
+      case 'drawer':
+        drawerHandle.current?.openAt(action.route, action.focus, action.rows);
+        if (action.why === 'not-text' && action.focus !== null) {
+          setNotice(
+            `${fieldLabel(action.focus, working.data, content, working.entries)} is edited in the drawer.`,
+          );
+        }
+        return;
+      case 'stale':
+        setNotice('The preview is catching up. Try again in a moment.');
+        drawerHandle.current?.openAt(action.route, null, []);
+        return;
+      case 'none':
+        return;
+    }
+  };
+  const onFocused = (pick: FramePick) => {
+    const working = readWorking();
+    const pointer =
+      working && pick.target.field !== undefined
+        ? addressPointer(pick.target.field, working.data)
+        : null;
+    if (!working || pointer === null) return;
+    setNotice(
+      `${fieldLabel(pointer, working.data, content, working.entries)}. Press Enter to edit.`,
+    );
+  };
+  const doneEditing = (value: string) => {
+    const working = readWorking();
+    if (!editing || !working) return;
+    const result = commitInPlace(working.document, {
+      pointer: editing.pointer,
+      value,
+      data: working.data,
+      groups: fieldGroups(working.data),
+      shape: content,
+    });
+    if (!result.ok) {
+      setEditError(result.message);
+      return;
+    }
+    if (result.sourceText !== working.document.sourceText) {
+      editText('portfolio', result.sourceText, true);
+      void autosave.current?.flush();
+      // A keyboard pick's focus comes back once the frame shows the change.
+      if (editing.via === 'keyboard') refocus.current = editing.target;
+    }
+    closeEditor(editing);
+  };
+  // Leaving Content, or Edit as file, closes the editor: adjusted as edit mode changes, while
+  // rendering, as React adjusts state to a changed value.
+  const [wasEditOn, setWasEditOn] = useState(editOn);
+  if (wasEditOn !== editOn) {
+    setWasEditOn(editOn);
+    if (!editOn) {
+      setEditing(null);
+      setEditError(null);
+    }
+  }
+  const editBridge: EditBridge = {
+    on: editOn,
+    label: editing?.label ?? null,
+    onPick,
+    onFocused,
+    controls: editControls,
+  };
+
   // History has no stage of its own: Look's frame and its grant go while it shows.
   const stage =
     section === 'history' ? null : !ready || !shown ? (
@@ -432,7 +595,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       <div className="studio-dock-shell__frame">
         <div className="studio-dock-shell__frame-top">{pages}</div>
         {/* The frame scales to this room, width and height, as the split's stage area has it. */}
-        <div className="studio-dock-shell__room" data-fit-room>
+        <div ref={room} className="studio-dock-shell__room" data-fit-room>
           {updating && !shown.intent ? (
             // Over the frame's top, not announced: autosave's save state already is.
             <p className="studio-dock-shell__updating" aria-hidden="true">
@@ -452,6 +615,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
             csrfToken={csrfToken}
             preview={preview}
             onSettled={frameSettled}
+            edit={editBridge}
             showProblems={
               section === 'content'
                 ? {
@@ -465,6 +629,19 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
                   : undefined
             }
           />
+          {editing ? (
+            <InPlaceEditor
+              key={editing.pointer}
+              label={editing.label}
+              value={editing.value}
+              long={editing.long}
+              box={editing.box}
+              phone={phone}
+              error={editError}
+              onDone={doneEditing}
+              onCancel={() => closeEditor(editing)}
+            />
+          ) : null}
         </div>
       </div>
     ) : (
@@ -485,15 +662,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     shown.setFieldSection(typeof id === 'string' && id !== '' ? id : work);
   };
 
-  // Content's route: the list, an entry open, or Edit as file, full width in the drawer's place.
-  const route = contentRoute(hash) ?? { kind: 'list' };
   const fileOpen = ready && section === 'content' && route.kind === 'file';
-  /** A text edit: `step` for a whole Undo step at once (a list's add, remove or move). */
-  const editText = (name: DocumentName, sourceText: string, step = false) => {
-    timeline.edited(name, sourceText, step);
-    edit(name, sourceText);
-    autosave.current?.schedule('text');
-  };
 
   const drawer =
     ready && section === 'content' && !fileOpen ? (

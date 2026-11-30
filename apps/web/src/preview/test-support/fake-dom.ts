@@ -36,6 +36,8 @@ export class FakeElement {
   readonly style: Record<string, string> = { outline: '', outlineOffset: '' };
   rect: FakeRect = { x: 0, y: 0, width: 100, height: 20 };
   connected = true;
+  /** False for an element the page doesn't show: display none, a closed popover. */
+  shown = true;
   document: FakeDocument | null = null;
   constructor(
     readonly localName: string,
@@ -90,6 +92,9 @@ export class FakeElement {
   contains(other: FakeElement | null): boolean {
     for (let at = other; at; at = at.parent) if (at === this) return true;
     return false;
+  }
+  checkVisibility(): boolean {
+    return this.shown && (this.parent?.checkVisibility() ?? true);
   }
   getBoundingClientRect() {
     const { x, y, width, height } = this.rect;

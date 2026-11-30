@@ -47,6 +47,11 @@ export interface DrawerHandle {
   showProblems(): boolean;
   /** Opens the entry that holds `view` and focuses its field, else its findings; false when none does. */
   reveal(view: FindingView): boolean;
+  /**
+   * Click to edit's way in (Studio v1.1, §5.4.2): opens `route`'s entry, opens each of `rows`,
+   * and focuses the field at `focus`, else the innermost row; false when no entry is there.
+   */
+  openAt(route: ContentRoute, focus: string | null, rows: readonly string[]): boolean;
 }
 
 type FileName = (name: DocumentName, format: 'yaml' | 'json') => string;
@@ -302,6 +307,23 @@ export function ContentDrawer({
           return true;
         }
         go(entry, at.field ? { kind: 'field', pointer: at.field } : { kind: 'finding' });
+        return true;
+      },
+      openAt(route, focus, rows) {
+        if (route.kind !== 'entry') return false;
+        const entry = entries.find(({ key }) => key === route.key);
+        if (!entry) return false;
+        const row = rows.at(-1);
+        go(
+          entry,
+          focus !== null
+            ? { kind: 'field', pointer: focus, ...(row ? { row } : {}) }
+            : row
+              ? { kind: 'field', pointer: row, row }
+              : null,
+          false,
+          rows,
+        );
         return true;
       },
     }),
