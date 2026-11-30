@@ -7,6 +7,7 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { caseHref, plateTitleId } from '../hero';
 import {
   formatNumber,
@@ -22,6 +23,8 @@ import {
 } from '../model';
 import {
   captionedImage,
+  Fields,
+  listParts,
   Fold,
   Img,
   More,
@@ -61,10 +64,11 @@ export function workWhen(work: Work): string | undefined {
 
 function Title({ work, input, role }: { work: Work; input: VariantRenderInput; role: string }) {
   const href = workHref(work, input);
+  const marks = fieldMark(input, 'works', work.id, 'title');
   return (
-    <h4 className="fx-item__title" data-type-role={role}>
+    <h4 className="fx-item__title" data-type-role={role} {...(href ? {} : marks)}>
       {href ? (
-        <a href={href}>
+        <a href={href} {...marks}>
           {work.title}
           <Out href={href} />
         </a>
@@ -87,15 +91,41 @@ const tagsOf = (work: Work) => {
   return tags.length > 0 && !hasCaseStudy(work) ? tags.join(', ') : undefined;
 };
 
+/** The tools and tags line, `tools · tags`: its very string in a public render, each in its Mark in a preview one. */
+function ToolsTags({ work, input }: { work: Work; input: VariantRenderInput }) {
+  const tools = toolsOf(work);
+  const tags = tagsOf(work);
+  if (!input.marks) return <>{[tools, tags].filter(present).join(' · ')}</>;
+  return (
+    <>
+      {tools ? (
+        <Fields input={input} parts={listParts(work.tools, ['works', work.id, 'tools'])} />
+      ) : null}
+      {tools && tags ? ' · ' : null}
+      {tags ? (
+        <Fields input={input} parts={listParts(work.tags, ['works', work.id, 'tags'])} />
+      ) : null}
+    </>
+  );
+}
+
 /** A work's description beside its summary, folded: the summary leads, the description says more. */
 function Description({ work, input }: { work: Work; input: VariantRenderInput }) {
   if (!present(work.summary) || !present(work.description) || hasCaseStudy(work)) return null;
   return (
     <Fold word="More" input={input}>
-      <Prose source={work.description} input={input} className="fx-prose" />
+      <Prose
+        source={work.description}
+        input={input}
+        className="fx-prose"
+        field={fieldMark(input, 'works', work.id, 'description')}
+      />
     </Fold>
   );
 }
+
+/** The credit fields, in creditsOf()'s order. */
+const CREDIT_KEYS = ['role', 'organization', 'publication', 'series', 'artist', 'label'] as const;
 
 /** Who made it and where it ran: the role, the organization, the publication or series, the artist and label. */
 const creditsOf = (work: Work) => [
@@ -106,12 +136,26 @@ const creditsOf = (work: Work) => [
   ),
 ];
 
+/** A credit's field: the first of creditsOf()'s fields that holds its words. */
+const creditKey = (work: Work, credit: string) => CREDIT_KEYS.find((key) => work[key] === credit)!;
+
+/** A work's summary's field: `summary ?? description`. */
+const summaryKey = (work: Work) =>
+  work.summary !== undefined && work.summary !== null ? 'summary' : 'description';
+
+/** A work's highlights, the first two present, each with its own index. */
+const highlightsOf = (work: Work) =>
+  (work.highlights ?? [])
+    .map((item, at) => ({ item, at }))
+    .filter(({ item }) => present(item))
+    .slice(0, 2);
+
 function Card({ work, section, input }: { work: Work; section: Works; input: VariantRenderInput }) {
   const lang = uiLang(input.portfolio.locale);
   const media = readyImage(work.cover ?? work.media?.[0], input);
   const summary = work.summary ?? work.description;
   const when = workWhen(work);
-  const highlights = (work.highlights ?? []).filter(present).slice(0, 2);
+  const highlights = highlightsOf(work);
   const credits = creditsOf(work);
   const tools = toolsOf(work);
   const tags = tagsOf(work);
@@ -121,6 +165,7 @@ function Card({ work, section, input }: { work: Work; section: Works; input: Var
       className={media ? 'fx-card' : 'fx-card fx-card--text'}
       id={recordAnchor(section, work, input)}
       lang={work.lang}
+      {...itemMark(input, 'works', work.id)}
     >
       {media ? (
         <div className="fx-card__drop">
@@ -141,22 +186,30 @@ function Card({ work, section, input }: { work: Work; section: Works; input: Var
         <Title work={work} input={input} role="headline" />
         {present(summary) ? (
           <p className="fx-card__sum" data-type-role="body">
-            <Phrase source={summary} input={input} />
+            <Phrase
+              source={summary}
+              input={input}
+              field={fieldMark(input, 'works', work.id, summaryKey(work))}
+            />
           </p>
         ) : null}
         {credits.length > 0 || highlights.length > 0 ? (
           <ul className="fx-card__facts" role="list" data-type-role="body-compact">
             {credits.map((credit) => (
-              <li key={credit}>{credit}</li>
+              <li key={credit} {...fieldMark(input, 'works', work.id, creditKey(work, credit))}>
+                {credit}
+              </li>
             ))}
-            {highlights.map((item, index) => (
-              <li key={index}>{item}</li>
+            {highlights.map(({ item, at }, index) => (
+              <li key={index} {...fieldMark(input, 'works', work.id, 'highlights', at)}>
+                {item}
+              </li>
             ))}
           </ul>
         ) : null}
         {tools || tags ? (
           <p className="fx-card__tools" data-type-role="caption">
-            {[tools, tags].filter(present).join(' · ')}
+            <ToolsTags work={work} input={input} />
           </p>
         ) : null}
         <Description work={work} input={input} />
@@ -212,7 +265,7 @@ function Rows({
         const unit = work.readingTimeMinutes ? 'min read' : 'min';
         const credits = creditsOf(work);
         const date = work.publishedAt ?? work.releasedAt;
-        const highlights = (work.highlights ?? []).filter(present).slice(0, 2);
+        const highlights = highlightsOf(work);
         const tools = toolsOf(work);
         const tags = tagsOf(work);
         const guests = (work.guests ?? []).filter(present);
@@ -222,24 +275,36 @@ function Rows({
             className="fx-row"
             id={recordAnchor(section, work, input)}
             lang={work.lang}
+            {...itemMark(input, 'works', work.id)}
           >
             <Title work={work} input={input} role="title" />
             {present(summary) ? (
               <p className="fx-row__sum" data-type-role="body-compact">
-                <Phrase source={summary} input={input} />
+                <Phrase
+                  source={summary}
+                  input={input}
+                  field={fieldMark(input, 'works', work.id, summaryKey(work))}
+                />
               </p>
             ) : null}
             {highlights.length > 0 ? (
               <ul className="fx-drops" role="list" data-type-role="body-compact">
-                {highlights.map((item, index) => (
-                  <li key={index}>{item}</li>
+                {highlights.map(({ item, at }, index) => (
+                  <li key={index} {...fieldMark(input, 'works', work.id, 'highlights', at)}>
+                    {item}
+                  </li>
                 ))}
               </ul>
             ) : null}
             <Description work={work} input={input} />
             {present(work.showNotes) ? (
               <Fold word="Show notes" input={input}>
-                <Prose source={work.showNotes} input={input} className="fx-prose" />
+                <Prose
+                  source={work.showNotes}
+                  input={input}
+                  className="fx-prose"
+                  field={fieldMark(input, 'works', work.id, 'showNotes')}
+                />
               </Fold>
             ) : null}
             <WorkLinks work={work} input={input} />
@@ -254,13 +319,17 @@ function Rows({
               <div className="fx-row__aside">
                 {present(work.excerpt) ? (
                   <p className="fx-row__excerpt" data-type-role="body-compact">
-                    <Phrase source={work.excerpt} input={input} />
+                    <Phrase
+                      source={work.excerpt}
+                      input={input}
+                      field={fieldMark(input, 'works', work.id, 'excerpt')}
+                    />
                   </p>
                 ) : null}
                 <Tracks work={work} input={input} />
                 {tools || tags ? (
                   <p className="fx-card__tools" data-type-role="caption">
-                    {[tools, tags].filter(present).join(' · ')}
+                    <ToolsTags work={work} input={input} />
                   </p>
                 ) : null}
                 {credits.length > 0 ||
@@ -270,12 +339,20 @@ function Rows({
                 work.tracks?.length ? (
                   <p className="fx-row__foot" data-type-role="caption">
                     {credits.map((credit) => (
-                      <span key={credit}>{credit}</span>
+                      <span
+                        key={credit}
+                        {...fieldMark(input, 'works', work.id, creditKey(work, credit))}
+                      >
+                        {credit}
+                      </span>
                     ))}
                     {guests.length > 0 ? (
                       <span>
                         <Words lang={lang}>With </Words>
-                        {guests.join(', ')}
+                        <Fields
+                          input={input}
+                          parts={listParts(work.guests, ['works', work.id, 'guests'])}
+                        />
                       </span>
                     ) : null}
                     {date ? (
@@ -367,19 +444,26 @@ function Gallery({
             className="fx-gallery"
             id={recordAnchor(section, work, input)}
             lang={work.lang}
+            {...itemMark(input, 'works', work.id)}
           >
             <div className="fx-gallery__words">
               {present(section.title) &&
               !workHref(work, input) &&
               squash(section.title).toLocaleLowerCase() ===
                 squash(work.title).toLocaleLowerCase() ? (
-                <h4 className="fx-hidden">{work.title}</h4>
+                <h4 className="fx-hidden" {...fieldMark(input, 'works', work.id, 'title')}>
+                  {work.title}
+                </h4>
               ) : (
                 <Title work={work} input={input} role="title" />
               )}
               {present(summary) ? (
                 <p className="fx-row__sum" data-type-role="body-compact">
-                  <Phrase source={summary} input={input} />
+                  <Phrase
+                    source={summary}
+                    input={input}
+                    field={fieldMark(input, 'works', work.id, summaryKey(work))}
+                  />
                 </p>
               ) : null}
               <Description work={work} input={input} />
@@ -405,9 +489,11 @@ function Gallery({
  */
 function PlateLink({ work, input }: { work: Work; input: VariantRenderInput }) {
   return (
-    <p className="fx-plate-link" data-type-role="body">
+    <p className="fx-plate-link" data-type-role="body" {...itemMark(input, 'works', work.id)}>
       <a href={`#${plateTitleId(work, input)}`}>
-        <span lang={work.lang}>{work.title}</span>
+        <span lang={work.lang} {...fieldMark(input, 'works', work.id, 'title')}>
+          {work.title}
+        </span>
       </a>
     </p>
   );

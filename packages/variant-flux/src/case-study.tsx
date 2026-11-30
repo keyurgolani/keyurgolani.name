@@ -10,6 +10,7 @@ import {
   type CaseStudyPart,
 } from '@portfolio/kit/sections';
 import { Enhancement } from '@portfolio/kit/enhancements';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { IndexDialog } from './chrome/index-dialog';
 import { TabBar } from './chrome/tab-bar';
@@ -28,7 +29,10 @@ import {
 } from './model';
 import {
   captionedImage,
+  Fields,
   Img,
+  linkMarks,
+  type Marks,
   Out,
   ownId,
   Phrase,
@@ -102,6 +106,21 @@ function CaseOpening({ view, input }: { view: CaseView; input: VariantRenderInpu
   const { work } = view;
   const placed = view.media ? readyImage(view.media, input) : undefined;
   const note = placed ? captionedImage(view.media, input)?.caption : undefined;
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  // The drop's note is the placement's own caption where it shows it, else the media's.
+  const noteMarks =
+    note !== undefined && view.media && note === view.media.caption
+      ? fieldMark(
+          input,
+          ...(view.media === work.cover
+            ? at('cover', 'caption')
+            : at('media', (work.media ?? []).indexOf(view.media), 'caption')),
+        )
+      : {};
+  const proof = (work.highlights ?? [])
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => present(item))
+    .slice(0, 3);
   return (
     <section
       className="fx-opening-frame"
@@ -119,13 +138,18 @@ function CaseOpening({ view, input }: { view: CaseView; input: VariantRenderInpu
               data-type-role="display"
               data-length={view.length}
               style={{ '--layout-fx-ems': view.titleEms } as CSSProperties}
+              {...fieldMark(input, ...at('title'))}
             >
               {work.title}
             </h1>
           </div>
           {present(work.summary) ? (
             <p className="fx-lede" data-type-role="title">
-              <Phrase source={work.summary} input={input} />
+              <Phrase
+                source={work.summary}
+                input={input}
+                field={fieldMark(input, ...at('summary'))}
+              />
             </p>
           ) : null}
         </div>
@@ -144,7 +168,12 @@ function CaseOpening({ view, input }: { view: CaseView; input: VariantRenderInpu
                   className="fx-drop__img"
                 />
               ) : (
-                <p className="fx-drop__type" data-type-role="headline" aria-hidden="true">
+                <p
+                  className="fx-drop__type"
+                  data-type-role="headline"
+                  aria-hidden="true"
+                  {...fieldMark(input, ...at('title'))}
+                >
                   {work.title}
                 </p>
               )}
@@ -152,12 +181,21 @@ function CaseOpening({ view, input }: { view: CaseView; input: VariantRenderInpu
             {blobs === '3' ? <Pool /> : null}
           </div>
           {/* What the owner wrote about the picture in the drop, under it: the drop clips its own. */}
-          {note ? <div className="fx-plate__note">{note}</div> : null}
+          {note ? (
+            <div className="fx-plate__note" {...noteMarks}>
+              {note}
+            </div>
+          ) : null}
         </div>
         {view.proof.length > 0 ? (
           <ul className="fx-proof" aria-label="In short" data-type-role="body-compact">
-            {view.proof.map((item) => (
-              <li key={item}>{item}</li>
+            {view.proof.map((item, i) => (
+              <li
+                key={item}
+                {...(proof[i] ? fieldMark(input, ...at('highlights', proof[i]!.index)) : {})}
+              >
+                {item}
+              </li>
             ))}
           </ul>
         ) : null}
@@ -171,19 +209,43 @@ function Facts({ view, input }: { view: CaseView; input: VariantRenderInput }) {
   const lang = uiLang(input.portfolio.locale);
   const { work } = view;
   const ctx = renderContext(input, { id: work.id, lang: work.lang, title: work.title }, 3);
-  const links = [
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  const links: { url: string; label: string; own: boolean; marks?: Marks }[] = [
     ...(present(work.url) ? [{ url: work.url, label: 'Project site', own: true }] : []),
     ...(work.links ?? [])
-      .filter((link) => present(link.url) && link.url !== work.url)
-      .map((link) => ({
+      .map((link, index) => ({ link, index }))
+      .filter(({ link }) => present(link.url) && link.url !== work.url)
+      .map(({ link, index }) => ({
         url: link.url,
         label: present(link.label) ? link.label : addressOf(link.url),
         own: false,
+        marks: linkMarks(input, link, at('links', index)),
       })),
   ];
   const awards = view.cited.filter((entry) => entry.type === 'award');
+  /** A list field's names as formatNames() joins them, each in its Mark in a preview render. */
+  const names = (key: 'tools' | 'tags') =>
+    input.marks ? (
+      <MarkedList
+        key={key}
+        input={input}
+        ctx={ctx}
+        names={work[key]!.map((text, index) => ({ text, at: at(key, index) }))}
+      />
+    ) : (
+      formatNames(work[key]!, ctx)
+    );
   const rows: [string, ReactNode][] = [
-    ...(present(work.role) ? ([['Role', work.role]] as [string, ReactNode][]) : []),
+    ...(present(work.role)
+      ? ([
+          [
+            'Role',
+            <Mark key="r" input={input} at={at('role')}>
+              {work.role}
+            </Mark>,
+          ],
+        ] as [string, ReactNode][])
+      : []),
     ...(work.period
       ? ([['Period', <PeriodText key="p" period={work.period} ctx={ctx} />]] as [
           string,
@@ -194,26 +256,28 @@ function Facts({ view, input }: { view: CaseView; input: VariantRenderInput }) {
       ? ([
           [
             'With',
-            [work.organization, work.publication, work.artist, work.label, work.series]
-              .filter(present)
-              .join(', '),
+            <Fields
+              key="w"
+              input={input}
+              parts={(['organization', 'publication', 'artist', 'label', 'series'] as const).map(
+                (key) => [work[key], at(key)],
+              )}
+            />,
           ],
         ] as [string, ReactNode][])
       : []),
-    ...(work.tools?.length
-      ? ([['Tools', formatNames(work.tools, ctx)]] as [string, ReactNode][])
-      : []),
-    ...(work.tags?.length
-      ? ([['Tags', formatNames(work.tags, ctx)]] as [string, ReactNode][])
-      : []),
+    ...(work.tools?.length ? ([['Tools', names('tools')]] as [string, ReactNode][]) : []),
+    ...(work.tags?.length ? ([['Tags', names('tags')]] as [string, ReactNode][]) : []),
     ...(awards.length > 0
       ? ([
           [
             'Recognition',
             awards.map((award, index) => (
-              <span key={award.id} lang={award.lang}>
+              <span key={award.id} lang={award.lang} {...itemMark(input, 'evidence', award.id)}>
                 {index > 0 ? '; ' : null}
-                {award.title}
+                <Mark input={input} at={['evidence', award.id, 'title']}>
+                  {award.title}
+                </Mark>
               </span>
             )),
           ],
@@ -226,7 +290,7 @@ function Facts({ view, input }: { view: CaseView; input: VariantRenderInput }) {
             links.map((link, index) => (
               <span key={link.url}>
                 {index > 0 ? ', ' : null}
-                <a href={link.url}>
+                <a href={link.url} {...link.marks}>
                   {link.own ? <Words lang={lang}>{link.label}</Words> : link.label}
                   <Out href={link.url} />
                 </a>
@@ -326,28 +390,43 @@ function Decisions({
     >
       <PartHead part={part} input={input} className="fx-sec__title" role="headline" />
       <ol className="fx-case__decisions" role="list">
-        {decisions.map((decision, index) => (
-          <li key={index} className="fx-decision">
-            <span className="fx-decision__drip" aria-hidden="true" />
-            <h4 className="fx-decision__title" data-type-role="headline">
-              <Phrase source={decision.decision} input={input} />
-            </h4>
-            {present(decision.rationale) ? (
-              <p className="fx-decision__why" data-type-role="body">
-                <span className="fx-case__soft">
-                  <Words lang={lang}>Why: </Words>
-                </span>
-                <Phrase source={decision.rationale} input={input} />
-              </p>
-            ) : null}
-            {present(decision.alternatives) ? (
-              <p className="fx-decision__instead fx-case__soft" data-type-role="body-compact">
-                <Words lang={lang}>Instead of: </Words>
-                <Phrase source={decision.alternatives} input={input} />
-              </p>
-            ) : null}
-          </li>
-        ))}
+        {decisions.map((decision, index) => {
+          const at = ['works', view.work.id, 'caseStudy', 'decisions', index] as const;
+          return (
+            <li key={index} className="fx-decision" {...itemMark(input, ...at)}>
+              <span className="fx-decision__drip" aria-hidden="true" />
+              <h4 className="fx-decision__title" data-type-role="headline">
+                <Phrase
+                  source={decision.decision}
+                  input={input}
+                  field={fieldMark(input, ...at, 'decision')}
+                />
+              </h4>
+              {present(decision.rationale) ? (
+                <p className="fx-decision__why" data-type-role="body">
+                  <span className="fx-case__soft">
+                    <Words lang={lang}>Why: </Words>
+                  </span>
+                  <Phrase
+                    source={decision.rationale}
+                    input={input}
+                    field={fieldMark(input, ...at, 'rationale')}
+                  />
+                </p>
+              ) : null}
+              {present(decision.alternatives) ? (
+                <p className="fx-decision__instead fx-case__soft" data-type-role="body-compact">
+                  <Words lang={lang}>Instead of: </Words>
+                  <Phrase
+                    source={decision.alternatives}
+                    input={input}
+                    field={fieldMark(input, ...at, 'alternatives')}
+                  />
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );
@@ -366,7 +445,12 @@ function StoryPart({
   const study = view.work.caseStudy;
   const source = part.key === 'decisions' ? undefined : study[part.key];
   const highlights =
-    part.key === 'outcomes' ? (view.work.highlights ?? []).filter(present).slice(3) : [];
+    part.key === 'outcomes'
+      ? (view.work.highlights ?? [])
+          .map((item, index) => ({ item, index }))
+          .filter(({ item }) => present(item))
+          .slice(3)
+      : [];
   return (
     <section
       className="fx-case__part"
@@ -375,11 +459,19 @@ function StoryPart({
       data-part={part.key}
     >
       <PartHead part={part} input={input} className="fx-case__runin" />
-      {present(source) ? <Prose source={source} input={input} /> : null}
+      {present(source) ? (
+        <Prose
+          source={source}
+          input={input}
+          field={fieldMark(input, 'works', view.work.id, 'caseStudy', part.key)}
+        />
+      ) : null}
       {highlights.length > 0 ? (
         <ul className="fx-case__more" role="list" data-type-role="body-compact">
-          {highlights.map((item) => (
-            <li key={item}>{item}</li>
+          {highlights.map(({ item, index }) => (
+            <li key={item} {...fieldMark(input, 'works', view.work.id, 'highlights', index)}>
+              {item}
+            </li>
           ))}
         </ul>
       ) : null}
@@ -406,7 +498,12 @@ function OnRecord({
     const section = anchorSection(entry, input);
     if (!section) return undefined;
     const head = headOf(section);
-    return { href: `${home}#${input.ids.prefix}${entry.id}`, label: head.title };
+    return {
+      href: `${home}#${input.ids.prefix}${entry.id}`,
+      label: head.title,
+      item: ['sections', section.id],
+      ...(head.own ? {} : { at: ['sections', section.id, 'title'] }),
+    };
   };
   return (
     <section className="fx-case__record" id={id} aria-labelledby={`${id}--h`}>
@@ -457,12 +554,26 @@ function Onward({
       <div className="fx-sheet__body">
         {next ? (
           <div className="fx-case__next" lang={next.lang}>
-            <p className="fx-case__next-title" data-type-role="display">
-              <a href={next.href}>{next.title}</a>
+            <p
+              className="fx-case__next-title"
+              data-type-role="display"
+              {...itemMark(input, 'works', next.id)}
+            >
+              <a href={next.href} {...fieldMark(input, 'works', next.id, 'title')}>
+                {next.title}
+              </a>
             </p>
             {nextWork && present(nextWork.summary) ? (
-              <p className="fx-case__soft" data-type-role="title">
-                <Phrase source={nextWork.summary} input={input} />
+              <p
+                className="fx-case__soft"
+                data-type-role="title"
+                {...itemMark(input, 'works', nextWork.id)}
+              >
+                <Phrase
+                  source={nextWork.summary}
+                  input={input}
+                  field={fieldMark(input, 'works', nextWork.id, 'summary')}
+                />
               </p>
             ) : null}
             {placed ? (
@@ -540,7 +651,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             <div className="fx-case__open">
               <div className="fx-case__intro">
                 {present(work.description) ? (
-                  <Prose source={work.description} input={input} role="title" />
+                  <Prose
+                    source={work.description}
+                    input={input}
+                    role="title"
+                    field={fieldMark(input, 'works', work.id, 'description')}
+                  />
                 ) : null}
                 <Tracks work={work} input={input} fold={false} />
               </div>
@@ -578,6 +694,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   input={input}
                   role="headline"
                   className="fx-case__reflection"
+                  field={fieldMark(input, 'works', work.id, 'caseStudy', 'reflection')}
                 />
               </section>
             ) : null}
@@ -591,7 +708,11 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         input={input}
         sheets={sheets}
         page={{
-          title: work.title,
+          title: (
+            <Mark input={input} at={['works', work.id, 'title']}>
+              {work.title}
+            </Mark>
+          ),
           href: `#${caseId(input, 'title')}`,
           links: [
             ...stops.map((part) => ({

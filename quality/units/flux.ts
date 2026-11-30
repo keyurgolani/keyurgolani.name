@@ -54,3 +54,66 @@ export const contentRuled = [
 // Since P2 it renders every core kind and its own case-study page
 // (routes.work is bespoke), so check:variants and the outline sweep hold it
 // as complete: no `coverage` or `outlineKnown` line.
+
+// The mark sweep's rulings (apps/web/src/server/mark-sweep-run.test.tsx): a short value the
+// composition's own words, a handle, a link's address or the media repeat, unmarked, each on its
+// page.
+const repeats = (on: string, field: string, reason: string) => ({
+  field,
+  kind: 'unmarked',
+  on,
+  reason,
+});
+/** One coincidence, ruled on each page it happens on. */
+const repeatsOn = (pages: readonly string[], field: string, reason: string) =>
+  pages.map((on) => repeats(on, field, reason));
+const SHEET_WORDS =
+  "The sheets' words on the tabs, the Index and each sheet's head (Work, Writing, About), and the crumb's 'Signature work', are the composition's own words, which this value repeats.";
+const GITHUB =
+  "A GitHub section links '@' and the username, a handle the owner's name spells, which this value repeats.";
+const MEDIA =
+  "A photograph's credit and place, the media's own, under the picture, which this value repeats; the field is marked where the page shows it.";
+export const marksRuled = [
+  ...repeatsOn(
+    [
+      'engineering /',
+      'engineering /work/shipyard',
+      'long-text /',
+      'sample /',
+      'sample /work/postmortem-template-kit',
+      'sparse /',
+      'writing /',
+      'writing /work/the-lending-library',
+    ],
+    'section(lede).title',
+    SHEET_WORDS,
+  ),
+  ...repeatsOn(
+    ['engineering /', 'engineering /work/shipyard', 'long-text /'],
+    'section(works).title',
+    SHEET_WORDS,
+  ),
+  repeats('hidden-canary /', 'section(chronology).title', SHEET_WORDS),
+  repeats('long-text /', 'practice.skills.items', SHEET_WORDS),
+  ...repeatsOn(
+    ['sample /', 'sample /work/postmortem-template-kit'],
+    'practice.skills.name',
+    SHEET_WORDS,
+  ),
+  ...repeatsOn(
+    ['sample /', 'sample /work/postmortem-template-kit'],
+    'work(writing).tags',
+    SHEET_WORDS,
+  ),
+  ...repeatsOn(['complete /', 'hidden-canary /'], 'identity.name', GITHUB),
+  repeats('sample /', 'links.label', GITHUB),
+  repeats('sample /', 'section(github).title', GITHUB),
+  repeats('sample /', 'work(software).links.label', GITHUB),
+  ...repeatsOn(
+    ['academic /', 'academic /work/canopy-drought-memory'],
+    'section(evidence).title',
+    "A record's other link shows its address where it has no label ('/papers/drought-memory.pdf'), which this one word repeats.",
+  ),
+  repeats('photography /work/harbors', 'identity.name', MEDIA),
+  repeats('photography /work/harbors', 'evidence(exhibition).location', MEDIA),
+];

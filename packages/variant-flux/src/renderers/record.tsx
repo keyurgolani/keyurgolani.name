@@ -1,4 +1,6 @@
+import { Fragment, type ReactNode } from 'react';
 import type { ChronologyEntry, Evidence, Section } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import {
   chronologyOf,
   hrefFor,
@@ -19,7 +21,19 @@ import {
   squash,
   upToComma,
 } from '../model';
-import { Img, More, Out, Phrase, readyImage, uiLang, When, Words } from '../parts';
+import {
+  Fields,
+  Img,
+  listParts,
+  type Marks,
+  More,
+  Out,
+  Phrase,
+  readyImage,
+  uiLang,
+  When,
+  Words,
+} from '../parts';
 
 // The record (brief §5.10): evidence by type and the progress line.
 // Metrics are At a glance, a line of figures at title size with a gloss of
@@ -63,6 +77,69 @@ function whereOf(entry: Evidence): string[] {
   const categories = (entry.categories ?? []).filter(present);
   if (categories.length > 0) parts.push(phraseOf(categories));
   return [...new Set(parts)];
+}
+
+/** The fields whereOf() shows, in its order. */
+const WHERE_KEYS = [
+  'venue',
+  'publication',
+  'location',
+  'organization',
+  'assignee',
+  'number',
+  'author',
+  'locationLabel',
+  'urlLabel',
+] as const;
+
+/** whereOf()'s parts, each with the field it shows or the list it joins; a repeat shows once. */
+function whereParts(entry: Evidence): {
+  text: string;
+  key?: (typeof WHERE_KEYS)[number];
+  list?: 'authors' | 'inventors' | 'categories';
+}[] {
+  const parts: {
+    text: string;
+    key?: (typeof WHERE_KEYS)[number];
+    list?: 'authors' | 'inventors' | 'categories';
+  }[] = WHERE_KEYS.filter((key) => present(entry[key])).map((key) => ({ text: entry[key]!, key }));
+  for (const list of ['authors', 'inventors'] as const)
+    if (entry[list]?.length) parts.push({ text: entry[list]!.filter(present).join(', '), list });
+  const categories = (entry.categories ?? []).filter(present);
+  if (categories.length > 0) parts.push({ text: phraseOf(categories), list: 'categories' });
+  return parts.filter((part, index) => parts.findIndex((one) => one.text === part.text) === index);
+}
+
+/** A where part's words in a preview render: a field's text, or its list's names each in its Mark. */
+function WhereWords({
+  entry,
+  part,
+  input,
+}: {
+  entry: Evidence;
+  part: ReturnType<typeof whereParts>[number];
+  input: VariantRenderInput;
+}): ReactNode {
+  if (!input.marks || part.key) return part.text;
+  const at = ['evidence', entry.id, part.list!] as const;
+  if (part.list !== 'categories') {
+    return <Fields input={input} parts={listParts(entry[part.list!], at)} />;
+  }
+  // As phraseOf() writes them: each in its Mark, derived where it's lowered.
+  const shown = (entry.categories ?? [])
+    .map((word, index) => ({ word, index }))
+    .filter(({ word }) => present(word));
+  return shown.map(({ word, index }, i) => {
+    const text = i === 0 ? squash(word) : squash(word).toLocaleLowerCase();
+    return (
+      <Fragment key={index}>
+        {i === 0 ? null : i === shown.length - 1 ? ' and ' : ', '}
+        <Mark input={input} at={[...at, index]} derived={text !== squash(word)}>
+          {text}
+        </Mark>
+      </Fragment>
+    );
+  });
 }
 
 /** Words as one phrase, the first capitalised as written and the rest lowered: "A, b and c". */
@@ -131,12 +208,38 @@ function Glance({
     (item) =>
       present(item.rest) || present(item.entry.description) || present(item.entry.source?.name),
   );
+  // A label's field: the statement where the label holds it whole (derived where its stop or
+  // marks drop), the title where there's no statement; a clause cut at a comma is unmarked.
+  const labelMarks = (entry: Evidence, label: string | undefined): Marks => {
+    if (label === undefined) return {};
+    if (!present(entry.statement)) return fieldMark(input, 'evidence', entry.id, 'title');
+    if (label === squash(entry.statement))
+      return fieldMark(input, 'evidence', entry.id, 'statement');
+    return label ===
+      plainInline(entry.statement)
+        .replace(/[.!?。]$/u, '')
+        .trim()
+      ? derivedMark(input, 'evidence', entry.id, 'statement')
+      : {};
+  };
   return (
     <div className="fx-glance">
       <ul className="fx-glance__line" role="list" data-type-role="title">
         {items.map(({ entry, label, value }) => (
-          <li key={entry.id} id={recordAnchor(section, entry, input)} lang={entry.lang}>
-            {value ? <strong className="fx-num">{value}</strong> : null} {label}
+          <li
+            key={entry.id}
+            id={recordAnchor(section, entry, input)}
+            lang={entry.lang}
+            {...itemMark(input, 'evidence', entry.id)}
+          >
+            {value ? <strong className="fx-num">{value}</strong> : null}{' '}
+            {input.marks && label !== undefined ? (
+              <span {...{ 'data-studio-mark': '' }} {...labelMarks(entry, label)}>
+                {label}
+              </span>
+            ) : (
+              label
+            )}
           </li>
         ))}
       </ul>
@@ -145,19 +248,32 @@ function Glance({
         <More count={glossed.length} input={input}>
           <dl className="fx-glance__gloss" data-type-role="body-compact">
             {glossed.map(({ entry, label, rest }) => (
-              <div key={entry.id} lang={entry.lang}>
-                <dt>{label}</dt>
+              <div key={entry.id} lang={entry.lang} {...itemMark(input, 'evidence', entry.id)}>
+                <dt {...labelMarks(entry, label)}>{label}</dt>
                 <dd>
                   {present(rest) ? (
                     <span>{rest.charAt(0).toLocaleUpperCase(locale) + rest.slice(1)}</span>
                   ) : null}
                   {present(rest) && present(entry.description) ? ' ' : null}
                   {present(entry.description) ? (
-                    <Phrase source={entry.description} input={input} />
+                    <Phrase
+                      source={entry.description}
+                      input={input}
+                      field={fieldMark(input, 'evidence', entry.id, 'description')}
+                    />
                   ) : null}
                   {present(entry.source?.name) ? (
                     <span className="fx-glance__source">
-                      {[entry.source.name, entry.source.organization].filter(present).join(', ')}
+                      <Fields
+                        input={input}
+                        parts={[
+                          [entry.source.name, ['evidence', entry.id, 'source', 'name']],
+                          [
+                            entry.source.organization,
+                            ['evidence', entry.id, 'source', 'organization'],
+                          ],
+                        ]}
+                      />
                     </span>
                   ) : null}
                 </dd>
@@ -187,14 +303,19 @@ function Voices({
       {entries.map((entry, at) => {
         const index = at + from;
         const words = entry.statement ?? entry.excerpt ?? entry.description;
+        const wordsKey = (['statement', 'excerpt', 'description'] as const).find(
+          (key) => entry[key] !== undefined && entry[key] !== null,
+        );
         const who = entry.source;
         const avatar = index === 0 ? readyImage(who?.avatar, input) : undefined;
+        const record = ['evidence', entry.id] as const;
         return (
           <li
             key={entry.id}
             className={index === 0 ? 'fx-voice fx-voice--lead' : 'fx-voice'}
             id={recordAnchor(section, entry, input)}
             lang={entry.lang}
+            {...itemMark(input, ...record)}
           >
             <figure>
               {present(words) ? (
@@ -202,12 +323,20 @@ function Voices({
                   className="fx-voice__words"
                   data-type-role={index === 0 ? 'headline' : 'quote'}
                 >
-                  <Phrase source={words} input={input} />
+                  <Phrase
+                    source={words}
+                    input={input}
+                    field={wordsKey ? fieldMark(input, ...record, wordsKey) : undefined}
+                  />
                 </blockquote>
               ) : null}
               {present(entry.description) && words !== entry.description ? (
                 <p className="fx-voice__about" data-type-role="body-compact">
-                  <Phrase source={entry.description} input={input} />
+                  <Phrase
+                    source={entry.description}
+                    input={input}
+                    field={fieldMark(input, ...record, 'description')}
+                  />
                 </p>
               ) : null}
               {who ? (
@@ -218,10 +347,21 @@ function Voices({
                     </span>
                   ) : null}
                   <span>
-                    <span className="fx-voice__name">{who.name}</span>
+                    <span
+                      className="fx-voice__name"
+                      {...fieldMark(input, ...record, 'source', 'name')}
+                    >
+                      {who.name}
+                    </span>
                     {present(who.role) || present(who.organization) ? (
                       <span className="fx-voice__role">
-                        {[who.role, who.organization].filter(present).join(', ')}
+                        <Fields
+                          input={input}
+                          parts={[
+                            [who.role, [...record, 'source', 'role']],
+                            [who.organization, [...record, 'source', 'organization']],
+                          ]}
+                        />
                       </span>
                     ) : null}
                   </span>
@@ -250,7 +390,14 @@ export function Rows({
   entries: readonly Evidence[];
   input: VariantRenderInput;
   anchorOf?: (entry: Evidence) => string | undefined;
-  home?: (entry: Evidence) => { href: string; label: string } | undefined;
+  home?: (entry: Evidence) =>
+    | {
+        href: string;
+        label: string;
+        at?: readonly (string | number)[];
+        item?: readonly (string | number)[];
+      }
+    | undefined;
   links?: boolean;
 }) {
   const lang = uiLang(input.portfolio.locale);
@@ -271,13 +418,30 @@ export function Rows({
             ? entry.citation
             : undefined;
         const words = entry.statement ?? entry.abstract ?? entry.excerpt ?? entry.description;
+        const at = (...rest: (string | number)[]) => ['evidence', entry.id, ...rest] as const;
+        const wordsKey = (['statement', 'abstract', 'excerpt', 'description'] as const).find(
+          (key) => entry[key] !== undefined && entry[key] !== null,
+        );
+        const wordsField = wordsKey ? fieldMark(input, ...at(wordsKey)) : undefined;
+        const titleMarks = present(entry.title)
+          ? fieldMark(input, ...at('title'))
+          : present(entry.citation)
+            ? fieldMark(input, ...at('citation'))
+            : {};
         // A talk's or a testimonial's description says more than its statement: it follows it.
         const more =
           present(entry.description) && words !== entry.description ? entry.description : undefined;
         const where = whereOf(entry);
+        const whereList = whereParts(entry);
         const date = dateOf(entry);
         const figures = highlightsOf(entry);
+        const figureAt = (entry.highlights ?? [])
+          .map((item, index) => ({ item, index }))
+          .filter(({ item }) => present(item.label) || present(item.sub));
         const awards = (entry.awards ?? []).filter(present);
+        const awardAt = (entry.awards ?? [])
+          .map((award, index) => ({ award, index }))
+          .filter(({ award }) => present(award));
         const others = [...(named ? [named] : []), ...moreLinks(entry, link)].filter(
           (each, index, all) => all.findIndex((other) => other.url === each.url) === index,
         );
@@ -295,11 +459,21 @@ export function Rows({
           others.length > 0 ||
           there !== undefined;
         return (
-          <li key={entry.id} className="fx-row" id={anchorOf?.(entry)} lang={entry.lang}>
-            <p className="fx-item__title" data-type-role="title">
+          <li
+            key={entry.id}
+            className="fx-row"
+            id={anchorOf?.(entry)}
+            lang={entry.lang}
+            {...itemMark(input, ...at())}
+          >
+            <p
+              className="fx-item__title"
+              data-type-role="title"
+              {...(title && !href ? titleMarks : {})}
+            >
               {title ? (
                 href ? (
-                  <a href={href}>
+                  <a href={href} {...titleMarks}>
                     {title}
                     <Out href={href} />
                   </a>
@@ -307,32 +481,77 @@ export function Rows({
                   title
                 )
               ) : present(words) ? (
-                <Phrase source={words} input={input} />
+                <Phrase source={words} input={input} field={wordsField} />
               ) : null}
             </p>
             {(title && present(words)) || more || figures.length > 0 ? (
               <p className="fx-row__sum" data-type-role="body-compact">
-                {title && present(words) ? <Phrase source={words} input={input} /> : null}
+                {title && present(words) ? (
+                  <Phrase source={words} input={input} field={wordsField} />
+                ) : null}
                 {title && present(words) && more ? ' ' : null}
-                {more ? <Phrase source={more} input={input} /> : null}
-                {figures.map((figure) => (
-                  <span key={figure} className="fx-row__figure">
-                    {` ${figure}.`}
-                  </span>
-                ))}
+                {more ? (
+                  <Phrase
+                    source={more}
+                    input={input}
+                    field={fieldMark(input, ...at('description'))}
+                  />
+                ) : null}
+                {figures.map((figure, f) => {
+                  const source = figureAt[f]!;
+                  const h = source.item;
+                  return (
+                    <span key={figure} className="fx-row__figure">
+                      {input.marks ? (
+                        <>
+                          {' '}
+                          <Mark input={input} item={at('highlights', source.index)}>
+                            {present(h.sub) ? (
+                              <>
+                                <Mark input={input} at={at('highlights', source.index, 'sub')}>
+                                  {squash(h.sub)}
+                                </Mark>
+                                {': '}
+                                <Mark input={input} at={at('highlights', source.index, 'label')}>
+                                  {squash(h.label)}
+                                </Mark>
+                              </>
+                            ) : (
+                              <Mark input={input} at={at('highlights', source.index, 'label')}>
+                                {h.label}
+                              </Mark>
+                            )}
+                          </Mark>
+                          {'.'}
+                        </>
+                      ) : (
+                        ` ${figure}.`
+                      )}
+                    </span>
+                  );
+                })}
               </p>
             ) : null}
             {aside ? (
               <div className="fx-row__aside">
                 {citation ? (
-                  <p className="fx-row__cite" data-type-role="body-compact">
+                  <p
+                    className="fx-row__cite"
+                    data-type-role="body-compact"
+                    {...fieldMark(input, ...at('citation'))}
+                  >
                     {citation}
                   </p>
                 ) : null}
                 {where.length > 0 || date || doi ? (
                   <p className="fx-row__foot" data-type-role="caption">
-                    {where.map((part) => (
-                      <span key={part}>{part}</span>
+                    {whereList.map((part) => (
+                      <span
+                        key={part.text}
+                        {...(part.key ? fieldMark(input, ...at(part.key)) : {})}
+                      >
+                        <WhereWords entry={entry} part={part} input={input} />
+                      </span>
                     ))}
                     {date ? (
                       <span>
@@ -342,13 +561,20 @@ export function Rows({
                     {doi ? (
                       <span className="fx-num">
                         <Words lang={lang}>DOI </Words>
-                        {doi}
+                        <Mark input={input} at={at('doi')}>
+                          {doi}
+                        </Mark>
                       </span>
                     ) : null}
                   </p>
                 ) : null}
-                {awards.map((award) => (
-                  <p key={award} className="fx-row__mark" data-type-role="label">
+                {awardAt.map(({ award, index }) => (
+                  <p
+                    key={award}
+                    className="fx-row__mark"
+                    data-type-role="label"
+                    {...fieldMark(input, ...at('awards', index))}
+                  >
                     {award}
                   </p>
                 ))}
@@ -356,8 +582,21 @@ export function Rows({
                   <p className="fx-row__links" data-type-role="label">
                     {others.map((other) => {
                       const to = hrefFor(other.url, input);
+                      // The button's words, or a link's own label where it has one.
+                      const own = (entry.links ?? []).findIndex((one) => one.url === other.url);
+                      const marks =
+                        named && other === named
+                          ? fieldMark(input, ...at('buttonText'))
+                          : own >= 0
+                            ? {
+                                ...(other.label !== undefined
+                                  ? fieldMark(input, ...at('links', own, 'label'))
+                                  : {}),
+                                ...itemMark(input, ...at('links', own)),
+                              }
+                            : {};
                       return (
-                        <a key={other.url} className="fx-link" href={to}>
+                        <a key={other.url} className="fx-link" href={to} {...marks}>
                           {other.label ?? addressOf(other.url)}
                           <Out href={to} />
                         </a>
@@ -369,7 +608,13 @@ export function Rows({
                   <p className="fx-row__links" data-type-role="label">
                     <a className="fx-link" href={there.href}>
                       <Words lang={lang}>In </Words>
-                      {there.label}
+                      {there.at || there.item ? (
+                        <Mark input={input} at={there.at} item={there.item}>
+                          {there.label}
+                        </Mark>
+                      ) : (
+                        there.label
+                      )}
                     </a>
                   </p>
                 ) : null}
@@ -427,7 +672,11 @@ function Entry({
 }) {
   const range = rangeOf(entry.period);
   const where = [entry.organization, entry.location].filter(present);
-  const points = [...(entry.highlights ?? []), ...(entry.achievements ?? [])].filter(present);
+  const at = (...rest: (string | number)[]) => ['chronology', entry.id, ...rest] as const;
+  const points = [
+    ...(entry.highlights ?? []).map((point, index) => ({ point, at: at('highlights', index) })),
+    ...(entry.achievements ?? []).map((point, index) => ({ point, at: at('achievements', index) })),
+  ].filter(({ point }) => present(point));
   const skills = (entry.skills ?? []).filter(present);
   return (
     <li
@@ -436,6 +685,7 @@ function Entry({
       lang={entry.lang}
       data-kind={entry.kind}
       data-open={range?.open ? '' : undefined}
+      {...itemMark(input, ...at())}
     >
       {range ? (
         <p className="fx-step__when fx-num" data-type-role="label">
@@ -443,18 +693,49 @@ function Entry({
         </p>
       ) : null}
       <div className="fx-step__words">
-        <h4 className="fx-item__title" data-type-role="title">
-          {present(entry.field) ? `${entry.title}, ${entry.field}` : entry.title}
+        <h4
+          className="fx-item__title"
+          data-type-role="title"
+          {...(present(entry.field) ? {} : fieldMark(input, ...at('title')))}
+        >
+          {present(entry.field) ? (
+            input.marks ? (
+              <Fields
+                input={input}
+                parts={[
+                  [entry.title, at('title')],
+                  [entry.field, at('field')],
+                ]}
+                blanks
+              />
+            ) : (
+              `${entry.title}, ${entry.field}`
+            )
+          ) : (
+            entry.title
+          )}
         </h4>
         {where.length > 0 ? (
           <p className="fx-step__where" data-type-role="body-compact">
             {entry.organizationUrl && entry.organization ? (
-              <a href={hrefFor(entry.organizationUrl, input)}>{entry.organization}</a>
+              <a
+                href={hrefFor(entry.organizationUrl, input)}
+                {...fieldMark(input, ...at('organization'))}
+              >
+                {entry.organization}
+              </a>
             ) : (
-              entry.organization
+              <Mark
+                input={input}
+                {...(present(entry.organization) ? { at: at('organization') } : {})}
+              >
+                {entry.organization}
+              </Mark>
             )}
             {entry.organization && entry.location ? ', ' : null}
-            {entry.location}
+            <Mark input={input} {...(present(entry.location) ? { at: at('location') } : {})}>
+              {entry.location}
+            </Mark>
           </p>
         ) : null}
         {(() => {
@@ -462,19 +743,25 @@ function Entry({
             <>
               {present(entry.description) ? (
                 <div className="fx-step__about">
-                  <Phrase source={entry.description} input={input} />
+                  <Phrase
+                    source={entry.description}
+                    input={input}
+                    field={fieldMark(input, ...at('description'))}
+                  />
                 </div>
               ) : null}
               {points.length > 0 ? (
                 <ul className="fx-step__points" role="list" data-type-role="body-compact">
-                  {points.slice(0, 3).map((point, index) => (
-                    <li key={index}>{point}</li>
+                  {points.slice(0, 3).map(({ point, at: field }, index) => (
+                    <li key={index} {...fieldMark(input, ...field)}>
+                      {point}
+                    </li>
                   ))}
                 </ul>
               ) : null}
               {skills.length > 0 ? (
                 <p className="fx-step__skills" data-type-role="caption">
-                  {skills.join(', ')}
+                  <Fields input={input} parts={listParts(entry.skills, at('skills'))} />
                 </p>
               ) : null}
             </>

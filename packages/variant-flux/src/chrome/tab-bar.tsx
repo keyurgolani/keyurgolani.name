@@ -1,9 +1,10 @@
 import { VisitorControlSlot } from '@portfolio/kit/sections';
 import { MotionControl } from '@portfolio/kit/runtime';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark } from '@portfolio/kit';
 import { openingHeading } from '../hero';
 import type { Sheet, SheetId } from '../model';
-import { ownId, uiLang, Words } from '../parts';
+import { ownId, sheetMarks, uiLang, Words } from '../parts';
 import { IndexButton } from './index-dialog';
 
 // The melting tab bar (brief §5.10, step 4; FX-M3, N8: Flux's form, never a
@@ -48,7 +49,9 @@ function Tabs({
           data-fx-tab="top"
           data-type-role="label"
         >
-          <span className="fx-tab__word">{input.portfolio.identity.name}</span>
+          <span className="fx-tab__word" {...fieldMark(input, 'identity', 'name')}>
+            {input.portfolio.identity.name}
+          </span>
         </a>
       </li>
       {destinations.map((sheet) => (
@@ -57,6 +60,7 @@ function Tabs({
           className="fx-tabs__dest"
           data-fx-tab={sheet.id}
           data-current={sheet.id === here ? '' : undefined}
+          {...sheetMarks(input, sheet).item}
         >
           <a
             className="fx-tab"
@@ -64,7 +68,7 @@ function Tabs({
             data-fx-tab={sheet.id}
             data-type-role="label"
           >
-            <span className="fx-tab__word">
+            <span className="fx-tab__word" {...sheetMarks(input, sheet).text}>
               {sheet.own ? <Words lang={lang}>{sheet.word}</Words> : sheet.word}
             </span>
           </a>

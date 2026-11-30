@@ -1,5 +1,6 @@
 import type { SectionComposition, SectionFrameProps } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { HeroRenderer, openingHeading } from './hero';
 import {
   echoesTab,
@@ -89,11 +90,13 @@ export function compositionFor(
     const head = headOf(section);
     const id = `${frame.id ?? `${input.ids.prefix}${section.id}`}--h`;
     const title = head.own ? <Words lang={lang}>{head.title}</Words> : <Bound text={head.title} />;
+    const titleMarks = head.own ? {} : fieldMark(input, 'sections', section.id, 'title');
+    const subtitleField = fieldMark(input, 'sections', section.id, 'subtitle');
     const Heading = `h${level}` as 'h3';
     const subtitleOf = (className: string) =>
       present(section.subtitle) ? (
         <p className={className} data-type-role="body">
-          <Phrase source={section.subtitle} input={input} />
+          <Phrase source={section.subtitle} input={input} field={subtitleField} />
         </p>
       ) : null;
     if (section.id === thesis) {
@@ -101,12 +104,25 @@ export function compositionFor(
       const named = head.own ? <Words lang={lang}>Thesis</Words> : title;
       return (
         <section {...frame} className="fx-thesis" aria-labelledby={id}>
-          <Heading id={id} className="fx-hidden">
+          <Heading id={id} className="fx-hidden" {...titleMarks}>
             {named}
           </Heading>
           {children}
           {subtitleOf('fx-thesis__sub')}
-          {now ? (
+          {now && hero ? (
+            // The hero's subtagline, outside the hero's frame: the hero's item with it.
+            <p
+              className="fx-thesis__now"
+              data-type-role="title"
+              {...itemMark(input, 'sections', hero)}
+            >
+              <Phrase
+                source={now}
+                input={input}
+                field={fieldMark(input, 'sections', hero, 'subtagline')}
+              />
+            </p>
+          ) : now ? (
             <p className="fx-thesis__now" data-type-role="title">
               <Phrase source={now} input={input} />
             </p>
@@ -118,7 +134,12 @@ export function compositionFor(
       return (
         <section {...frame} className="fx-offer" aria-labelledby={id}>
           {present(section.title) ? (
-            <p className="fx-offer__title" id={id} data-type-role="headline">
+            <p
+              className="fx-offer__title"
+              id={id}
+              data-type-role="headline"
+              {...fieldMark(input, 'sections', section.id, 'title')}
+            >
               {section.title}
             </p>
           ) : (
@@ -138,7 +159,7 @@ export function compositionFor(
       (head.own && QUIET_OWN.has(section.kind));
     const subtitle = present(section.subtitle) ? (
       <p className="fx-sec__sub" data-type-role="body">
-        <Phrase source={section.subtitle} input={input} />
+        <Phrase source={section.subtitle} input={input} field={subtitleField} />
       </p>
     ) : null;
     if (folds(section, input)) {
@@ -151,7 +172,7 @@ export function compositionFor(
         >
           <details className="fx-fold" data-fx-fold="">
             <summary className="fx-fold__summary">
-              <Heading id={id} className="fx-sec__title" data-type-role="title">
+              <Heading id={id} className="fx-sec__title" data-type-role="title" {...titleMarks}>
                 {title}
               </Heading>
               {held > 0 ? (
@@ -180,6 +201,7 @@ export function compositionFor(
             id={id}
             className={echoes ? 'fx-hidden' : 'fx-sec__title'}
             data-type-role={section.kind === 'contact' ? 'headline' : 'title'}
+            {...titleMarks}
           >
             {title}
           </Heading>

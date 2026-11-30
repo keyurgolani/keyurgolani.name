@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { Fragment, type CSSProperties } from 'react';
 import type { Section, Work } from '@portfolio/schema';
 import {
   anchorSection,
@@ -7,17 +7,22 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { Field } from './field/field';
 import { Pool } from './field/pool';
 import {
   controlsOf,
   hasCaseStudy,
   heroOf,
+  leadOf,
   openingOf,
+  plainInline,
   plateOf,
   present,
   proofLine,
+  squash,
   thesisSectionOf,
+  type ProofItem,
 } from './model';
 import {
   Img,
@@ -93,25 +98,71 @@ function KeyWords({ text }: { text: string }) {
   );
 }
 
+/** The key phrase's field by its source: derived where it's a first sentence, else as written. */
+function keyMarks(input: VariantRenderInput) {
+  const { key } = openingOf(input);
+  const hero = heroOf(input);
+  const sourced = (
+    value: string,
+    ...at: ['practice', 'thesis'] | ['sections', string, 'tagline']
+  ) =>
+    leadOf(value).rest === undefined && key.text === squash(value)
+      ? fieldMark(input, ...at)
+      : derivedMark(input, ...at);
+  switch (key.source) {
+    case 'thesis':
+      return sourced(input.portfolio.practice!.thesis!, 'practice', 'thesis');
+    case 'hero':
+      return sourced(hero!.tagline!, 'sections', hero!.id, 'tagline');
+    case 'tagline':
+      return fieldMark(input, 'identity', 'tagline');
+    default:
+      return fieldMark(input, 'identity', 'name');
+  }
+}
+
 function Headline({ input }: { input: VariantRenderInput }) {
   const opening = openingOf(input);
   const { greeting, key } = opening;
+  const hero = heroOf(input);
+  const nameMarks =
+    hero && present(hero.name)
+      ? fieldMark(input, 'sections', hero.id, 'name')
+      : fieldMark(input, 'identity', 'name');
   return (
     <h1 className="fx-h1" id={openingHeading(input)}>
       {greeting ? (
         <>
           <span className="fx-h1__hello" data-type-role="display">
-            {greeting.words ? (greeting.name ? `${greeting.words} ` : greeting.words) : null}
+            {greeting.words ? (
+              input.marks && hero ? (
+                <>
+                  <Mark input={input} at={['sections', hero.id, 'greeting']}>
+                    {greeting.words}
+                  </Mark>
+                  {greeting.name ? ' ' : null}
+                </>
+              ) : greeting.name ? (
+                `${greeting.words} `
+              ) : (
+                greeting.words
+              )
+            ) : null}
             {greeting.name ? (
               <>
-                <bdi>{greeting.name}</bdi>
+                <bdi {...nameMarks}>{greeting.name}</bdi>
                 {greeting.stop}
               </>
             ) : null}
           </span>{' '}
         </>
       ) : null}
-      <span className="fx-h1__key" data-type-role="display" data-length={key.length}>
+      <span
+        className="fx-h1__key"
+        data-type-role="display"
+        data-length={key.length}
+        {...keyMarks(input)}
+      >
         <KeyWords text={key.text} />
       </span>
     </h1>
@@ -132,19 +183,23 @@ function Plate({ input, pool }: { input: VariantRenderInput; pool: boolean }) {
   const { work } = plate;
   const placed = plate.media ? readyImage(plate.media, input) : undefined;
   const summary = work.summary ?? work.description;
+  const summaryKey =
+    work.summary !== undefined && work.summary !== null ? 'summary' : 'description';
   // The record's anchor is the plate's title (its sheet lists it no second time), so a link to
   // the work lands here: the caption is no box on a phone, the title always is.
   const titleId = plateTitleId(work, input);
-  // Who made it and where it ran, one caption line: the role, then the organization or publication.
-  const meta = [
-    work.role,
-    work.organization,
-    work.publication,
-    work.artist,
-    work.label,
-    work.series,
-    ...(work.tools ?? []),
-  ].filter(present);
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  // Who made it and where it ran, one caption line: the role, then the organization or
+  // publication; each part with its field, the first of a repeat kept.
+  const metaParts = [
+    ...(['role', 'organization', 'publication', 'artist', 'label', 'series'] as const).map(
+      (key) => ({ text: work[key], at: at(key) }),
+    ),
+    ...(work.tools ?? []).map((tool, index) => ({ text: tool, at: at('tools', index) })),
+  ]
+    .filter((part): part is { text: string; at: ReturnType<typeof at> } => present(part.text))
+    .filter((part, index, all) => all.findIndex((one) => one.text === part.text) === index);
+  const meta = metaParts.map((part) => part.text);
   return (
     <section
       className="fx-plate"
@@ -152,6 +207,7 @@ function Plate({ input, pool }: { input: VariantRenderInput; pool: boolean }) {
       aria-labelledby={titleId}
       lang={work.lang}
       data-cover={placed ? (plate.fit ?? 'contain') : 'none'}
+      {...itemMark(input, ...at())}
     >
       <div className="fx-plate__stage">
         <div className="fx-drop">
@@ -164,7 +220,12 @@ function Plate({ input, pool }: { input: VariantRenderInput; pool: boolean }) {
               className="fx-drop__img"
             />
           ) : (
-            <p className="fx-drop__type" data-type-role="headline" aria-hidden="true">
+            <p
+              className="fx-drop__type"
+              data-type-role="headline"
+              aria-hidden="true"
+              {...fieldMark(input, ...at('title'))}
+            >
               {work.title}
             </p>
           )}
@@ -176,9 +237,14 @@ function Plate({ input, pool }: { input: VariantRenderInput; pool: boolean }) {
           <Words lang={lang}>{plate.since ? 'Signature work, since ' : 'Signature work'}</Words>
           {plate.since ? <When raw={work.period?.start} lang={lang} /> : null}
         </p>
-        <h2 className="fx-plate__title" id={titleId} data-type-role="title">
+        <h2
+          className="fx-plate__title"
+          id={titleId}
+          data-type-role="title"
+          {...(plate.link ? {} : fieldMark(input, ...at('title')))}
+        >
           {plate.link ? (
-            <a href={plate.link.href}>
+            <a href={plate.link.href} {...fieldMark(input, ...at('title'))}>
               {work.title}
               <Out href={plate.link.href} />
             </a>
@@ -188,13 +254,22 @@ function Plate({ input, pool }: { input: VariantRenderInput; pool: boolean }) {
         </h2>
         {summary ? (
           <p className="fx-plate__sum" data-type-role="body-compact">
-            <Phrase source={summary} input={input} />
+            <Phrase source={summary} input={input} field={fieldMark(input, ...at(summaryKey))} />
           </p>
         ) : null}
         {/* Its credits only when it has no page of its own, which carries them otherwise (F4). */}
         {meta.length > 0 && !hasCaseStudy(work) ? (
           <p className="fx-plate__meta" data-type-role="caption">
-            {[...new Set(meta)].join(', ')}
+            {input.marks
+              ? metaParts.map((part, index) => (
+                  <Fragment key={index}>
+                    {index > 0 ? ', ' : null}
+                    <Mark input={input} at={part.at}>
+                      {part.text}
+                    </Mark>
+                  </Fragment>
+                ))
+              : [...new Set(meta)].join(', ')}
           </p>
         ) : null}
         {/* A release with no page of its own lists its tracks here, the one place it shows. */}
@@ -205,19 +280,52 @@ function Plate({ input, pool }: { input: VariantRenderInput; pool: boolean }) {
   );
 }
 
+/**
+ * A proof item's words, in their field's Mark: a metric's statement where it holds it whole
+ * (derived where its stop or marks drop; a clause cut at a comma unmarked), else a title, derived
+ * where an award's year joins it.
+ */
+function ProofWords({ input, item }: { input: VariantRenderInput; item: ProofItem }) {
+  const entry = input.portfolio.evidence.find((one) => one.id === item.id);
+  if (!entry) return <>{item.words}</>;
+  const at = (key: 'title' | 'statement') => ['evidence', entry.id, key] as const;
+  if (entry.type === 'metric' && present(entry.statement)) {
+    const plain = plainInline(entry.statement);
+    if (item.words === squash(entry.statement)) {
+      return (
+        <Mark input={input} at={at('statement')}>
+          {item.words}
+        </Mark>
+      );
+    }
+    return item.words === plain.replace(/[.!?。]$/u, '').trim() ? (
+      <Mark input={input} at={at('statement')} derived>
+        {item.words}
+      </Mark>
+    ) : (
+      <>{item.words}</>
+    );
+  }
+  return (
+    <Mark input={input} at={at('title')} derived={item.words !== squash(entry.title ?? '')}>
+      {item.words}
+    </Mark>
+  );
+}
+
 function Proof({ input }: { input: VariantRenderInput }) {
   const items = proofLine(input);
   if (items.length === 0) return null;
   return (
     <ul className="fx-proof" aria-label="In short" data-type-role="body-compact">
       {items.map((item) => (
-        <li key={item.id}>
+        <li key={item.id} {...itemMark(input, 'evidence', item.id)}>
           {item.figure ? (
             <>
               <strong className="fx-num">{item.figure}</strong>{' '}
             </>
           ) : null}
-          {item.words}
+          <ProofWords input={input} item={item} />
         </li>
       ))}
     </ul>
@@ -235,6 +343,18 @@ export function Opening({ input }: { input: VariantRenderInput }) {
   const subtitle = hero?.subtitle?.trim() || undefined;
   const href = cta ? hrefFor(cta.url, input) : undefined;
   const now = opening.now && !thesisSectionOf(input) ? opening.now : undefined;
+  const heroAt = (...rest: (string | number)[]) => ['sections', hero?.id ?? '', ...rest] as const;
+  const ctaAt = (hero?.ctas ?? []).findIndex((one) => present(one.label) && present(one.url));
+  // The positioning line: the hero's tagline whole, its rest after the key phrase (a cut,
+  // unmarked), or the subtagline.
+  const positioningMarks =
+    !hero || !opening.positioning
+      ? undefined
+      : opening.positioning === hero.tagline
+        ? fieldMark(input, ...heroAt('tagline'))
+        : opening.positioning === hero.subtagline
+          ? fieldMark(input, ...heroAt('subtagline'))
+          : undefined;
   return (
     <div className="fx-opening" data-fx-inks={blobs}>
       <Field prefix={input.ids.prefix} inks={blobs !== 'off'} />
@@ -242,18 +362,34 @@ export function Opening({ input }: { input: VariantRenderInput }) {
         <Headline input={input} />
         {opening.positioning || now ? (
           <p className="fx-lede" data-type-role="title">
-            {opening.positioning ? <Phrase source={opening.positioning} input={input} /> : null}
+            {opening.positioning ? (
+              <Phrase source={opening.positioning} input={input} field={positioningMarks} />
+            ) : null}
             {/* With no thesis section the now line closes the positioning line; else the thesis frame sets it. */}
             {now ? (
               <span className="fx-lede__now" data-type-role="body">
-                <Phrase source={now} input={input} />
+                <Phrase
+                  source={now}
+                  input={input}
+                  field={fieldMark(input, ...heroAt('subtagline'))}
+                />
               </span>
             ) : null}
           </p>
         ) : null}
         {cta && href ? (
           <p className="fx-cta">
-            <a className="fx-btn" href={href} data-type-role="label">
+            <a
+              className="fx-btn"
+              href={href}
+              data-type-role="label"
+              {...(hero && ctaAt >= 0
+                ? {
+                    ...itemMark(input, ...heroAt('ctas', ctaAt)),
+                    ...fieldMark(input, ...heroAt('ctas', ctaAt, 'label')),
+                  }
+                : {})}
+            >
               {cta.label}
               <Out href={href} />
             </a>
@@ -263,10 +399,14 @@ export function Opening({ input }: { input: VariantRenderInput }) {
       <Plate input={input} pool={blobs === '3'} />
       {label || subtitle ? (
         <p className="fx-opening__label" data-type-role="label">
-          {label ? <span>{label}</span> : null}
+          {label ? <span {...fieldMark(input, ...heroAt('title'))}>{label}</span> : null}
           {subtitle ? (
             <span className="fx-opening__sub">
-              <Phrase source={subtitle} input={input} />
+              <Phrase
+                source={subtitle}
+                input={input}
+                field={fieldMark(input, ...heroAt('subtitle'))}
+              />
             </span>
           ) : null}
         </p>
@@ -288,12 +428,20 @@ export function HeroRenderer({
     <div className="fx-prose">
       {section.tagline ? (
         <p data-type-role="title">
-          <Phrase source={section.tagline} input={input} />
+          <Phrase
+            source={section.tagline}
+            input={input}
+            field={fieldMark(input, 'sections', section.id, 'tagline')}
+          />
         </p>
       ) : null}
       {section.subtagline ? (
         <p data-type-role="body">
-          <Phrase source={section.subtagline} input={input} />
+          <Phrase
+            source={section.subtagline}
+            input={input}
+            field={fieldMark(input, 'sections', section.id, 'subtagline')}
+          />
         </p>
       ) : null}
     </div>
