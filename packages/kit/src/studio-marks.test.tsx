@@ -6,6 +6,11 @@ import { formatNames, type RenderContext } from './sections/primitives';
 import { RichText } from './sections/rich-text';
 import {
   addressFor,
+  CONTROL_ATTRIBUTE,
+  controlMark,
+  COPY_ATTRIBUTE,
+  DERIVED_ATTRIBUTE,
+  derivedMark,
   fieldMark,
   itemMark,
   Mark,
@@ -172,4 +177,37 @@ test("a Mark is a span of the preview's alone, tagged so a paint check tells it 
     'Atlas',
   );
   assert.equal(MARK_ATTRIBUTE, 'data-studio-mark');
+});
+
+test("a marker whose text the composition derives from its value says so, a control of the page's own says so, in a preview render alone (the review's I2 and I3)", () => {
+  assert.deepEqual(derivedMark(pub, 'evidence', 'grant', 'organization'), {});
+  assert.deepEqual(derivedMark(pre, 'evidence', 'grant', 'organization'), {
+    'data-studio-field': 'evidence[grant].organization',
+    'data-studio-derived': '',
+  });
+  assert.equal(
+    renderToStaticMarkup(
+      <Mark input={pre} at={['evidence', 'grant', 'organization']} derived>
+        Acme Inc.
+      </Mark>,
+    ),
+    '<span data-studio-mark="" data-studio-field="evidence[grant].organization" data-studio-derived="">Acme Inc.</span>',
+  );
+  assert.equal(
+    renderToStaticMarkup(
+      <Mark input={pub} at={['evidence', 'grant', 'organization']} derived>
+        Acme Inc.
+      </Mark>,
+    ),
+    'Acme Inc.',
+  );
+  assert.deepEqual(markProps('practice.thesis', null, { derived: true }), {
+    'data-studio-field': 'practice.thesis',
+    'data-studio-derived': '',
+  });
+  assert.deepEqual(controlMark(pub), {});
+  assert.deepEqual(controlMark(pre), { 'data-studio-control': '' });
+  assert.equal(COPY_ATTRIBUTE, 'data-studio-copy');
+  assert.equal(DERIVED_ATTRIBUTE, 'data-studio-derived');
+  assert.equal(CONTROL_ATTRIBUTE, 'data-studio-control');
 });

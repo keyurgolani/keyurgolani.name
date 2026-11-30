@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { ENHANCEMENT_PENDING } from '@portfolio/variant-contract/settle';
+import { COPY_ATTRIBUTE, FIELD_ATTRIBUTE } from '@portfolio/variant-contract/field-address';
 import { useBoundary } from '@portfolio/appearance/react';
 
 // The running head (N2, N4), one of the composition's two client islands:
@@ -300,12 +301,18 @@ export function ScrollSpy() {
         if (slot && slot.textContent !== text) slot.textContent = text;
       }
       // In a preview render the section's name keeps its field's marker (Studio's click to edit,
-      // contract 2.2), as the head it's copied from has it; a public page has none to copy.
+      // contract 2.2), as the head it's copied from has it, marked as a copy made here, which
+      // Studio shows text in but never roves to or tracks; a public page has none to copy.
       const named = folio.querySelector('[data-ee-folio-section]');
-      const field = band?.querySelector('.ee-head-title [data-studio-field]');
-      const address = field?.getAttribute('data-studio-field');
-      if (address) named?.setAttribute('data-studio-field', address);
-      else named?.removeAttribute('data-studio-field');
+      const field = band?.querySelector(`.ee-head-title [${FIELD_ATTRIBUTE}]`);
+      const address = field?.getAttribute(FIELD_ATTRIBUTE);
+      if (address) {
+        named?.setAttribute(FIELD_ATTRIBUTE, address);
+        named?.setAttribute(COPY_ATTRIBUTE, '');
+      } else {
+        named?.removeAttribute(FIELD_ATTRIBUTE);
+        named?.removeAttribute(COPY_ATTRIBUTE);
+      }
       // The chapter index sits directly under the hanging head, however tall it is.
       const head = band?.querySelector<HTMLElement>('.ee-head');
       const height = `${head?.offsetHeight ?? 0}px`;

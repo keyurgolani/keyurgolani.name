@@ -243,10 +243,11 @@ test("a unit's contentRuled names each field once, each with its reason; one wit
   }
 });
 
-test("a unit's marksRuled names each field once, each with its reason, as contentRuled does (Studio v1.1, §5.4.2)", () => {
+test("a unit's marksRuled names each field once for each kind of problem, each with its reason, as contentRuled does (Studio v1.1, §5.4.2)", () => {
   const file = 'quality/units/shell.ts';
   const good = {
     field: 'work(*).tags',
+    kind: 'unmarked',
     reason: 'The tag line joins every tag into one run of text, which no marker splits.',
   };
   assert.deepEqual(validateUnit({ marksRuled: [good] }, file).marksRuled, [good]);
@@ -257,7 +258,15 @@ test("a unit's marksRuled names each field once, each with its reason, as conten
     [[good, good], /marksRuled\[1\]\.field work\(\*\)\.tags is ruled twice/],
     [[{ ...good, why: 'x' }], /marksRuled\[0\] has unknown fields: why/],
     [[{ ...good, on: 'nowhere' }], /marksRuled\[0\]\.on names a pair and a route/],
+    // The kind of problem it silences, one of the mark sweep's (the review's I4).
+    [[{ field: good.field, reason: good.reason }], /marksRuled\[0\]\.kind is the kind of problem/],
+    [[{ ...good, kind: 'typo' }], /marksRuled\[0\]\.kind is the kind of problem/],
   ];
+  // One field may be ruled for two kinds.
+  assert.deepEqual(
+    validateUnit({ marksRuled: [good, { ...good, kind: 'verbatim' }] }, file).marksRuled,
+    [good, { ...good, kind: 'verbatim' }],
+  );
   // One page each, the same field may be ruled twice; a content ruling names no page.
   const onPage = { ...good, on: 'academic /work/canopy' };
   assert.deepEqual(
@@ -265,7 +274,11 @@ test("a unit's marksRuled names each field once, each with its reason, as conten
     [onPage, { ...good, on: 'sample /' }],
   );
   assert.throws(
-    () => validateUnit({ contentRuled: [onPage] }, file),
+    () =>
+      validateUnit(
+        { contentRuled: [{ field: good.field, reason: good.reason, on: 'sample /' }] },
+        file,
+      ),
     /contentRuled\[0\] has unknown fields: on/,
   );
   for (const [value, message] of bad) {

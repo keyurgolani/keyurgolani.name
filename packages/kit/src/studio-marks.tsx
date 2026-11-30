@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
 import {
+  CONTROL_ATTRIBUTE,
+  COPY_ATTRIBUTE,
+  DERIVED_ATTRIBUTE,
   FIELD_ATTRIBUTE,
   fieldAddress,
   ITEM_ATTRIBUTE,
@@ -12,6 +15,12 @@ import type { VariantRenderInput } from '@portfolio/variant-contract';
 // field's address, and each list item's root its item's; in a public render every helper adds
 // nothing, so public HTML is byte for byte what it was. An address is plain text: a client island
 // takes it from its server parent (addressFor) and spreads markProps, never calls fieldMark itself.
+// A marker's text is its field's value word for word, or the marker says it's derived (a full stop
+// added, an initial lowered, a cut): Studio shows a new value at once only where it's word for word.
+// A copy the page makes at runtime (a running head) carries COPY_ATTRIBUTE beside the field's, and
+// an element of the page's own that works as a control, outside every marker, controlMark.
+
+export { CONTROL_ATTRIBUTE, COPY_ATTRIBUTE, DERIVED_ATTRIBUTE };
 
 /** What the helpers read of a render input. */
 export type MarkInput = Pick<VariantRenderInput, 'marks'>;
@@ -24,10 +33,33 @@ export const MARK_ATTRIBUTE = 'data-studio-mark';
 
 type FieldMarkProps = { readonly 'data-studio-field'?: string };
 type ItemMarkProps = { readonly 'data-studio-item'?: string };
+type DerivedProps = { readonly 'data-studio-derived'?: '' };
+type ControlProps = { readonly 'data-studio-control'?: '' };
 
 /** The field mark for the element that shows the field at `at`: `{...fieldMark(input, 'identity', 'name')}`. */
 export function fieldMark(input: MarkInput, ...at: AddressSegment[]): FieldMarkProps {
   return input.marks ? { [FIELD_ATTRIBUTE]: fieldAddress(...at) } : {};
+}
+
+/**
+ * The field mark for an element whose text the composition makes from the field's value rather
+ * than showing it word for word (`asSentence(value)`, a lowered initial, a first sentence): Studio
+ * waits for the reload there. `{...derivedMark(input, 'evidence', id, 'organization')}`.
+ */
+export function derivedMark(
+  input: MarkInput,
+  ...at: AddressSegment[]
+): FieldMarkProps & DerivedProps {
+  return input.marks ? { [FIELD_ATTRIBUTE]: fieldAddress(...at), [DERIVED_ATTRIBUTE]: '' } : {};
+}
+
+/**
+ * The mark for an element of the page's own that works as a control without being a native one
+ * (a summary, a button, a link need none): in Studio's Content a click or a key on it is the
+ * page's, outside every marker.
+ */
+export function controlMark(input: MarkInput): ControlProps {
+  return input.marks ? { [CONTROL_ATTRIBUTE]: '' } : {};
 }
 
 /** The item mark for a list item's root: a work card, a link, an entry. */
@@ -40,14 +72,16 @@ export function addressFor(input: MarkInput, ...at: AddressSegment[]): string | 
   return input.marks ? fieldAddress(...at) : null;
 }
 
-/** The marks a client island spreads, from the addresses its server parent gave it. */
+/** The marks a client island spreads, from the addresses its server parent gave it; `derived` as derivedMark's. */
 export function markProps(
   field: string | null,
   item: string | null = null,
-): FieldMarkProps & ItemMarkProps {
+  { derived = false }: { readonly derived?: boolean } = {},
+): FieldMarkProps & ItemMarkProps & DerivedProps {
   return {
     ...(field === null ? {} : { [FIELD_ATTRIBUTE]: field }),
     ...(item === null ? {} : { [ITEM_ATTRIBUTE]: item }),
+    ...(field !== null && derived ? { [DERIVED_ATTRIBUTE]: '' as const } : {}),
   };
 }
 
@@ -56,24 +90,27 @@ export function markProps(
  * span with the field's mark in a preview render, the text alone in a public one. Mark an existing
  * element with fieldMark wherever one element shows one field: a span is new markup to the page.
  * With `item`, the span is the item's too; with neither, it's a wrapper a preview render needs
- * around marked parts, as a joined line's, that the public render holds as one run of text.
+ * around marked parts, as a joined line's, that the public render holds as one run of text. With
+ * `derived`, its text is made from the value, as derivedMark's.
  */
 export function Mark({
   input,
   at,
   item,
+  derived = false,
   children,
 }: {
   readonly input: MarkInput;
   readonly at?: readonly AddressSegment[];
   readonly item?: readonly AddressSegment[];
+  readonly derived?: boolean;
   readonly children?: ReactNode;
 }): ReactNode {
   if (!input.marks) return children;
   return (
     <span
       {...{ [MARK_ATTRIBUTE]: '' }}
-      {...(at ? fieldMark(input, ...at) : {})}
+      {...(at ? (derived ? derivedMark(input, ...at) : fieldMark(input, ...at)) : {})}
       {...(item ? itemMark(input, ...item) : {})}
     >
       {children}

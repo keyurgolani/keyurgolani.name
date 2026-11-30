@@ -92,7 +92,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const idFor = (pointer: string) =>
   `studio-field-${pointer.slice(1).replace(/[^A-Za-z0-9_-]/g, '-')}`;
 
-/** What the drawer shares with every editor in an entry: open rows, their marks, the shapes. */
+/** What the drawer shares with every editor in an entry: open rows, their findings' counts, the shapes. */
 export interface ListRows {
   readonly content: ContentShape | null;
   /** The rows open, by pointer. */
@@ -101,7 +101,7 @@ export interface ListRows {
   /** Open rows follow their items: each index in `list` mapped, or null when it's gone. */
   readonly remap: (list: string, map: (index: number) => number | null) => void;
   /** Findings in each row, a row counting those nested inside it. */
-  readonly marks: ReadonlyMap<string, number>;
+  readonly findingCounts: ReadonlyMap<string, number>;
   /** A list edit the text couldn't take, said where the owner sees it (the review's M3). */
   readonly refused: (message: string) => void;
 }
@@ -111,7 +111,7 @@ export const ListRowsContext = createContext<ListRows>({
   open: new Set(),
   setOpen: () => {},
   remap: () => {},
-  marks: new Map(),
+  findingCounts: new Map(),
   refused: () => {},
 });
 
@@ -373,7 +373,7 @@ export function ListEditor({
             const record = sectionRecords ? recordAt(data, pointer, item) : null;
             const opens = of.kind === 'object' || record !== null;
             const open = opens && rows.open.has(row);
-            const marks = rows.marks.get(row) ?? 0;
+            const found = rows.findingCounts.get(row) ?? 0;
             const body = `${ids}-row-${index}`;
             return (
               <li
@@ -437,13 +437,13 @@ export function ListEditor({
                         <span className="studio-list__off">Not on the page</span>
                       </>
                     ) : null}
-                    {marks > 0 ? (
+                    {found > 0 ? (
                       <>
                         <span className="studio-drawer__mark" aria-hidden="true">
-                          {marks}
+                          {found}
                         </span>
                         <span className="studio-visually-hidden">
-                          , {marks} {marks === 1 ? 'finding' : 'findings'}
+                          , {found} {found === 1 ? 'finding' : 'findings'}
                         </span>
                       </>
                     ) : null}
@@ -451,14 +451,14 @@ export function ListEditor({
                 ) : (
                   <span className="studio-list__title">
                     {name}
-                    {marks > 0 ? (
+                    {found > 0 ? (
                       <>
                         {' '}
                         <span className="studio-drawer__mark" aria-hidden="true">
-                          {marks}
+                          {found}
                         </span>
                         <span className="studio-visually-hidden">
-                          , {marks} {marks === 1 ? 'finding' : 'findings'}
+                          , {found} {found === 1 ? 'finding' : 'findings'}
                         </span>
                       </>
                     ) : null}

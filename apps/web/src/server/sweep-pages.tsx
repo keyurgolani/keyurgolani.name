@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { resolvePortfolioView, routedWorks, type PublicView } from '@portfolio/schema';
 import { readPair, readUnitFiles } from '@portfolio/schema/node';
 import {
@@ -19,7 +19,9 @@ import { resolveVisitorPath } from '~/lib/visitor-routes';
 // The pages the sweeps read (moved from the content sweep, content-sweep.test.tsx): every pair a
 // published page renders, and every page a visitor reaches on one with a composition selected,
 // rendered statically as the server sends it, public or, for the mark sweep, as a preview
-// renders it (`marks`, Studio v1.1, §5.4.2). Test code alone imports it.
+// renders it (`marks`, Studio v1.1, §5.4.2), or as the server streams it (`stream`, with the
+// comments between adjacent text nodes) for scripts/public-bytes.ts. Tests and that script alone
+// import it.
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -173,12 +175,13 @@ const rendered = new Map<string, string>();
  * Every page a visitor reaches on `pair` with `id` selected, as the server sends it: home,
  * each work's own page, each path view the page above it links, and each parameterized one
  * under home that home links, each in the composition the host renders it in (the same
- * reading as network-off.test.tsx's). With `marks`, they're the preview's renders.
+ * reading as network-off.test.tsx's). With `marks`, they're the preview's renders; with
+ * `stream`, renderToString's, as the server streams them, else static markup.
  */
 export async function pagesOf(
   id: string,
   pair: SweepPair,
-  options: { readonly marks: boolean },
+  options: { readonly marks: boolean; readonly stream?: boolean },
 ): Promise<readonly SweepPage[]> {
   const view = viewOf(pair);
   const entry = REGISTRY.find(({ manifest }) => manifest.id === id);
@@ -200,7 +203,7 @@ export async function pagesOf(
     if (resolved.kind !== 'render') continue;
     const { manifest } = resolved.composition.rendered;
     const route = href(resolved.target);
-    const key = `${pair.name} ${options.marks ? 'marked' : 'public'} ${manifest.id} ${route}`;
+    const key = `${pair.name} ${options.marks ? 'marked' : 'public'}${options.stream ? ' streamed' : ''} ${manifest.id} ${route}`;
     let html = rendered.get(key);
     if (html === undefined) {
       const Variant = (await variantLoader(manifest.id)()).default;
@@ -213,7 +216,7 @@ export async function pagesOf(
         requestTime: '2026-01-01T00:00:00Z',
         ...(options.marks ? { marks: true } : {}),
       });
-      html = renderToStaticMarkup(<Variant input={input} />);
+      html = (options.stream ? renderToString : renderToStaticMarkup)(<Variant input={input} />);
       rendered.set(key, html);
     }
     // Home's links give its parameterized views their values (its chapters, for

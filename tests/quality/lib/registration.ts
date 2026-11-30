@@ -191,7 +191,14 @@ export interface UnitRegistration {
 export interface ContentRuling {
   readonly field: string;
   readonly reason: string;
+  /** A mark ruling's kind of problem, the mark sweep's (apps/web/src/server/mark-sweep.ts). */
+  readonly kind?: string;
+  /** A mark ruling's one page, "<pair> <route>". */
+  readonly on?: string;
 }
+
+/** The mark sweep's kinds of problem, which a mark ruling names one of. */
+const MARK_KINDS = ['unmarked', 'mismatch', 'nested', 'no-item', 'verbatim', 'reference'];
 
 /** A composition's known outline findings: why they happen, and each one's key. */
 export interface OutlineKnown {
@@ -533,10 +540,15 @@ function contentRuled(value: unknown, problems: string[], name = 'contentRuled')
       problems.push(`${at} is an object, { field, reason }`);
       return;
     }
-    // A mark ruling may name the one page it holds on, "<pair> <route>"; a content ruling never.
-    const keys = name === 'marksRuled' ? ['field', 'reason', 'on'] : ['field', 'reason'];
+    // A mark ruling names the kind of problem it silences and may name the one page it holds
+    // on, "<pair> <route>"; a content ruling does neither.
+    const marks = name === 'marksRuled';
+    const keys = marks ? ['field', 'kind', 'reason', 'on'] : ['field', 'reason'];
     const unknown = Object.keys(item).filter((key) => !keys.includes(key));
     if (unknown.length > 0) problems.push(`${at} has unknown fields: ${unknown.join(', ')}`);
+    if (marks && !(isString(item.kind) && MARK_KINDS.includes(item.kind))) {
+      problems.push(`${at}.kind is the kind of problem it rules: ${MARK_KINDS.join(', ')}`);
+    }
     if (
       'on' in item &&
       name === 'marksRuled' &&
@@ -544,7 +556,7 @@ function contentRuled(value: unknown, problems: string[], name = 'contentRuled')
     ) {
       problems.push(`${at}.on names a pair and a route, such as "academic /work/canopy"`);
     }
-    const once = `${String(item.field)}${'on' in item ? ` on ${String(item.on)}` : ''}`;
+    const once = `${String(item.field)}${marks ? ` ${String(item.kind)}` : ''}${'on' in item ? ` on ${String(item.on)}` : ''}`;
     if (!isString(item.field) || item.field.trim() !== item.field) {
       problems.push(`${at}.field is a field pattern, such as work(music).tracks.title`);
     } else if (seen.has(once)) {

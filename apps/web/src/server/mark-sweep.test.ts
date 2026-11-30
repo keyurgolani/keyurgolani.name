@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { markProblems, markedRuns, type MarkProblem } from './mark-sweep';
+import { markProblems, markedRuns, stripMarks, type MarkProblem } from './mark-sweep';
 import { rulingProblems, type Authored } from './sweep-text';
 import type { SweepPage } from './sweep-pages';
 
@@ -111,7 +111,8 @@ test("mismatch: a marker that doesn't hold its field's text, doesn't parse, or n
     kinds(markProblems(page('<p data-studio-field="identity.pronouns">she/her</p>'), [name])),
     ['mismatch identity.pronouns'],
   );
-  // A marker holds its field by the value's first 24 normalized characters, so a cut shows.
+  // A marker holds its field by the value's first 24 normalized characters, so a cut shows: its
+  // text is the composition's, derived.
   const summary = at(
     'works[atlas].summary',
     'A long summary of the atlas project, cut short by the card that shows it.',
@@ -120,7 +121,7 @@ test("mismatch: a marker that doesn't hold its field's text, doesn't parse, or n
     kinds(
       markProblems(
         page(
-          '<article data-studio-item="works[atlas]"><p data-studio-field="works[atlas].summary">A long summary of the atlas…</p></article>',
+          '<article data-studio-item="works[atlas]"><p data-studio-field="works[atlas].summary" data-studio-derived="">A long summary of the atlas…</p></article>',
         ),
         [summary],
       ),
@@ -303,7 +304,7 @@ test('no-item: an item marker stands for the list items its address names above 
   );
 });
 
-test("unmarked: a value of one or two words the page shows in its own marker doesn't count again where a composition's own word repeats it", () => {
+test("unmarked: a value of one or two words counts where it repeats unmarked, though the page marks it elsewhere; a coincidence is ruled on its page (the review's I4)", () => {
   const title = at('sections[contact].title', 'Contact');
   assert.deepEqual(
     kinds(
@@ -314,7 +315,7 @@ test("unmarked: a value of one or two words the page shows in its own marker doe
         [title],
       ),
     ),
-    [],
+    ['unmarked sections[contact].title'],
   );
   // Shown nowhere in its marker, it counts.
   assert.deepEqual(
@@ -339,34 +340,102 @@ test("mismatch: a marker whose whole text starts its field's value holds it, so 
     'practice.thesis',
     '**I make failure legible.** The rest of it follows here, at length.',
   );
-  assert.deepEqual(
+  const held = (text: string, value = thesis) =>
     kinds(
       markProblems(
-        page('<h1><span data-studio-field="practice.thesis">I make failure legible.</span></h1>'),
-        [thesis],
+        page(
+          `<h1><span data-studio-field="practice.thesis" data-studio-derived="">${text}</span></h1>`,
+        ),
+        [value],
       ),
-    ),
-    [],
-  );
+    );
+  assert.deepEqual(held('I make failure legible.'), []);
   // Part of a word doesn't: the start goes word for word.
+  assert.deepEqual(held('I ma'), ['mismatch practice.thesis']);
+  // It's the first sentence, or three words at least (the review's M4): one word isn't the value.
+  assert.deepEqual(held('I make'), ['mismatch practice.thesis']);
+  assert.deepEqual(held('I make failure'), []);
   assert.deepEqual(
-    kinds(
-      markProblems(page('<h1><span data-studio-field="practice.thesis">I ma</span></h1>'), [thesis]),
-    ),
-    ['mismatch practice.thesis'],
+    held('Hi.', at('practice.thesis', 'Hi. I make failure legible, at length.')),
+    [],
   );
 });
 
-test('a mark ruling names its field and its reason, and may name the page it holds on; a content ruling may not', () => {
+test("verbatim: a marker of one text run that isn't its field's value word for word is flagged, unless the kit marks it derived; show waits for the reload there (the review's I3)", () => {
+  const organization = at(
+    'evidence[grant].organization',
+    'Acme Inc',
+    'evidence(award).organization',
+  );
+  const shown = (attributes: string, text = 'Acme Inc.') =>
+    kinds(
+      markProblems(
+        page(
+          `<article data-studio-item="evidence[grant]"><span data-studio-field="evidence[grant].organization"${attributes}>${text}</span></article>`,
+        ),
+        [organization],
+      ),
+    );
+  assert.deepEqual(shown(''), ['verbatim evidence[grant].organization']);
+  assert.deepEqual(shown(' data-studio-derived=""'), []);
+  assert.deepEqual(shown('', 'Acme Inc'), [], 'word for word');
+  assert.deepEqual(shown('', 'Acme  Inc'), [], 'spaces as the page squashes them');
+  // Split across elements, show waits anyway: no run of one to hold.
+  const tagline = at('identity.tagline', 'Maps and tides.');
+  assert.deepEqual(
+    kinds(
+      markProblems(page('<p data-studio-field="identity.tagline">Maps <b>and</b> tides</p>'), [
+        tagline,
+      ]),
+    ),
+    [],
+  );
+});
+
+test("reference: a marker that indexes a list of record ids the public view filters names no fixed place (the review's M10)", () => {
+  const kinds2 = (html: string) =>
+    kinds(
+      markProblems(page(html), [], {
+        sectionKind: (id) => ({ selected: 'works', facts: 'fun-facts' })[id],
+      }),
+    );
+  assert.deepEqual(kinds2('<ul><li data-studio-item="featured[0]">Atlas</li></ul>'), [
+    'reference featured[0]',
+  ]);
+  assert.ok(
+    kinds2(
+      '<section data-section-id="selected"><span data-studio-field="sections[selected].items[0]">atlas</span></section>',
+    ).includes('reference sections[selected].items[0]'),
+  );
+  // A fun-facts section's items are its own lines; a record by its id is no index.
+  assert.ok(
+    !kinds2(
+      '<section data-section-id="facts"><span data-studio-field="sections[facts].items[0]">Bakes</span></section>',
+    ).some((problem) => problem.startsWith('reference')),
+  );
+  assert.deepEqual(kinds2('<article data-studio-item="works[atlas]">Atlas</article>'), []);
+});
+
+test('a mark ruling names its field, the kind of problem it rules and its reason, and may name the page it holds on; a content ruling may not', () => {
   const good = {
     field: 'section(practice).title',
+    kind: 'unmarked',
     reason: 'A medium word on this page repeats the title.',
   };
+  // A kind it rules, of the sweep's own (the review's I4).
+  assert.deepEqual(rulingProblems([{ field: good.field, reason: good.reason }], 'marksRuled'), [
+    'marksRuled[0].kind is the kind of problem it rules: unmarked, mismatch, nested, no-item, verbatim or reference',
+  ]);
+  assert.deepEqual(rulingProblems([{ ...good, kind: 'odd' }], 'marksRuled'), [
+    'marksRuled[0].kind is the kind of problem it rules: unmarked, mismatch, nested, no-item, verbatim or reference',
+  ]);
+  // One field on one page may be ruled for two kinds.
+  assert.deepEqual(rulingProblems([good, { ...good, kind: 'mismatch' }], 'marksRuled'), []);
   assert.deepEqual(rulingProblems([{ ...good, on: 'academic /work/canopy' }], 'marksRuled'), []);
   assert.deepEqual(rulingProblems([{ ...good, on: '' }], 'marksRuled'), [
     'marksRuled[0].on names a pair and a route, as "academic /work/canopy"',
   ]);
-  assert.deepEqual(rulingProblems([{ ...good, on: 'academic /' }]), [
+  assert.deepEqual(rulingProblems([{ field: good.field, reason: good.reason, on: 'academic /' }]), [
     'contentRuled[0] has unknown fields: on',
   ]);
   // The same field may be ruled on two pages.
@@ -379,5 +448,16 @@ test('a mark ruling names its field and its reason, and may name the page it hol
       'marksRuled',
     ),
     [],
+  );
+});
+
+test("stripMarks takes a preview render's marks out: every data-studio- attribute, and each Mark span unwrapped, the page's own spans kept (the review's I5)", () => {
+  assert.equal(
+    stripMarks(
+      '<p data-studio-field="identity.name" class="a">Rowan <span data-studio-mark="" data-studio-field="identity.pronouns" data-studio-derived="">she/her</span></p>' +
+        '<span class="own" data-studio-field="x.y">kept</span><ul><li data-studio-item="links[0]"><span data-studio-mark=""><span data-studio-mark="" data-studio-item="a[0]">A</span>, B</span></li></ul>' +
+        '<div data-studio-control="">C</div>',
+    ),
+    '<p class="a">Rowan she/her</p><span class="own">kept</span><ul><li>A, B</li></ul><div>C</div>',
   );
 });

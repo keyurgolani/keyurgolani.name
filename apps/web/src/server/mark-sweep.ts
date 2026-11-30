@@ -1,19 +1,24 @@
 import {
+  DERIVED_ATTRIBUTE,
   FIELD_ATTRIBUTE,
   ITEM_ATTRIBUTE,
   RECORD_ROOTS,
   fieldAddress,
   parseFieldAddress,
+  referenceIndexed,
   type AddressSegment,
 } from '@portfolio/variant-contract/field-address';
 import type { SweepPage } from './sweep-pages';
-import { plainInline, type Authored } from './sweep-text';
+import { MARK_PROBLEM_KINDS, plainInline, type Authored } from './sweep-text';
 
 // The mark sweep (Studio v1.1, §5.4.2), the content sweep's twin: it reads a marked render's
 // text runs with the markers around each, and finds what's wrong with a page's markers against
 // the authored strings. Every authored string a page shows sits inside its own field marker,
-// every marker holds the text of the field it names, no field marker sits inside another, and
-// every field marker has the item markers its address needs. The reader takes react-dom's
+// every marker holds the text of the field it names, word for word where it's one run of text
+// unless the kit marks it derived (so Studio's show at once never shows what the reload
+// changes), no field marker sits inside another, every field marker has the item markers its
+// address needs, and no marker indexes a list of record ids the public view filters. The reader
+// takes react-dom's
 // static markup, which writes every attribute in double quotes and escapes five characters;
 // nothing else feeds it. mark-sweep-run.test.tsx runs it over every first-party composition.
 
@@ -25,8 +30,9 @@ export interface MarkedRun {
   readonly items: readonly string[];
 }
 
-export type MarkProblemKind = 'unmarked' | 'mismatch' | 'nested' | 'no-item';
-
+/** A kind of problem, as a mark ruling names it. */
+export type MarkProblemKind = (typeof MARK_PROBLEM_KINDS)[number];
+export { MARK_PROBLEM_KINDS };
 export interface MarkProblem {
   readonly kind: MarkProblemKind;
   /** The authored string's path, or the marker's address. */
@@ -36,12 +42,13 @@ export interface MarkProblem {
   readonly detail: string;
 }
 
-/** One field marker: its address, the text it holds, the items on and above it, and the field marker it sits in. */
+/** One field marker: its address, the text it holds, the items on and above it, the field marker it sits in, and whether the kit marks its text derived. */
 interface Marker {
   readonly address: string;
   readonly text: string[];
   readonly items: readonly string[];
   readonly outer: string | null;
+  readonly derived: boolean;
 }
 
 const VOID = new Set([
@@ -140,10 +147,11 @@ function skipTo(html: string, name: string, from: number): number {
   return html.length;
 }
 
-/** A page's runs and field markers, in one pass. */
-function read(html: string): { runs: MarkedRun[]; markers: Marker[] } {
+/** A page's runs, field markers and item markers' addresses, in one pass. */
+function read(html: string): { runs: MarkedRun[]; markers: Marker[]; items: Set<string> } {
   const runs: MarkedRun[] = [];
   const markers: Marker[] = [];
+  const itemAddresses = new Set<string>();
   const stack: Open[] = [];
   const text = (raw: string) => {
     const run = squash(decode(raw));
@@ -194,6 +202,7 @@ function read(html: string): { runs: MarkedRun[]; markers: Marker[] } {
     const above = stack.at(-1)?.items ?? [];
     const section = tag.attrs.get('data-section-id');
     const item = tag.attrs.get(ITEM_ATTRIBUTE);
+    if (item) itemAddresses.add(item);
     const items = [
       ...above,
       ...(section ? [fieldAddress('sections', section)] : []),
@@ -203,12 +212,18 @@ function read(html: string): { runs: MarkedRun[]; markers: Marker[] } {
     let marker: Marker | null = null;
     if (field !== null) {
       const outer = [...stack].reverse().find((entry) => entry.marker)?.marker?.address ?? null;
-      marker = { address: field, text: [], items, outer };
+      marker = {
+        address: field,
+        text: [],
+        items,
+        outer,
+        derived: tag.attrs.has(DERIVED_ATTRIBUTE),
+      };
       markers.push(marker);
     }
     if (!tag.closed && !VOID.has(tag.name)) stack.push({ name: tag.name, field, items, marker });
   }
-  return { runs, markers };
+  return { runs, markers, items: itemAddresses };
 }
 
 /** Each text run of a marked render, with the field and item markers around it. */
@@ -270,12 +285,21 @@ const gives = (items: readonly string[], { address, record }: Needed) =>
 
 const clip = (text: string) => (text.length > 60 ? `${text.slice(0, 57)}…` : text);
 
+/** A value's first sentence: up to its first full stop, question or exclamation mark before a space, closing Markdown or quotes between. */
+const firstSentence = (text: string) =>
+  /^[\s\S]*?[.!?](?=[*_~`"'\u2019\u201d)\]]*(?:\s|$))/.exec(text.trim())?.[0] ?? text;
+
 /** What's wrong with a page's markers against the authored strings it might show. */
 export function markProblems(
   page: SweepPage,
   strings: readonly Authored[],
+  options: {
+    /** A section's kind by its id, from the page's portfolio: a reference list's own test. */
+    readonly sectionKind?: (id: string) => string | undefined;
+  } = {},
 ): readonly MarkProblem[] {
-  const { runs, markers } = read(page.html);
+  const { runs, markers, items } = read(page.html);
+  const sectionKind = options.sectionKind ?? (() => undefined);
   const checked = strings.filter(({ path }) => !LEFT_OUT.test(path));
   const byPath = new Map(checked.map((item) => [item.path, item]));
   const problems: MarkProblem[] = [];
@@ -283,17 +307,13 @@ export function markProblems(
     .filter(({ fields }) => fields.length === 0)
     .map((run) => ({ text: run.text, words: wordsOf(run.text) }));
   const count = (padded: string) => padded.trim().split(' ').length;
-  /** The fields the page shows in a marker of their own. */
-  const marked = new Set(markers.map(({ address }) => address));
   for (const item of checked) {
     const words = wordsOf(item.text);
     if (!words) continue;
     const short = words.replace(/ /g, '').length <= 3;
     // One or two words count only in a run of at most three words more, so a tag that is also a
-    // word of a paragraph never counts as shown there; three words or more count anywhere. And
-    // one or two words the page already shows in their own marker don't count again where they
-    // repeat: there they're the composition's own word, a Contact link or a Fig. 1.1.
-    if (count(words) <= 2 && marked.has(item.path)) continue;
+    // word of a paragraph never counts as shown there; three words or more count anywhere. Where
+    // the composition's own word repeats a short value (a Contact link), its page rules it.
     const few = count(words) <= 2 ? count(words) + 3 : Number.POSITIVE_INFINITY;
     const hit = bare.find((run) =>
       short ? run.words === words : run.words.includes(words) && count(run.words) <= few,
@@ -304,6 +324,17 @@ export function markProblems(
         address: item.path,
         field: item.field,
         detail: `shown unmarked in "${clip(hit.text)}"`,
+      });
+    }
+  }
+  for (const address of items) {
+    const list = referenceIndexed(parseFieldAddress(address) ?? [], sectionKind);
+    if (list !== null) {
+      problems.push({
+        kind: 'reference',
+        address,
+        field: address,
+        detail: `indexes ${list}, which the public view filters: mark the record by its id`,
       });
     }
   }
@@ -324,6 +355,15 @@ export function markProblems(
       continue;
     }
     if (LEFT_OUT.test(marker.address)) continue;
+    const list = referenceIndexed(segments, sectionKind);
+    if (list !== null) {
+      problems.push({
+        kind: 'reference',
+        address: marker.address,
+        field,
+        detail: `indexes ${list}, which the public view filters: mark the record by its id`,
+      });
+    }
     const missing = itemsNeeded(segments, page.workId).filter(
       (needed) => !gives(marker.items, needed),
     );
@@ -347,16 +387,62 @@ export function markProblems(
     const value = wordsOf(item.text);
     const head = value.trim().slice(0, 24).trim();
     const held = wordsOf(marker.text.join(' '));
-    // It holds the value's first 24 characters, or its whole text starts the value, word for word
-    // (a thesis's first sentence, under 24 characters, set as the page's headline).
-    if (head && !held.includes(head) && !(held !== '' && value.startsWith(held))) {
+    // It holds the value's first 24 characters, or its whole text starts the value, word for word,
+    // as the value's first sentence or three words at least (a thesis's first sentence, under 24
+    // characters, set as the page's headline).
+    const starts =
+      held !== '' &&
+      value.startsWith(held) &&
+      (count(held) >= 3 || held === wordsOf(firstSentence(item.text)));
+    if (head && !held.includes(head) && !starts) {
       problems.push({
         kind: 'mismatch',
         address: marker.address,
         field,
         detail: `holds "${clip(squash(marker.text.join(' ')))}"`,
       });
+      continue;
+    }
+    // One run of text is what Studio's show at once swaps: it's the value word for word, or the
+    // kit marks it derived, and show waits for the reload there.
+    if (marker.text.length === 1 && !marker.derived && marker.text[0] !== squash(item.text)) {
+      problems.push({
+        kind: 'verbatim',
+        address: marker.address,
+        field,
+        detail: `holds "${clip(marker.text[0]!)}", not its value word for word: mark it derived`,
+      });
     }
   }
   return problems;
+}
+
+/**
+ * A marked render with its marks taken out: every `data-studio-` attribute dropped and each Mark
+ * span (`data-studio-mark`) unwrapped, its children kept. A preview render stripped so is its
+ * public render byte for byte (the review's I5): marks-strip.test.tsx holds every composition to
+ * it. Reads react-dom's static markup, whose attributes are double-quoted.
+ */
+export function stripMarks(html: string): string {
+  let out = '';
+  /** Each open span's: whether it's a Mark, whose close tag goes too. */
+  const spans: boolean[] = [];
+  const tag = /<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  let last = 0;
+  for (let match = tag.exec(html); match; match = tag.exec(html)) {
+    out += html.slice(last, match.index);
+    last = tag.lastIndex;
+    const [whole, close, name, attributes] = match;
+    if (name!.toLowerCase() === 'span') {
+      if (close) {
+        if (!spans.pop()) out += whole;
+        continue;
+      }
+      const mark = /\sdata-studio-mark=""/.test(attributes!);
+      if (!attributes!.trimEnd().endsWith('/')) spans.push(mark);
+      if (mark) continue;
+    }
+    out += whole.replace(/\sdata-studio-[a-z-]+="[^"]*"/g, '');
+  }
+  return out + html.slice(last);
 }

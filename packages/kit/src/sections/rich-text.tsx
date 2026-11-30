@@ -29,10 +29,10 @@ export function RichText({
   typeRole?: string;
   input?: VariantRenderInput;
   /**
-   * Its field's marker for Studio's click to edit, fieldMark()'s: an attribute in a preview
-   * render, nothing in a public one (contract 2.2).
+   * Its field's marker for Studio's click to edit, fieldMark()'s or derivedMark()'s: attributes in
+   * a preview render, nothing in a public one (contract 2.2).
    */
-  field?: { readonly 'data-studio-field'?: string };
+  field?: { readonly 'data-studio-field'?: string; readonly 'data-studio-derived'?: '' };
 }) {
   const rendered = inline ? renderInlineMarkdown(source) : renderMarkdown(source);
   const html = input ? prefixFragments(rendered, input) : rendered;

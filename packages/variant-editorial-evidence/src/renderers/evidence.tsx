@@ -176,15 +176,16 @@ function textFact(
   at: readonly AddressSegment[],
   ctx: RenderContext,
 ): EntryFact {
-  const mark = (text: ReactNode) => (
-    <Mark input={ctx.input} at={at}>
+  const mark = (text: ReactNode, derived = false) => (
+    <Mark input={ctx.input} at={at} derived={derived}>
       {text}
     </Mark>
   );
   return {
     value,
     marked: mark(value),
-    ...(value === undefined ? {} : { last: () => mark(asSentence(value)) }),
+    // Closed as a sentence, its text is made from the value: Studio waits for the reload there.
+    ...(value === undefined ? {} : { last: () => mark(asSentence(value), true) }),
   };
 }
 
@@ -338,7 +339,7 @@ function EntryRow({
                   {lowered === undefined ? null : (
                     <>
                       {' '}
-                      <Mark input={input} at={[...at, 'sub']}>
+                      <Mark input={input} at={[...at, 'sub']} derived>
                         {lowered}
                       </Mark>
                     </>

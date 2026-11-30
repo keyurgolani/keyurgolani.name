@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
+import { derivedMark, fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import type { ChronologyEntry } from '@portfolio/schema';
 import {
   anchorSection,
@@ -239,12 +239,17 @@ export function PracticeBody({ section, input, level, env }: Props<'practice'>) 
               level={level}
               className={`ee-thesis__title${env.model.thesis.whole ? ' ee-thesis__title--whole' : ''}`}
             >
-              {/* The thesis's first sentence holds its marker; the standfirst is the rest of it. */}
+              {/* The thesis's first sentence holds its marker, derived unless it's the whole
+                  thesis; the standfirst is the rest of it. */}
               <RichText
                 source={env.model.thesis.headline}
                 inline
                 input={input}
-                field={fieldMark(input, 'practice', 'thesis')}
+                field={(env.model.thesis.whole ? fieldMark : derivedMark)(
+                  input,
+                  'practice',
+                  'thesis',
+                )}
               />
             </Heading>
             {env.model.thesis.standfirst ? (

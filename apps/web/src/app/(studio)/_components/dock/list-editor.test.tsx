@@ -138,7 +138,7 @@ test("an item list's rows are summaries that open; an open row shows its most-us
         open: new Set(['/works/1']),
         setOpen: () => {},
         remap: () => {},
-        marks: new Map([['/works/2', 2]]),
+        findingCounts: new Map([['/works/2', 2]]),
         refused: () => {},
       }}
     >
@@ -212,7 +212,7 @@ proof: [prize]
         open: new Set<string>(),
         setOpen: () => {},
         remap: () => {},
-        marks: new Map(),
+        findingCounts: new Map(),
         refused: () => {},
       }}
     >

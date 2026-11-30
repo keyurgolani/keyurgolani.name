@@ -186,7 +186,7 @@ export function ContentDrawer({
   const [asked, setAsked] = useState(0);
 
   // Each row of the open entry that holds findings, a row counting those nested inside it.
-  const marks = useMemo(() => {
+  const findingCounts = useMemo(() => {
     const counts = new Map<string, number>();
     if (!open || !read.ok) return counts;
     for (const { view } of open.findings) {
@@ -220,10 +220,10 @@ export function ContentDrawer({
       open: openRows,
       setOpen,
       remap,
-      marks,
+      findingCounts,
       refused: (message: string) => setRefused({ message, at: stamp }),
     }),
-    [content, openRows, setOpen, remap, marks, stamp],
+    [content, openRows, setOpen, remap, findingCounts, stamp],
   );
 
   // The frame outlines the open entry's section, and nothing on the list.

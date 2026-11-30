@@ -225,9 +225,21 @@ export function shows(corpus: string, text: string): boolean {
 export interface ContentRuling {
   readonly field: string;
   readonly reason: string;
+  /** A mark ruling's kind of problem, which it alone silences (the mark sweep's kinds). */
+  readonly kind?: string;
   /** A mark ruling's one page: "<pair> <route>". */
   readonly on?: string;
 }
+
+/** The mark sweep's kinds of problem (mark-sweep.ts), which a mark ruling names one of. */
+export const MARK_PROBLEM_KINDS = [
+  'unmarked',
+  'mismatch',
+  'nested',
+  'no-item',
+  'verbatim',
+  'reference',
+] as const;
 
 /** A field pattern as a match: `*` any run within one step, `**` any run of steps. */
 export function fieldMatcher(pattern: string): RegExp {
@@ -251,11 +263,11 @@ const isReason = (text: unknown): boolean =>
   text.split(/\s+/).length >= 3 &&
   /[.!?]$/.test(text);
 
-/** What's wrong with a unit's contentRuled, or the list `name` gives, if anything. */
 /** A page a mark ruling holds on: a pair's name and a route, "academic /work/canopy". */
 const isPage = (value: unknown): boolean =>
   typeof value === 'string' && /^[a-z0-9-]+ \/\S*$/.test(value);
 
+/** What's wrong with a unit's contentRuled, or the list `name` gives, if anything. */
 export function rulingProblems(value: unknown, name = 'contentRuled'): string[] {
   if (!Array.isArray(value) || value.length === 0) {
     return [`${name} is a list of at least one { field, reason }`];
@@ -268,14 +280,21 @@ export function rulingProblems(value: unknown, name = 'contentRuled'): string[] 
       problems.push(`${at} is an object, { field, reason }`);
       return;
     }
-    // A mark ruling may name the one page it holds on (`on`, "<pair> <route>"), a content one never.
-    const keys = name === 'marksRuled' ? ['field', 'reason', 'on'] : ['field', 'reason'];
+    // A mark ruling names the kind of problem it silences, and may name the one page it holds
+    // on (`on`, "<pair> <route>"); a content ruling does neither.
+    const marking = name === 'marksRuled';
+    const keys = marking ? ['field', 'kind', 'reason', 'on'] : ['field', 'reason'];
     const unknown = Object.keys(item).filter((key) => !keys.includes(key));
     if (unknown.length > 0) problems.push(`${at} has unknown fields: ${unknown.join(', ')}`);
-    if ('on' in item && name === 'marksRuled' && !isPage(item.on)) {
+    if (marking && !(MARK_PROBLEM_KINDS as readonly unknown[]).includes(item.kind)) {
+      problems.push(
+        `${at}.kind is the kind of problem it rules: unmarked, mismatch, nested, no-item, verbatim or reference`,
+      );
+    }
+    if ('on' in item && marking && !isPage(item.on)) {
       problems.push(`${at}.on names a pair and a route, as "academic /work/canopy"`);
     }
-    const once = `${String(item.field)}${'on' in item ? ` on ${String(item.on)}` : ''}`;
+    const once = `${String(item.field)}${marking ? ` ${String(item.kind)}` : ''}${'on' in item ? ` on ${String(item.on)}` : ''}`;
     if (typeof item.field !== 'string' || item.field.trim() === '') {
       problems.push(`${at}.field is a field pattern`);
     } else if (seen.has(once)) {

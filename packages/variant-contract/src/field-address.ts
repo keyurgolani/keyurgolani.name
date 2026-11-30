@@ -17,8 +17,34 @@ export const FIELD_ATTRIBUTE = 'data-studio-field';
 /** The attribute that marks a list item's root. */
 export const ITEM_ATTRIBUTE = 'data-studio-item';
 
+/**
+ * The attribute a copy the page makes at runtime carries beside its field's (a running head that
+ * names the section being read): Studio shows text there too, but never roves to it, tracks it or
+ * focuses it, since it moves.
+ */
+export const COPY_ATTRIBUTE = 'data-studio-copy';
+
+/**
+ * The attribute a field marker carries when its text isn't the field's value word for word (a
+ * sentence's full stop added, an initial lowered, a cut): Studio never shows a new value there
+ * at once, since only the composition knows what it makes of it, and waits for the reload.
+ */
+export const DERIVED_ATTRIBUTE = 'data-studio-derived';
+
+/**
+ * The attribute an element of the page's own that works as a control carries (a palette's key,
+ * a dock's tab), outside every marker: in Studio's Content a click or a key on it is the page's.
+ * Native controls (a summary, a button, a link) need none.
+ */
+export const CONTROL_ATTRIBUTE = 'data-studio-control';
+
 /** The longest an address runs. */
 export const MAX_ADDRESS = 512;
+
+/** The top-level lists of record ids the public view filters. */
+const REFERENCES = new Set(['featured', 'proof', 'archive']);
+/** The section kinds whose items are record ids. */
+const LISTING = new Set(['works', 'evidence', 'chronology']);
 
 const KEY = /^[A-Za-z][A-Za-z0-9]*$/;
 const ROOT = /^[a-z][A-Za-z0-9]*$/;
@@ -76,4 +102,26 @@ export function parseFieldAddress(address: string): readonly AddressSegment[] | 
     return null;
   }
   return out;
+}
+
+/**
+ * The reference list `segments` index, or null: a list of record ids the public view filters,
+ * leaving a hidden record out (`featured`, `proof`, `archive`, a works, evidence or chronology
+ * section's `items`, a work's `evidence`, a chronology entry's `works`). An index there names no
+ * fixed place in the source, so a marker names the record by its id instead. `kindOf` gives a
+ * section's kind by its id.
+ */
+export function referenceIndexed(
+  segments: readonly AddressSegment[],
+  kindOf: (sectionId: string) => string | undefined,
+): string | null {
+  const [root, id, list, index] = segments;
+  if (typeof root !== 'string') return null;
+  if (REFERENCES.has(root) && typeof id === 'number') return root;
+  if (typeof id !== 'string' || typeof index !== 'number') return null;
+  const listed =
+    (root === 'sections' && list === 'items' && LISTING.has(kindOf(id) ?? '')) ||
+    (root === 'works' && list === 'evidence') ||
+    (root === 'chronology' && list === 'works');
+  return listed ? fieldAddress(root, id, list as string) : null;
 }

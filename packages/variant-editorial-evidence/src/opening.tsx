@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { Action, Disclosure, Surface } from '@portfolio/appearance/primitives';
 import type { Work } from '@portfolio/schema';
 import {
@@ -304,7 +304,8 @@ function Headline({ input, model }: { input: VariantRenderInput; model: HomeMode
             source={thesis.headline}
             inline
             input={input}
-            field={fieldMark(input, 'practice', 'thesis')}
+            // Its first sentence alone, unless it's the whole thesis: then word for word.
+            field={(thesis.whole ? fieldMark : derivedMark)(input, 'practice', 'thesis')}
           />
         </h1>
         {thesis.standfirst ? (

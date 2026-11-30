@@ -6,6 +6,7 @@
     "build:registry": "tsx scripts/build-registry.ts",
     "build:store": "pnpm build:registry --modules-only && node scripts/bundle-store.mjs",
     "check:variants": "tsx scripts/check-variants.ts",
+    "public-bytes": "tsx --import ./scripts/server-only.cjs --import ./scripts/stylesheets.cjs scripts/public-bytes.ts",
     "check:appearance": "tsx scripts/check-appearance.ts",
     "predev": "pnpm build:registry",
     "dev": "next dev --hostname 127.0.0.1",

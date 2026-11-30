@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as React from 'react';
 import { FIRST_PARTY_PINS } from '@portfolio/variant-contract';
 import { MARKS_PENDING } from '../../../../tests/harness/marks-pending';
-import { markProblems, type MarkProblem, type MarkProblemKind } from './mark-sweep';
+import { MARK_PROBLEM_KINDS, markProblems, type MarkProblem } from './mark-sweep';
 import { PAIRS, pagesOf, viewOf } from './sweep-pages';
 import { authored, fieldMatcher, rulingProblems, type ContentRuling } from './sweep-text';
 
@@ -18,9 +18,10 @@ import { authored, fieldMatcher, rulingProblems, type ContentRuling } from './sw
 //
 // What a composition shows in a way no marker can reach is ruled in its quality unit
 // (quality/units/<id>.ts) as `marksRuled`: field patterns as `contentRuled` has them, each with
-// its reason, and where it holds on one page alone, that page (`on: '<pair> <route>'`), as for a
-// short value that a page's own word or an address repeats. A ruling without a reason fails, and
-// so does one that matches no problem.
+// the kind of problem it silences (that kind alone) and its reason, and where it holds on one
+// page alone, that page (`on: '<pair> <route>'`), as for a short value that a page's own word or
+// an address repeats. A ruling without a kind or a reason fails, and so does one that matches no
+// problem.
 //
 // MARKS_PENDING lists the compositions still being marked (Tasks 6 and 9-23 of the Phase 3
 // plan). A pending composition's problems are counted and printed, not failed; one with none
@@ -36,7 +37,7 @@ const REPORT = `${REPO}reports/mark-sweep/mark-sweep.json`;
 // The compositions still being marked live in tests/harness/marks-pending.ts, which the paint
 // check (tests/e2e/studio-marks-paint.spec.ts) reads too.
 
-const KINDS: readonly MarkProblemKind[] = ['unmarked', 'mismatch', 'nested', 'no-item'];
+const KINDS = MARK_PROBLEM_KINDS;
 /** How many problems a failing composition prints. */
 const SHOWN = 40;
 
@@ -82,19 +83,25 @@ test('every first-party composition marks every field it shows, in preview rende
   for (const id of ids) {
     const rules = (ruled.get(id) ?? []).map((rule) => ({
       ...rule,
-      key: rule.on === undefined ? rule.field : `${rule.field} on ${rule.on}`,
+      key: `${rule.field} ${rule.kind}${rule.on === undefined ? '' : ` on ${rule.on}`}`,
       match: fieldMatcher(rule.field),
     }));
     const found: Found[] = [];
     for (const pair of PAIRS) {
-      const strings = authored(viewOf(pair).portfolio);
+      const { portfolio } = viewOf(pair);
+      const strings = authored(portfolio);
+      const sectionKind = (sectionId: string) =>
+        portfolio.sections.find((section) => section.id === sectionId)?.kind;
       for (const page of await pagesOf(id, pair, { marks: true })) {
         if (page.composition !== id) continue;
         const here = `${pair.name} ${page.route}`;
-        for (const problem of markProblems(page, strings)) {
-          // A ruling that names a page holds there alone.
+        for (const problem of markProblems(page, strings, { sectionKind })) {
+          // A ruling silences its own kind, and where it names a page, there alone.
           const rule = rules.find(
-            ({ match, on }) => match.test(problem.field) && (on === undefined || on === here),
+            ({ match, kind, on }) =>
+              kind === problem.kind &&
+              match.test(problem.field) &&
+              (on === undefined || on === here),
           );
           found.push({
             ...problem,
