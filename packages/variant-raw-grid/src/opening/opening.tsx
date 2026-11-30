@@ -9,11 +9,13 @@ import {
   type SectionOf,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { cellFrame } from '../frame';
 import { chromeIds, recordHref, thesisParts, workHref, type HomeModel } from '../model';
-import { Chips, Fit, linkText, Links, Words } from '../parts';
-import { cardText } from '../renderers/works';
+import { Chips, Fit, linkMarks, linkText, Links, Words } from '../parts';
+import { cardMarks, cardText } from '../renderers/works';
 import { PosterBody } from './poster';
 
 // The opening: one field of three cells. The poster (columns 1 to 8, both
@@ -37,7 +39,12 @@ function ThesisBody({
   section,
   input,
   name,
-}: SectionRendererProps<SectionOf<'practice'>> & { readonly name: string }) {
+  nameField,
+}: SectionRendererProps<SectionOf<'practice'>> & {
+  readonly name: string;
+  /** The name's field, for its Mark in a preview render. */
+  readonly nameField: readonly AddressSegment[];
+}) {
   const parts = thesisParts(input.portfolio.practice?.thesis);
   if (!parts) return null;
   // The frame names the cell by this id (frame.tsx's headId()).
@@ -46,17 +53,42 @@ function ThesisBody({
     <>
       {present(section.title) ? (
         <p className="rg-tab">
-          <span id={id}>{section.title}</span>
+          <span id={id} {...fieldMark(input, 'sections', section.id, 'title')}>
+            {section.title}
+          </span>
         </p>
       ) : null}
       {/* In the opening a section's subtitle is a label line under its tape (T1's four sizes). */}
-      {present(section.subtitle) ? <p className="rg-meta">{section.subtitle}</p> : null}
+      {present(section.subtitle) ? (
+        <p className="rg-meta" {...fieldMark(input, 'sections', section.id, 'subtitle')}>
+          {section.subtitle}
+        </p>
+      ) : null}
       {parts.lead !== undefined ? (
         <h1 className="rg-thesis__lead">
-          <span className="rg-hidden">{name}: </span>
+          <span className="rg-hidden">
+            <Mark
+              input={input}
+              at={nameField}
+              // The hero's own name, outside the hero's frame: its item goes with it.
+              {...(nameField[0] === 'sections' ? { item: nameField.slice(0, 2) } : {})}
+            >
+              {name}
+            </Mark>
+            {': '}
+          </span>
           {/* By its longest word as written: any markup only counts it longer. */}
           <Fit text={parts.lead}>
-            <RichText source={parts.lead} inline input={input} />
+            <RichText
+              source={parts.lead}
+              inline
+              input={input}
+              field={
+                parts.rest === undefined && parts.lead === input.portfolio.practice?.thesis
+                  ? fieldMark(input, 'practice', 'thesis')
+                  : derivedMark(input, 'practice', 'thesis')
+              }
+            />
           </Fit>
         </h1>
       ) : null}
@@ -65,6 +97,14 @@ function ThesisBody({
           source={parts.rest}
           className={parts.lead !== undefined ? 'rg-thesis__rest' : 'rg-thesis__whole'}
           input={input}
+          // The rest after the headline stays unmarked; the thesis whole is its field's.
+          field={
+            parts.lead !== undefined
+              ? undefined
+              : parts.rest === input.portfolio.practice?.thesis
+                ? fieldMark(input, 'practice', 'thesis')
+                : derivedMark(input, 'practice', 'thesis')
+          }
         />
       ) : null}
     </>
@@ -95,7 +135,12 @@ function Pin({ input, model }: { input: VariantRenderInput; model: HomeModel }) 
   // that links straight to that page.
   const text = cardText(work, input);
   return (
-    <div className="rg-cell rg-pin" id={chromeIds(input.ids.prefix).pin} lang={work.lang}>
+    <div
+      className="rg-cell rg-pin"
+      id={chromeIds(input.ids.prefix).pin}
+      lang={work.lang}
+      {...itemMark(input, 'works', work.id)}
+    >
       {cover ? (
         <div className="rg-pin__media">
           <MediaFigure
@@ -110,16 +155,41 @@ function Pin({ input, model }: { input: VariantRenderInput; model: HomeModel }) 
       <p className="rg-meta">
         <Words lang={model.uiLang}>{kind}</Words>
       </p>
-      <p className="rg-pin__title">
+      <p className="rg-pin__title" {...fieldMark(input, 'works', work.id, 'title')}>
         <a href={href}>{work.title}</a>
       </p>
-      {highlight ? <p className="rg-pin__fact">{highlight}</p> : null}
-      {text !== undefined ? <RichText source={text} className="rg-pin__sum" input={input} /> : null}
-      {own ? <Chips items={work.tools} label="Built with" /> : null}
+      {highlight ? (
+        <p
+          className="rg-pin__fact"
+          {...fieldMark(input, 'works', work.id, 'highlights', work.highlights!.indexOf(highlight))}
+        >
+          {highlight}
+        </p>
+      ) : null}
+      {text !== undefined ? (
+        <RichText
+          source={text}
+          className="rg-pin__sum"
+          input={input}
+          field={cardMarks(work, input)}
+        />
+      ) : null}
+      {own ? (
+        <Chips
+          items={work.tools}
+          label="Built with"
+          input={input}
+          at={['works', work.id, 'tools']}
+        />
+      ) : null}
       {own ? (
         <Links
           links={(work.links ?? [])
-            .map((link) => ({ url: link.url, text: linkText(link) }))
+            .map((link, index) => ({
+              url: link.url,
+              text: linkText(link),
+              marks: linkMarks(input, link, ['works', work.id, 'links', index]),
+            }))
             .filter((link) => hrefFor(link.url, input) !== href)}
           input={input}
         />
@@ -157,7 +227,19 @@ export function Opening({ input, model }: { input: VariantRenderInput; model: Ho
         model.thesis,
         input,
         {
-          renderers: { practice: (props) => <ThesisBody {...props} name={name} /> },
+          renderers: {
+            practice: (props) => (
+              <ThesisBody
+                {...props}
+                name={name}
+                nameField={
+                  model.hero && present(model.hero.name)
+                    ? ['sections', model.hero.id, 'name']
+                    : ['identity', 'name']
+                }
+              />
+            ),
+          },
           Frame: cellFrame('rg-thesis'),
         },
         { level: 2 },
@@ -171,7 +253,15 @@ export function Opening({ input, model }: { input: VariantRenderInput; model: Ho
     >
       {poster ?? (
         <div className="rg-cell rg-poster">
-          {leads ? <p className="rg-name">{name}</p> : <h1 className="rg-name">{name}</h1>}
+          {leads ? (
+            <p className="rg-name" {...fieldMark(input, 'identity', 'name')}>
+              {name}
+            </p>
+          ) : (
+            <h1 className="rg-name" {...fieldMark(input, 'identity', 'name')}>
+              {name}
+            </h1>
+          )}
         </div>
       )}
       {thesis}

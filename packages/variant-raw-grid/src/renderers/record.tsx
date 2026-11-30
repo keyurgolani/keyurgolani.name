@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { ChronologyEntry } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import {
   chronologyOf,
   formatFigure,
@@ -15,7 +16,7 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import { keepTail, longestToken } from '../model';
-import { Checks, Chips, Fit, Line, Out, Words } from '../parts';
+import { Checks, Chips, Fit, Joined, Line, Out, Words } from '../parts';
 import { peerFit } from './works';
 import { RuledTable } from './ruled-table';
 
@@ -42,6 +43,10 @@ export function ChronologyBody({
       uiLang={ctx.uiLang}
       rowId={(entry) => recordAnchor(section, entry, input)}
       rowLang={(entry) => entry.lang}
+      rowMarks={(entry) => itemMark(input, 'chronology', entry.id)}
+      captionMarks={
+        section.title !== undefined ? fieldMark(input, 'sections', section.id, 'title') : {}
+      }
       columns={[
         {
           key: 'when',
@@ -54,19 +59,29 @@ export function ChronologyBody({
           head: study ? 'Degree' : 'Role',
           cell: (entry) => (
             <>
-              <Heading level={ctx.itemLevel} className="rg-t-title">
+              <Heading
+                level={ctx.itemLevel}
+                className="rg-t-title"
+                field={fieldMark(input, 'chronology', entry.id, 'title')}
+              >
                 {entry.title}
               </Heading>
               {where(entry) ? (
                 <p className="rg-meta">
                   {entry.organizationUrl ? (
-                    <Out href={hrefFor(entry.organizationUrl, input)}>{where(entry)}</Out>
+                    <Out href={hrefFor(entry.organizationUrl, input)}>
+                      <WhereLine entry={entry} input={input} />
+                    </Out>
                   ) : (
-                    where(entry)
+                    <WhereLine entry={entry} input={input} />
                   )}
                 </p>
               ) : null}
-              {present(entry.field) ? <p className="rg-meta">{entry.field}</p> : null}
+              {present(entry.field) ? (
+                <p className="rg-meta" {...fieldMark(input, 'chronology', entry.id, 'field')}>
+                  {entry.field}
+                </p>
+              ) : null}
             </>
           ),
         },
@@ -75,19 +90,59 @@ export function ChronologyBody({
           head: study ? 'Notes' : 'What it involved',
           cell: (entry) => {
             const list = [...(entry.highlights ?? []), ...(entry.achievements ?? [])];
+            const highlights = entry.highlights?.length ?? 0;
+            // Each check's own list: the highlights, then the achievements.
+            const checkAt = (index: number) =>
+              index < highlights
+                ? ['chronology', entry.id, 'highlights', index]
+                : ['chronology', entry.id, 'achievements', index - highlights];
             if (!present(entry.description) && list.length === 0 && !entry.skills?.length)
               return null;
             return (
               <>
                 {present(entry.description) ? (
-                  <RichText source={entry.description} input={input} />
+                  <RichText
+                    source={entry.description}
+                    input={input}
+                    field={fieldMark(input, 'chronology', entry.id, 'description')}
+                  />
                 ) : null}
-                <Checks items={list} />
-                {entry.skills?.length ? <p className="rg-meta">{entry.skills.join(', ')}</p> : null}
+                <Checks items={list} input={input} at={checkAt} />
+                {entry.skills?.length ? (
+                  <p className="rg-meta">
+                    <Joined
+                      input={input}
+                      blanks
+                      parts={entry.skills.map((skill, index) => [
+                        skill,
+                        ['chronology', entry.id, 'skills', index],
+                      ])}
+                    />
+                  </p>
+                ) : null}
               </>
             );
           },
         },
+      ]}
+    />
+  );
+}
+
+/** An entry's organization and location, as `where` joins them: each in its Mark in a preview render. */
+function WhereLine({
+  entry,
+  input,
+}: {
+  entry: ChronologyEntry;
+  input: SectionRendererProps<SectionOf<'chronology'>>['input'];
+}) {
+  return (
+    <Joined
+      input={input}
+      parts={[
+        [entry.organization, ['chronology', entry.id, 'organization']],
+        [entry.location, ['chronology', entry.id, 'location']],
       ]}
     />
   );
@@ -125,7 +180,11 @@ export function PracticeBody({
   if (section.part === 'thesis') {
     return present(practice?.thesis) ? (
       <div className="rg-cell rg-about__text">
-        <RichText source={practice.thesis} input={input} />
+        <RichText
+          source={practice.thesis}
+          input={input}
+          field={fieldMark(input, 'practice', 'thesis')}
+        />
       </div>
     ) : null;
   }
@@ -134,16 +193,28 @@ export function PracticeBody({
     return (
       <div className="rg-cell rg-skills">
         {groups.map((group, index) => (
-          <div key={index} className="rg-skill">
+          <div key={index} className="rg-skill" {...itemMark(input, 'practice', 'skills', index)}>
             {present(group.name) ? (
               <Heading level={ctx.itemLevel} className="rg-skill__tab">
-                <Fit text={group.name!} />
+                <Fit
+                  text={group.name!}
+                  marks={fieldMark(input, 'practice', 'skills', index, 'name')}
+                />
               </Heading>
             ) : null}
             {present(group.description) ? (
-              <p className="rg-skill__desc">{group.description}</p>
+              <p
+                className="rg-skill__desc"
+                {...fieldMark(input, 'practice', 'skills', index, 'description')}
+              >
+                {group.description}
+              </p>
             ) : null}
-            <Chips items={group.items.map(nameOf)} />
+            <Chips
+              items={group.items.map(nameOf)}
+              input={input}
+              at={['practice', 'skills', index, 'items']}
+            />
           </div>
         ))}
       </div>
@@ -158,30 +229,48 @@ export function PracticeBody({
     return (
       <>
         {groups.map((group, index) => (
-          <div key={index} className="rg-cell rg-tools">
+          <div
+            key={index}
+            className="rg-cell rg-tools"
+            {...itemMark(input, 'practice', 'tools', index)}
+          >
             {present(group.name) ? (
               <Heading level={ctx.itemLevel} className="rg-tools__k">
-                <span className="rg-name" style={{ '--layout-name-chars': chars } as CSSProperties}>
+                <span
+                  className="rg-name"
+                  style={{ '--layout-name-chars': chars } as CSSProperties}
+                  {...fieldMark(input, 'practice', 'tools', index, 'name')}
+                >
                   {group.name}
                 </span>
               </Heading>
             ) : null}
             {present(group.description) ? (
-              <p className="rg-skill__desc">{group.description}</p>
+              <p
+                className="rg-skill__desc"
+                {...fieldMark(input, 'practice', 'tools', index, 'description')}
+              >
+                {group.description}
+              </p>
             ) : null}
             <ul role="list">
               {group.items.map((item, i) => {
                 const tool = typeof item === 'string' ? { name: item } : (item as ToolItem);
+                const at = ['practice', 'tools', index, 'items', i] as const;
                 return (
-                  <li key={i}>
-                    <span>
+                  <li key={i} {...itemMark(input, ...at)}>
+                    <span {...fieldMark(input, ...at, 'name')}>
                       {tool.url ? (
                         <Out href={hrefFor(tool.url, input)}>{tool.name}</Out>
                       ) : (
                         tool.name
                       )}
                     </span>
-                    {present(tool.version) ? <span className="rg-num">{tool.version}</span> : null}
+                    {present(tool.version) ? (
+                      <span className="rg-num" {...fieldMark(input, ...at, 'version')}>
+                        {tool.version}
+                      </span>
+                    ) : null}
                   </li>
                 );
               })}
@@ -193,8 +282,13 @@ export function PracticeBody({
   }
   // Services: each offer a sticker card on the bare board, its group's name its meta line, as
   // a work card's line says its role.
-  const offers = groups.flatMap((group) =>
-    (group.items as readonly OfferItem[]).map((offer) => ({ ...offer, group: group.name })),
+  const offers = groups.flatMap((group, g) =>
+    (group.items as readonly OfferItem[]).map((offer, i) => ({
+      ...offer,
+      group: group.name,
+      g,
+      at: ['practice', 'services', g, 'items', i] as const,
+    })),
   );
   return (
     <div className="rg-bay">
@@ -205,10 +299,24 @@ export function PracticeBody({
         {...(offers.length === 2 ? { style: peerFit(offers.map((offer) => offer.name)) } : {})}
       >
         {offers.map((offer, index) => (
-          <li key={index} className="rg-slot" data-size={index === 0 ? 'l' : 's'}>
+          <li
+            key={index}
+            className="rg-slot"
+            data-size={index === 0 ? 'l' : 's'}
+            {...itemMark(input, ...offer.at)}
+          >
             <article className="rg-card">
               <div className="rg-card__body">
-                {present(offer.group) ? <p className="rg-meta">{offer.group}</p> : null}
+                {present(offer.group) ? (
+                  // Its group's name, outside a group of its own: the group's item goes with it.
+                  <p
+                    className="rg-meta"
+                    {...fieldMark(input, 'practice', 'services', offer.g, 'name')}
+                    {...itemMark(input, 'practice', 'services', offer.g)}
+                  >
+                    {offer.group}
+                  </p>
+                ) : null}
                 <Heading level={ctx.itemLevel} className="rg-card__title">
                   <span
                     className="rg-name"
@@ -219,15 +327,27 @@ export function PracticeBody({
                             '--layout-name-chars': longestToken(keepTail(offer.name)),
                           } as CSSProperties,
                         })}
+                    {...(keepTail(offer.name) === offer.name
+                      ? fieldMark(input, ...offer.at, 'name')
+                      : derivedMark(input, ...offer.at, 'name'))}
                   >
                     {keepTail(offer.name)}
                   </span>
                 </Heading>
                 {present(offer.description) ? (
-                  <RichText source={offer.description} className="rg-card__sum" input={input} />
+                  <RichText
+                    source={offer.description}
+                    className="rg-card__sum"
+                    input={input}
+                    field={fieldMark(input, ...offer.at, 'description')}
+                  />
                 ) : null}
-                <Checks items={offer.highlights} />
-                {present(offer.pricing) ? <p className="rg-meta">{offer.pricing}</p> : null}
+                <Checks items={offer.highlights} input={input} at={[...offer.at, 'highlights']} />
+                {present(offer.pricing) ? (
+                  <p className="rg-meta" {...fieldMark(input, ...offer.at, 'pricing')}>
+                    {offer.pricing}
+                  </p>
+                ) : null}
                 {offer.url ? (
                   <div className="rg-card__links">
                     <Out className="rg-case" href={hrefFor(offer.url, input)}>

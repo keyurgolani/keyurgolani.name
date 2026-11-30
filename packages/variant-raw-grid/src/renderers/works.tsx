@@ -1,10 +1,10 @@
 import { Fragment, type CSSProperties } from 'react';
+import { derivedMark, fieldMark, itemMark, MarkedList } from '@portfolio/kit';
 import type { Work } from '@portfolio/schema';
 import {
   DateText,
   formatFigure,
   formatMinutes,
-  formatNames,
   Heading,
   hrefFor,
   MediaFigure,
@@ -21,7 +21,20 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import { chromeIds, keepTail, longestToken, workHref } from '../model';
-import { caseOf, Checks, Chips, Fit, Line, linkText, Links, Out, Words } from '../parts';
+import {
+  caseOf,
+  Checks,
+  Chips,
+  Fit,
+  Line,
+  linkMarks,
+  linkText,
+  Links,
+  marked,
+  Out,
+  Words,
+} from '../parts';
+import type { MarkInput } from '@portfolio/kit';
 import { shapeOf } from '../shapes';
 import { RuledTable } from './ruled-table';
 import type { Env } from './env';
@@ -40,10 +53,20 @@ type Props = SectionRendererProps<SectionOf<'works'>> & { readonly env: Env };
 const titleHref = (work: Work, ctx: RenderContext) =>
   workHref(work, ctx.input) ?? (work.url ? hrefFor(work.url, ctx.input) : undefined);
 
+/** A title's marks as keepTail() sets it: its field, derived where the last space is no-break. */
+const titleMarks = (input: MarkInput, work: Work) =>
+  keepTail(work.title) === work.title
+    ? fieldMark(input, 'works', work.id, 'title')
+    : derivedMark(input, 'works', work.id, 'title');
+
 /** The work's links in a line: its own, then its audio or video. */
-function workLinks(work: Work) {
+function workLinks(work: Work, input: MarkInput) {
   return [
-    ...(work.links ?? []).map((link) => ({ url: link.url, text: linkText(link) })),
+    ...(work.links ?? []).map((link, index) => ({
+      url: link.url,
+      text: linkText(link),
+      marks: linkMarks(input, link, ['works', work.id, 'links', index]),
+    })),
     ...(work.audioUrl ? [{ url: work.audioUrl, text: 'Listen' }] : []),
     ...(work.videoUrl ? [{ url: work.videoUrl, text: 'Watch' }] : []),
   ];
@@ -59,6 +82,16 @@ export function cardText(work: Work, input: RenderContext['input']): string | un
   const onItsPage = workHref(work, input) !== undefined && present(work.summary);
   const text = [work.summary, onItsPage ? undefined : work.description].filter(present);
   return text.length > 0 ? text.map((part) => part.trim()).join('\n\n') : undefined;
+}
+
+/** cardText()'s field marks: the summary's (derived where the description follows it or it's trimmed), else the description's. */
+export function cardMarks(work: Work, input: RenderContext['input']) {
+  const text = cardText(work, input);
+  if (text === undefined) return undefined;
+  const key = present(work.summary) ? 'summary' : 'description';
+  return text === work[key]
+    ? fieldMark(input, 'works', work.id, key)
+    : derivedMark(input, 'works', work.id, key);
 }
 
 /** When the work is from. */
@@ -95,7 +128,13 @@ function Card({
   const href = titleHref(work, ctx);
   const routed = workHref(work, input);
   return (
-    <li className="rg-slot" data-size={size} id={anchor} lang={work.lang}>
+    <li
+      className="rg-slot"
+      data-size={size}
+      id={anchor}
+      lang={work.lang}
+      {...itemMark(input, 'works', work.id)}
+    >
       <article
         className="rg-card"
         data-tone={
@@ -110,13 +149,18 @@ function Card({
         <div className="rg-card__body">
           <Line
             className="rg-meta"
-            parts={[work.role, work.organization, <When key="w" work={work} ctx={ctx} />]}
+            parts={[
+              marked(input, work.role, 'works', work.id, 'role'),
+              marked(input, work.organization, 'works', work.id, 'organization'),
+              <When key="w" work={work} ctx={ctx} />,
+            ]}
           />
           <Heading level={ctx.itemLevel} className="rg-card__title">
             {/* The name's fit, by the title's longest piece kept whole: no word breaks. */}
             <span
               className="rg-name"
               {...caseOf(work.title)}
+              {...titleMarks(input, work)}
               {...(peers
                 ? {}
                 : {
@@ -135,10 +179,24 @@ function Card({
             </span>
           </Heading>
           {cardText(work, input) !== undefined ? (
-            <RichText source={cardText(work, input)!} className="rg-card__sum" input={input} />
+            <RichText
+              source={cardText(work, input)!}
+              className="rg-card__sum"
+              input={input}
+              field={cardMarks(work, input)}
+            />
           ) : null}
-          <Checks items={work.highlights?.slice(0, 3)} />
-          <Chips items={work.tools} label="Built with" />
+          <Checks
+            items={work.highlights?.slice(0, 3)}
+            input={input}
+            at={['works', work.id, 'highlights']}
+          />
+          <Chips
+            items={work.tools}
+            label="Built with"
+            input={input}
+            at={['works', work.id, 'tools']}
+          />
           <div className="rg-card__links">
             {routed ? (
               <a className="rg-case" href={routed}>
@@ -146,7 +204,7 @@ function Card({
               </a>
             ) : null}
             <Links
-              links={workLinks(work).filter((link) => hrefFor(link.url, input) !== href)}
+              links={workLinks(work, input).filter((link) => hrefFor(link.url, input) !== href)}
               input={input}
             />
           </div>
@@ -182,9 +240,19 @@ function Board({
   return (
     <div className="rg-bay">
       {pinned ? (
-        <p className="rg-ref" id={recordAnchor(section, pinned, input)} lang={pinned.lang}>
+        <p
+          className="rg-ref"
+          id={recordAnchor(section, pinned, input)}
+          lang={pinned.lang}
+          {...itemMark(input, 'works', pinned.id)}
+        >
           <Words lang={ctx.uiLang}>Pinned above:</Words>{' '}
-          <a href={`#${chromeIds(input.ids.prefix).pin}`}>{pinned.title}</a>
+          <a
+            href={`#${chromeIds(input.ids.prefix).pin}`}
+            {...fieldMark(input, 'works', pinned.id, 'title')}
+          >
+            {pinned.title}
+          </a>
         </p>
       ) : null}
       {cards.length > 0 ? (
@@ -234,6 +302,7 @@ function Rows({
             className="rg-row"
             id={recordAnchor(section, work, input)}
             lang={work.lang}
+            {...itemMark(input, 'works', work.id)}
           >
             <div className="rg-cell rg-row__when">
               <p className="rg-num">
@@ -245,19 +314,34 @@ function Rows({
             </div>
             <div className="rg-cell rg-row__main">
               <Heading level={ctx.itemLevel} className="rg-row__title">
-                <Fit text={work.title}>
+                <Fit text={work.title} marks={fieldMark(input, 'works', work.id, 'title')}>
                   {href ? <Out href={href}>{work.title}</Out> : work.title}
                 </Fit>
               </Heading>
               {present(work.summary) ? (
-                <RichText source={work.summary} className="rg-row__sum" input={input} />
+                <RichText
+                  source={work.summary}
+                  className="rg-row__sum"
+                  input={input}
+                  field={fieldMark(input, 'works', work.id, 'summary')}
+                />
               ) : null}
-              <Line className="rg-meta" parts={[work.publication, work.role]} />
-              <Chips items={work.tags} />
+              <Line
+                className="rg-meta"
+                parts={[
+                  marked(input, work.publication, 'works', work.id, 'publication'),
+                  marked(input, work.role, 'works', work.id, 'role'),
+                ]}
+              />
+              <Chips items={work.tags} input={input} at={['works', work.id, 'tags']} />
             </div>
             {present(work.excerpt) ? (
               <blockquote className="rg-cell rg-row__quote">
-                <RichText source={work.excerpt} input={input} />
+                <RichText
+                  source={work.excerpt}
+                  input={input}
+                  field={fieldMark(input, 'works', work.id, 'excerpt')}
+                />
               </blockquote>
             ) : null}
           </article>
@@ -286,6 +370,10 @@ function Episodes({
       uiLang={ctx.uiLang}
       rowId={(work) => recordAnchor(section, work, input)}
       rowLang={(work) => work.lang}
+      rowMarks={(work) => itemMark(input, 'works', work.id)}
+      captionMarks={
+        section.title !== undefined ? fieldMark(input, 'sections', section.id, 'title') : {}
+      }
       columns={[
         {
           key: 'no',
@@ -303,32 +391,57 @@ function Episodes({
             const href = titleHref(work, ctx);
             return (
               <>
-                <Heading level={ctx.itemLevel} className="rg-t-title">
+                <Heading
+                  level={ctx.itemLevel}
+                  className="rg-t-title"
+                  field={fieldMark(input, 'works', work.id, 'title')}
+                >
                   {href ? <a href={href}>{work.title}</a> : work.title}
                 </Heading>
                 {present(work.description) ? (
-                  <RichText source={work.description} className="rg-t-desc" input={input} />
+                  <RichText
+                    source={work.description}
+                    className="rg-t-desc"
+                    input={input}
+                    field={fieldMark(input, 'works', work.id, 'description')}
+                  />
                 ) : null}
                 {present(work.showNotes) ? (
-                  <RichText source={work.showNotes} className="rg-t-desc" input={input} />
+                  <RichText
+                    source={work.showNotes}
+                    className="rg-t-desc"
+                    input={input}
+                    field={fieldMark(input, 'works', work.id, 'showNotes')}
+                  />
                 ) : null}
                 <Line
                   className="rg-meta"
                   parts={[
                     // The series the table is titled by isn't said again on every row.
-                    work.series !== section.title ? work.series : undefined,
+                    work.series !== section.title
+                      ? marked(input, work.series, 'works', work.id, 'series')
+                      : undefined,
                     work.guests?.length ? (
                       <Fragment key="g">
-                        <Words lang={ctx.uiLang}>With</Words> {formatNames(work.guests, ctx)}
+                        <Words lang={ctx.uiLang}>With</Words>{' '}
+                        <MarkedList
+                          input={input}
+                          ctx={ctx}
+                          names={work.guests.map((guest, index) => ({
+                            text: guest,
+                            at: ['works', work.id, 'guests', index],
+                          }))}
+                        />
                       </Fragment>
                     ) : null,
                   ]}
                 />
                 {/* Its own links under its words: the date line keeps to Listen. */}
                 <Links
-                  links={(work.links ?? []).map((link) => ({
+                  links={(work.links ?? []).map((link, index) => ({
                     url: link.url,
                     text: linkText(link),
+                    marks: linkMarks(input, link, ['works', work.id, 'links', index]),
                   }))}
                   input={input}
                 />
@@ -391,6 +504,7 @@ function Frames({
             role="group"
             aria-label={work.title}
             lang={work.lang}
+            {...itemMark(input, 'works', work.id)}
           >
             {frames.map((placement, index) => {
               const placed = placedMedia(placement, ctx);
@@ -464,6 +578,7 @@ function Album({
             className="rg-album"
             id={recordAnchor(section, work, input)}
             lang={work.lang}
+            {...itemMark(input, 'works', work.id)}
           >
             {cover ? (
               <div className="rg-cell rg-album__cover">
@@ -482,6 +597,7 @@ function Album({
                   style={
                     { '--layout-name-chars': longestToken(keepTail(work.title)) } as CSSProperties
                   }
+                  {...titleMarks(input, work)}
                 >
                   {titleHref(work, ctx) ? (
                     <a href={titleHref(work, ctx)}>{keepTail(work.title)}</a>
@@ -492,10 +608,20 @@ function Album({
               </Heading>
               <Line
                 className="rg-meta"
-                parts={[work.artist, work.label, <When key="w" work={work} ctx={ctx} />, work.role]}
+                parts={[
+                  marked(input, work.artist, 'works', work.id, 'artist'),
+                  marked(input, work.label, 'works', work.id, 'label'),
+                  <When key="w" work={work} ctx={ctx} />,
+                  marked(input, work.role, 'works', work.id, 'role'),
+                ]}
               />
               {present(work.description) ? (
-                <RichText source={work.description} className="rg-album__desc" input={input} />
+                <RichText
+                  source={work.description}
+                  className="rg-album__desc"
+                  input={input}
+                  field={fieldMark(input, 'works', work.id, 'description')}
+                />
               ) : null}
               {tracks.length > 0 ? (
                 <ol
@@ -503,9 +629,12 @@ function Album({
                   style={{ '--layout-track-rows': Math.ceil(tracks.length / 2) } as CSSProperties}
                 >
                   {tracks.map((track, index) => (
-                    <li key={index}>
+                    <li key={index} {...itemMark(input, 'works', work.id, 'tracks', index)}>
                       <span className="rg-tracks__t">
-                        <Fit text={track.title}>
+                        <Fit
+                          text={track.title}
+                          marks={fieldMark(input, 'works', work.id, 'tracks', index, 'title')}
+                        >
                           {track.url ? (
                             <Out href={hrefFor(track.url, input)}>{track.title}</Out>
                           ) : (
@@ -524,7 +653,7 @@ function Album({
                 {total > 0 ? (
                   <span className="rg-num">{formatMinutes(Math.round(total / 60), ctx)}</span>
                 ) : null}
-                <Links links={workLinks(work)} input={input} />
+                <Links links={workLinks(work, input)} input={input} />
               </div>
             </div>
           </article>

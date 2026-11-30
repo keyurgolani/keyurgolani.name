@@ -18,6 +18,7 @@ import {
   type RenderContext,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { Foot, type IndexColumn } from './chrome/foot';
 import { HeaderRow } from './chrome/header-row';
 import { Ticker } from './chrome/ticker';
@@ -38,7 +39,21 @@ import {
   workHref,
 } from './model';
 import { Stickers } from './opening/poster';
-import { Breakable, caseOf, Checks, Fit, Line, Lines, linkText, Out, Words } from './parts';
+import {
+  Breakable,
+  caseOf,
+  Checks,
+  Fit,
+  Joined,
+  Line,
+  Lines,
+  linkMarks,
+  linkText,
+  marked,
+  Out,
+  Words,
+  type Marks,
+} from './parts';
 import { RuledTable } from './renderers/ruled-table';
 
 // A work's own page, /work/<slug> (phase 2): the case pasted up as a poster
@@ -91,16 +106,19 @@ const partId = (input: VariantRenderInput, work: ViewWork, key: CaseStudyField) 
  * A button that names no label or platform says its address, which wraps where an address does.
  */
 function actionsOf(work: Work, input: VariantRenderInput) {
-  const list: { href: string; text: string; address: boolean }[] = [];
-  const add = (link: Pick<Link, 'label' | 'platform' | 'url'>) => {
+  const list: { href: string; text: string; address: boolean; marks: Marks }[] = [];
+  const add = (link: Pick<Link, 'label' | 'platform' | 'url'>, marks: Marks = {}) => {
     if (!present(link.url)) return;
     const href = hrefFor(link.url, input);
     const text = linkText(link);
     const address = ![link.label, link.platform].some(present);
-    if (!list.some((each) => sameTarget(each.href, href))) list.push({ href, text, address });
+    if (!list.some((each) => sameTarget(each.href, href)))
+      list.push({ href, text, address, marks });
   };
   if (work.url) add({ url: work.url });
-  for (const link of work.links ?? []) add(link);
+  (work.links ?? []).forEach((link, index) =>
+    add(link, linkMarks(input, link, ['works', work.id, 'links', index])),
+  );
   return list;
 }
 
@@ -119,9 +137,15 @@ function factRows(
   ctx: RenderContext,
 ): readonly [string, ReactNode][] {
   const { input } = ctx;
-  const linked = (record: Evidence, text: string, date?: string) => (
+  const linked = (record: Evidence, text: string, key: string, date?: string) => (
     <>
-      <a href={recordHref(record, input)}>{text}</a>
+      <a
+        href={recordHref(record, input)}
+        {...fieldMark(input, 'evidence', record.id, key)}
+        {...itemMark(input, 'evidence', record.id)}
+      >
+        {text}
+      </a>
       {date !== undefined ? (
         <>
           {', '}
@@ -137,16 +161,41 @@ function factRows(
       (record.type === 'publication' && present(record.venue)),
   );
   const rows: [string, ReactNode][] = [];
-  if (present(work.role)) rows.push(['Role', work.role]);
-  if (present(work.organization)) rows.push(['For', work.organization]);
-  if (work.tools?.length) rows.push(['Built with', work.tools.filter(present).join(', ')]);
+  if (present(work.role))
+    rows.push([
+      'Role',
+      <Mark key="r" input={input} at={['works', work.id, 'role']}>
+        {work.role}
+      </Mark>,
+    ]);
+  if (present(work.organization))
+    rows.push([
+      'For',
+      <Mark key="o" input={input} at={['works', work.id, 'organization']}>
+        {work.organization}
+      </Mark>,
+    ]);
+  if (work.tools?.length)
+    rows.push([
+      'Built with',
+      <Joined
+        key="t"
+        input={input}
+        parts={work.tools.map((tool, index) => [tool, ['works', work.id, 'tools', index]])}
+      />,
+    ]);
   for (const record of awards) {
-    rows.push(['Recognition', linked(record, record.title!, record.receivedAt)]);
+    rows.push(['Recognition', linked(record, record.title!, 'title', record.receivedAt)]);
   }
   for (const record of press) {
     rows.push([
       record.type === 'press' ? 'Written up in' : 'Published in',
-      linked(record, (record.publication ?? record.venue)!, record.publishedAt),
+      linked(
+        record,
+        (record.publication ?? record.venue)!,
+        record.publication !== undefined ? 'publication' : 'venue',
+        record.publishedAt,
+      ),
     ]);
   }
   return rows;
@@ -171,6 +220,7 @@ function RecordCell({ record, ctx }: { record: Evidence; ctx: RenderContext }) {
       id={`${input.ids.prefix}${record.id}`}
       lang={record.lang}
       data-type={record.type}
+      {...itemMark(input, 'evidence', record.id)}
     >
       {words ? (
         <p className="rg-tab">
@@ -190,13 +240,26 @@ function RecordCell({ record, ctx }: { record: Evidence; ctx: RenderContext }) {
       <Line
         className="rg-meta"
         parts={[
-          record.venue ?? record.publication ?? record.organization,
+          marked(
+            input,
+            record.venue ?? record.publication ?? record.organization,
+            'evidence',
+            record.id,
+            record.venue !== undefined
+              ? 'venue'
+              : record.publication !== undefined
+                ? 'publication'
+                : 'organization',
+          ),
           date !== undefined ? <DateText key="d" raw={date} ctx={ctx} /> : null,
         ]}
       />
       {present(record.title) ? (
         <h3 className="rg-item__title">
-          <Fit text={record.url ? `${record.title}↗` : record.title}>
+          <Fit
+            text={record.url ? `${record.title}↗` : record.title}
+            marks={fieldMark(input, 'evidence', record.id, 'title')}
+          >
             {record.url ? (
               <Out href={hrefFor(record.url, input)}>{record.title}</Out>
             ) : (
@@ -207,16 +270,47 @@ function RecordCell({ record, ctx }: { record: Evidence; ctx: RenderContext }) {
       ) : null}
       {present(quote) ? (
         <blockquote className="rg-item__quote">
-          <RichText source={quote} input={input} />
+          <RichText
+            source={quote}
+            input={input}
+            field={fieldMark(
+              input,
+              'evidence',
+              record.id,
+              record.excerpt !== undefined ? 'excerpt' : 'statement',
+            )}
+          />
         </blockquote>
       ) : present(record.statement) ? (
-        <RichText source={record.statement} input={input} />
+        <RichText
+          source={record.statement}
+          input={input}
+          field={fieldMark(input, 'evidence', record.id, 'statement')}
+        />
       ) : null}
       {present(record.description) ? (
-        <RichText source={record.description} className="rg-item__desc" input={input} />
+        <RichText
+          source={record.description}
+          className="rg-item__desc"
+          input={input}
+          field={fieldMark(input, 'evidence', record.id, 'description')}
+        />
       ) : null}
       {record.source ? (
-        <Line className="rg-meta" parts={[record.source.name, record.source.organization]} />
+        <Line
+          className="rg-meta"
+          parts={[
+            marked(input, record.source.name, 'evidence', record.id, 'source', 'name'),
+            marked(
+              input,
+              record.source.organization,
+              'evidence',
+              record.id,
+              'source',
+              'organization',
+            ),
+          ]}
+        />
       ) : null}
       {!present(record.title) && record.url ? (
         <p>
@@ -298,13 +392,29 @@ function PartBand({
           caption={name}
           uiLang={ctx.uiLang}
           rowId={() => undefined}
+          rowMarks={(row) =>
+            itemMark(input, 'works', work.id, 'caseStudy', 'decisions', decisions.indexOf(row))
+          }
           columns={[
             {
               key: 'decision',
               head: 'Decision',
               cell: (row) => (
                 <p className="rg-t-title">
-                  <RichText source={row.decision} inline input={input} />
+                  <RichText
+                    source={row.decision}
+                    inline
+                    input={input}
+                    field={fieldMark(
+                      input,
+                      'works',
+                      work.id,
+                      'caseStudy',
+                      'decisions',
+                      decisions.indexOf(row),
+                      'decision',
+                    )}
+                  />
                 </p>
               ),
             },
@@ -317,7 +427,19 @@ function PartBand({
                     <Words lang={ctx.uiLang}>
                       <span className="rg-t-k">Why</span>
                     </Words>
-                    <RichText source={row.rationale} input={input} />
+                    <RichText
+                      source={row.rationale}
+                      input={input}
+                      field={fieldMark(
+                        input,
+                        'works',
+                        work.id,
+                        'caseStudy',
+                        'decisions',
+                        decisions.indexOf(row),
+                        'rationale',
+                      )}
+                    />
                   </>
                 ) : null,
             },
@@ -332,7 +454,19 @@ function PartBand({
                     <Words lang={ctx.uiLang}>
                       <span className="rg-t-k">Instead of</span>
                     </Words>
-                    <RichText source={row.alternatives} input={input} />
+                    <RichText
+                      source={row.alternatives}
+                      input={input}
+                      field={fieldMark(
+                        input,
+                        'works',
+                        work.id,
+                        'caseStudy',
+                        'decisions',
+                        decisions.indexOf(row),
+                        'alternatives',
+                      )}
+                    />
                   </>
                 ) : anyAlternative ? (
                   <>
@@ -356,7 +490,11 @@ function PartBand({
       <Part id={id} name={name} ctx={ctx}>
         {/* The case's last word, at headline size across the band: a line, not a card. */}
         <div className="rg-cell rg-reflect">
-          <RichText source={study.reflection!} input={input} />
+          <RichText
+            source={study.reflection!}
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'caseStudy', 'reflection')}
+          />
         </div>
       </Part>
     );
@@ -379,7 +517,11 @@ function PartBand({
     >
       {present(text) ? (
         <div className="rg-cell">
-          <RichText source={text} input={input} />
+          <RichText
+            source={text}
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'caseStudy', part)}
+          />
         </div>
       ) : null}
       {records.map((record) => (
@@ -412,7 +554,11 @@ function TheWork({ work, ctx, headId }: { work: ViewWork; ctx: RenderContext; he
       ) : null}
       {present(work.description) ? (
         <div className="rg-cell">
-          <RichText source={work.description} input={input} />
+          <RichText
+            source={work.description}
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'description')}
+          />
         </div>
       ) : null}
       {rest.map((placed, index) => (
@@ -457,6 +603,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
   const lead: IndexColumn = {
     id: 'case',
     label: work.title,
+    marks: fieldMark(input, 'works', work.id, 'title'),
     ...(work.lang !== undefined ? { lang: work.lang } : {}),
     entries: outline.parts.map((part) => ({
       id: part.key,
@@ -472,6 +619,14 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         facts={caseTicker(work, input)}
         uiLang={model.uiLang}
         policy={input.presentation.motionPolicy}
+        marks={(id) => {
+          // A case's ticker runs its highlights: each its own field.
+          const shown = (work.highlights ?? [])
+            .map((text, index) => ({ text, index }))
+            .filter(({ text }) => present(text));
+          const at = shown[Number(id.slice(work.id.length + 1))]?.index;
+          return at === undefined ? {} : fieldMark(input, 'works', work.id, 'highlights', at);
+        }}
       />
       <HeaderRow
         input={input}
@@ -525,12 +680,18 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 id={titleId}
                 style={{ '--layout-name-chars': titleChars(work.title) } as CSSProperties}
                 {...caseOf(work.title)}
+                {...fieldMark(input, 'works', work.id, 'title')}
               >
                 {work.title}
               </h1>
               {present(work.summary) ? (
                 <div className="rg-paste">
-                  <RichText source={work.summary} className="rg-paste__lede" input={input} />
+                  <RichText
+                    source={work.summary}
+                    className="rg-paste__lede"
+                    input={input}
+                    field={fieldMark(input, 'works', work.id, 'summary')}
+                  />
                 </div>
               ) : null}
               {actions.length > 0 ? (
@@ -543,7 +704,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     >
                       {/* An address wraps at its own points, never inside a word, rather
                           than run the button past a phone's page in a wider face. */}
-                      <Out className="rg-go rg-btn" href={action.href}>
+                      <Out className="rg-go rg-btn" href={action.href} marks={action.marks}>
                         {action.address ? <Breakable text={action.text} /> : action.text}
                       </Out>
                     </li>
@@ -569,7 +730,11 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     ))}
                   </dl>
                 ) : null}
-                <Checks items={highlights} />
+                <Checks
+                  items={work.highlights}
+                  input={input}
+                  at={['works', work.id, 'highlights']}
+                />
               </section>
             ) : null}
           </div>
@@ -603,7 +768,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
               <p className="rg-hidden" id={`${input.ids.prefix}rg--next`}>
                 <Words lang={ctx.uiLang}>More work</Words>
               </p>
-              <a className="rg-cell rg-next__go" href={nextHref} lang={next.lang}>
+              <a
+                className="rg-cell rg-next__go"
+                href={nextHref}
+                lang={next.lang}
+                {...itemMark(input, 'works', next.id)}
+              >
                 <span className="rg-meta">
                   <Words lang={ctx.uiLang}>Next work</Words>
                 </span>
@@ -611,12 +781,20 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   className="rg-name rg-next__title"
                   style={{ '--layout-name-chars': titleChars(next.title) } as CSSProperties}
                   {...caseOf(next.title)}
+                  {...fieldMark(input, 'works', next.id, 'title')}
                 >
                   {next.title}
                 </span>
                 {/* Plain words: the cell is the link, and a link inside it would nest. */}
                 {present(next.summary) ? (
-                  <span className="rg-next__sum">{plainWords(next.summary)}</span>
+                  <span
+                    className="rg-next__sum"
+                    {...(plainWords(next.summary) === next.summary
+                      ? fieldMark(input, 'works', next.id, 'summary')
+                      : derivedMark(input, 'works', next.id, 'summary'))}
+                  >
+                    {plainWords(next.summary)}
+                  </span>
                 ) : null}
               </a>
               <a className="rg-cell rg-next__all" href={allHref}>

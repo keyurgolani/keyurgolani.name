@@ -1,5 +1,6 @@
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { chromeIds, type HomeModel } from '../model';
+import { fieldMark } from '@portfolio/kit';
 import { Fit, Words } from '../parts';
 import { indexColumns } from './foot';
 
@@ -41,7 +42,14 @@ export function HeaderRow({
       <nav className="rg-head__row" aria-label="Site">
         <span className="rg-head__name">
           <a className="rg-go" href={navigation.name.href}>
-            <Fit text={navigation.name.label} />
+            <Fit
+              text={navigation.name.label}
+              marks={
+                navigation.name.label === input.portfolio.identity.name
+                  ? fieldMark(input, 'identity', 'name')
+                  : {}
+              }
+            />
           </a>
         </span>
         {navigation.primary.length > 0 ? (

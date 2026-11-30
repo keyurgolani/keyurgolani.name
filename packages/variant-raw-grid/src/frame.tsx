@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import type { Section } from '@portfolio/schema';
+import { fieldMark } from '@portfolio/kit';
 import { Heading, type SectionFrameProps } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { countOf, said } from './model';
@@ -77,11 +78,15 @@ export function BandHead({
       {title !== undefined ? (
         <Heading level={props.level} className="rg-tab">
           <span id={headId(props.frame)}>
-            <Fit text={title} />
+            <Fit text={title} marks={fieldMark(input, 'sections', props.section.id, 'title')} />
           </span>
         </Heading>
       ) : null}
-      {subtitle !== undefined ? <p className="rg-band__sub">{subtitle}</p> : null}
+      {subtitle !== undefined ? (
+        <p className="rg-band__sub" {...fieldMark(input, 'sections', props.section.id, 'subtitle')}>
+          {subtitle}
+        </p>
+      ) : null}
       <Count section={props.section} input={input} uiLang={uiLang} />
     </div>
   );

@@ -11,7 +11,6 @@ export const MARKS_PENDING: ReadonlySet<string> = new Set([
   'flux',
   'mission-control',
   'pull-request',
-  'raw-grid',
   'schematic',
   'shell',
   'singular',

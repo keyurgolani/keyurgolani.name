@@ -10,7 +10,8 @@ import {
   type SectionOf,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
-import { Fit, Links, Out, linkText } from '../parts';
+import { fieldMark, itemMark } from '@portfolio/kit';
+import { Fit, Links, Out, linkMarks, linkText } from '../parts';
 
 // The short and the personal: a lede as a text cell beside the owner's
 // portrait, a now note with its date, a focus list as ruled lines, fun
@@ -25,7 +26,11 @@ export function LedeBody({ section, input }: SectionRendererProps<SectionOf<'led
   return (
     <>
       <div className="rg-cell rg-about__text">
-        <RichText source={section.body} input={input} />
+        <RichText
+          source={section.body}
+          input={input}
+          field={fieldMark(input, 'sections', section.id, 'body')}
+        />
       </div>
       {portrait ? (
         <div className="rg-cell rg-about__portrait">
@@ -45,31 +50,45 @@ export function NowBody({ section, input }: SectionRendererProps<SectionOf<'now'
           <LabeledDate label="As of" raw={section.asOf} ctx={ctx} />
         </p>
       ) : null}
-      <RichText source={section.body} input={input} />
+      <RichText
+        source={section.body}
+        input={input}
+        field={fieldMark(input, 'sections', section.id, 'body')}
+      />
     </div>
   );
 }
 
-export function FocusBody({ section }: SectionRendererProps<SectionOf<'focus'>>) {
+export function FocusBody({ section, input }: SectionRendererProps<SectionOf<'focus'>>) {
   return (
     <ul className="rg-cell rg-list" role="list">
-      {section.items.filter(present).map((item, index) => (
-        <li key={index}>
-          <Fit text={item} />
-        </li>
-      ))}
+      {section.items
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => present(item))
+        .map(({ item, index }, key) => (
+          <li key={key}>
+            <Fit text={item} marks={fieldMark(input, 'sections', section.id, 'items', index)} />
+          </li>
+        ))}
     </ul>
   );
 }
 
-export function FunFactsBody({ section }: SectionRendererProps<SectionOf<'fun-facts'>>) {
+export function FunFactsBody({ section, input }: SectionRendererProps<SectionOf<'fun-facts'>>) {
   return (
     <>
-      {section.items.filter(present).map((item, index) => (
-        <p key={index} className="rg-cell rg-oddity">
-          {item}
-        </p>
-      ))}
+      {section.items
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => present(item))
+        .map(({ item, index }, key) => (
+          <p
+            key={key}
+            className="rg-cell rg-oddity"
+            {...fieldMark(input, 'sections', section.id, 'items', index)}
+          >
+            {item}
+          </p>
+        ))}
     </>
   );
 }
@@ -79,16 +98,21 @@ export function QuoteBody({ section, input }: SectionRendererProps<SectionOf<'qu
     <figure className="rg-cell rg-quote">
       <blockquote>
         <p>
-          <Fit text={section.text} />
+          <Fit text={section.text} marks={fieldMark(input, 'sections', section.id, 'text')} />
         </p>
       </blockquote>
       {present(section.attribution) || present(section.source) ? (
         <figcaption>
           {present(section.attribution) ? (
-            <span className="rg-quote__who">{section.attribution}</span>
+            <span
+              className="rg-quote__who"
+              {...fieldMark(input, 'sections', section.id, 'attribution')}
+            >
+              {section.attribution}
+            </span>
           ) : null}
           {present(section.source) ? (
-            <cite>
+            <cite {...fieldMark(input, 'sections', section.id, 'source')}>
               {section.sourceUrl ? (
                 <Out href={hrefFor(section.sourceUrl, input)}>{section.source}</Out>
               ) : (
@@ -108,10 +132,15 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
     <>
       {present(section.body) ? (
         <div className="rg-cell rg-about__text">
-          <RichText source={section.body} input={input} />
+          <RichText
+            source={section.body}
+            input={input}
+            field={fieldMark(input, 'sections', section.id, 'body')}
+          />
         </div>
       ) : null}
       {(section.items ?? []).map((item, index) => {
+        const at = ['sections', section.id, 'items', index] as const;
         const placement = item.media?.[0];
         const image = placedImage(placement, input);
         const caption = present(placement?.caption) ? placement.caption : undefined;
@@ -119,7 +148,7 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
           <MediaFigure placed={image} ctx={ctx} inline sizes="(min-width: 48rem) 30vw, 100vw" />
         ) : null;
         return (
-          <article key={index} className="rg-cell rg-item">
+          <article key={index} className="rg-cell rg-item" {...itemMark(input, ...at)}>
             {/* Its caption a label line under it, as a photograph's caption cell sets its own. */}
             {picture && caption !== undefined ? (
               <figure className="rg-item__fig">
@@ -130,11 +159,21 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
               picture
             )}
             <Heading level={ctx.itemLevel} className="rg-item__title">
-              <Fit text={item.title} />
+              <Fit text={item.title} marks={fieldMark(input, ...at, 'title')} />
             </Heading>
-            {present(item.summary) ? <RichText source={item.summary} input={input} /> : null}
+            {present(item.summary) ? (
+              <RichText
+                source={item.summary}
+                input={input}
+                field={fieldMark(input, ...at, 'summary')}
+              />
+            ) : null}
             <Links
-              links={(item.links ?? []).map((link) => ({ url: link.url, text: linkText(link) }))}
+              links={(item.links ?? []).map((link, linkIndex) => ({
+                url: link.url,
+                text: linkText(link),
+                marks: linkMarks(input, link, [...at, 'links', linkIndex]),
+              }))}
               input={input}
             />
           </article>
