@@ -27,7 +27,7 @@ function sourcesOf(input: ReturnType<typeof sampleInput>, name: string): number 
 test("an index term several places write is marked derived, and one written once is marked as itself (the Phase 3 review's I3)", () => {
   const input = {
     ...sampleInput(undefined, undefined, { route: 'view', view: BACK!, params: {} }),
-    marks: true,
+    marks: true as const,
   };
   const html = renderInput(input);
   const index = html.slice(html.indexOf('class="ix__terms"'));

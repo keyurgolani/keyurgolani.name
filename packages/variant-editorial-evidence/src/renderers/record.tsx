@@ -254,7 +254,12 @@ export function PracticeBody({ section, input, level, env }: Props<'practice'>) 
             </Heading>
             {env.model.thesis.standfirst ? (
               <p className="ee-thesis__stand" data-type-role="quote">
-                <RichText source={env.model.thesis.standfirst} inline input={input} />
+                <RichText
+                  source={env.model.thesis.standfirst}
+                  inline
+                  input={input}
+                  field={derivedMark(input, 'practice', 'thesis')}
+                />
               </p>
             ) : null}
           </>

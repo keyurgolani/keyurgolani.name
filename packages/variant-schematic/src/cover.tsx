@@ -7,15 +7,7 @@ import { TitleBlock } from './chrome/title-block';
 import { Balloon, Dimension } from './drawing/dimension';
 import { SheetBorder } from './drawing/sheet-border';
 import { InterfaceFigure } from './figure/interface';
-import {
-  currentRole,
-  dimensionLabels,
-  heroOf,
-  outbound,
-  present,
-  sheetSet,
-  squash,
-} from './model';
+import { currentRole, dimensionLabels, heroOf, outbound, present, sheetSet, squash } from './model';
 import { figure, ownId, Phrase, Ui, When, words } from './parts';
 
 // The cover sheet (brief §5.4, step 5): the owner drawn as a dimensioned

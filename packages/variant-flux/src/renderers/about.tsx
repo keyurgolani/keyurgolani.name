@@ -43,7 +43,7 @@ export function LedeRenderer({ section, input }: SectionRendererProps<Of<'lede'>
         </div>
       ) : null}
       <div className="fx-about__words">
-        {/* The first sentence, derived from the body; its rest, cut from it, stays unmarked. */}
+        {/* The first sentence, derived from the body; its rest, the body's too, derived (I5). */}
         <p
           className="fx-about__lead"
           data-type-role="headline"
@@ -56,7 +56,12 @@ export function LedeRenderer({ section, input }: SectionRendererProps<Of<'lede'>
         {/* The lede's rest, folded on a phone: the first sentence carries it. */}
         {present(rest) ? (
           <More count={paragraphsOf(rest)} input={input}>
-            <Prose source={rest} input={input} className="fx-prose" />
+            <Prose
+              source={rest}
+              input={input}
+              className="fx-prose"
+              field={derivedMark(input, 'sections', section.id, 'body')}
+            />
           </More>
         ) : null}
       </div>
@@ -186,14 +191,15 @@ export function PracticeRenderer({ section, input }: SectionRendererProps<Of<'pr
     const opening =
       thesisSectionOf(input)?.id === section.id && posterLine(input).source === 'thesis';
     const rest = opening ? leadOf(practice.thesis).rest : practice.thesis;
-    // The opening's rest is cut from the thesis, unmarked; elsewhere the thesis shows whole.
+    // The opening's rest is cut from the thesis, its field's, derived (the review's I5);
+    // elsewhere the thesis shows whole.
     return present(rest) ? (
       <Prose
         source={rest}
         input={input}
         role="title"
         className="fx-thesis__words"
-        field={opening ? undefined : fieldMark(input, 'practice', 'thesis')}
+        field={(opening ? derivedMark : fieldMark)(input, 'practice', 'thesis')}
       />
     ) : null;
   }

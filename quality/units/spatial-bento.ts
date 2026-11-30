@@ -40,6 +40,10 @@ const BOARD_WORDS =
   "The dock, the Menu, Contents and each board's label name the boards Practice, Writing, Record, About and Contact, the overview's first entry Selected work and the phone dock's cells Work and Contact, the composition's own words, which this value repeats.";
 const ADDRESSES =
   "The Contact ledger prints a link's address, the email link's whole and every other's as its handle beside its name, which spells this value.";
+const CUT_FIGURE =
+  "A figure's label, cut from the sentence that states it (a highlight's or the outcomes' first words, \"Mean time to detect\"), is a small cut, the field's fallback: a click opens its record, where the field is whole (§5.4.2's cut-value policy).";
+const CUT_TALLY =
+  "A tally's words after its figure, the statement cut at its comma, are a small cut, the field's fallback: a click opens the record (§5.4.2's cut-value policy).";
 export const marksRuled = [
   ...repeatsOn(
     ['consulting /', 'design /', 'engineering /', 'long-text /', 'sparse /', 'writing /'],
@@ -96,4 +100,15 @@ export const marksRuled = [
     'evidence(external-work).highlights.label',
     "An episode's number, 24, repeats a figure of a record's.",
   ),
+  ...repeatsOn(
+    ['engineering /work/shipyard', 'sample /work/postmortem-template-kit'],
+    'work(software).caseStudy.outcomes',
+    CUT_FIGURE,
+  ),
+  ...repeatsOn(
+    ['engineering /work/shipyard', 'sample /work/postmortem-template-kit'],
+    'chronology(role).highlights',
+    CUT_FIGURE,
+  ),
+  repeats('sample /', 'evidence(metric).statement', CUT_TALLY),
 ];

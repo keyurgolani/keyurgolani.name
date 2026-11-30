@@ -207,7 +207,7 @@ export function PracticeRenderer({ section, input }: SectionRendererProps<Of<'pr
     const { lead, rest } = firstSentence(plainInline(practice.thesis));
     return (
       <p className="ss-statement" data-type-role="quote">
-        {/* The first sentence carries the thesis, derived unless it's the whole; the rest stays unmarked. */}
+        {/* The first sentence carries the thesis, derived unless it's the whole; the rest too, derived. */}
         <strong
           data-type-role="headline"
           {...(lead === practice.thesis
@@ -216,7 +216,18 @@ export function PracticeRenderer({ section, input }: SectionRendererProps<Of<'pr
         >
           {lead}
         </strong>
-        {rest ? ` ${rest}` : null}
+        {rest ? (
+          input.marks ? (
+            <>
+              {' '}
+              <Mark input={input} at={['practice', 'thesis']} derived>
+                {rest}
+              </Mark>
+            </>
+          ) : (
+            ` ${rest}`
+          )
+        ) : null}
       </p>
     );
   }

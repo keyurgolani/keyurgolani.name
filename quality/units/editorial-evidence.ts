@@ -36,6 +36,8 @@ const repeats = (on: string, field: string, reason: string) => ({
 /** One coincidence, ruled on each page it happens on. */
 const repeatsOn = (pages: readonly string[], field: string, reason: string) =>
   pages.map((on) => repeats(on, field, reason));
+const SLUG =
+  "A work's address shown as its slug (`postmortem-template-kit`), the composition's path, repeats words of this value.";
 export const marksRuled = [
   // The masthead's Contact link and the Contents' chapter Contact are the composition's own
   // words, as are its chapter names, its case study's part heads and its links' words.
@@ -210,4 +212,6 @@ export const marksRuled = [
     'evidence(exhibition).location',
     "A photograph's caption names where it was taken, the exhibition's city, which this page doesn't show.",
   ),
+  repeats('sample /work/postmortem-template-kit', 'evidence(award).description', SLUG),
+  repeats('sample /work/postmortem-template-kit', 'chronology(role).highlights', SLUG),
 ];

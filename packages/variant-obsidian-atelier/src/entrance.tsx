@@ -263,7 +263,13 @@ export function EntranceWords({
       {present(rest) || words.length > 0 ? (
         <div className="oa-intro__words">
           {present(rest) ? (
-            <RichText source={rest} className="oa-intro__thesis" input={input} />
+            <RichText
+              source={rest}
+              className="oa-intro__thesis"
+              input={input}
+              // The thesis's rest after its first sentence: its field's, derived (the review's I5).
+              field={derivedMark(input, 'practice', 'thesis')}
+            />
           ) : null}
           {words.map((text, index) => (
             <p

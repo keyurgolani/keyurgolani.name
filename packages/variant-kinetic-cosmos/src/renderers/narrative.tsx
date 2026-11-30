@@ -112,7 +112,13 @@ export function LedeBody({ section, input, level }: SectionRendererProps<Lede>) 
       />
       {present(prose) ? (
         <FoldOnPhone className="kc-fold--inline" summary={<Ui ctx={ctx}>Read on</Ui>}>
-          <RichText source={prose} className="kc-prose" input={input} />
+          <RichText
+            source={prose}
+            className="kc-prose"
+            input={input}
+            // The body after its first sentence: its field's, derived (the review's I5).
+            field={derivedMark(input, 'sections', section.id, 'body')}
+          />
         </FoldOnPhone>
       ) : null}
     </div>

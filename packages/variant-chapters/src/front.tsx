@@ -61,7 +61,7 @@ function ListedNodes({ nodes }: { nodes: readonly ReactNode[] }) {
 /**
  * The book's title and subtitle's fields (derivation 5): the thesis, the hero's tagline or the
  * identity's, derived where a first sentence is cut from it, or the name; a rest cut from the
- * lead is no field.
+ * lead is the lead's field too, derived.
  */
 function titleFields(input: Input, book: Book) {
   const { practice, identity } = input.portfolio;
@@ -93,7 +93,10 @@ function titleFields(input: Input, book: Book) {
           }
         : lead?.[1] && whole(subtitle, lead[0])
           ? fieldMark(input, ...(lead[1] as [string]))
-          : {};
+          : lead?.[1] && lead[0].replace(/\s+/g, ' ').includes(subtitle)
+            ? // The lead's rest after its first sentence: its field's, derived (the review's I5).
+              derivedMark(input, ...(lead[1] as [string]))
+            : {};
   return { titleMarks, subtitleMarks };
 }
 

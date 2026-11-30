@@ -66,10 +66,11 @@ function Standfirst({ input, model }: { input: VariantRenderInput; model: HomeMo
               source={text}
               className="tf-quote tf-thesis__text"
               input={input}
-              // The rest after the display line stays unmarked; the whole thesis is its field's.
+              // The rest after the display line is the thesis's, derived (the review's I5); the
+              // whole thesis is its field's.
               field={
                 model.line.source === 'thesis'
-                  ? undefined
+                  ? derivedMark(input, 'practice', 'thesis')
                   : text === input.portfolio.practice?.thesis
                     ? fieldMark(input, 'practice', 'thesis')
                     : derivedMark(input, 'practice', 'thesis')

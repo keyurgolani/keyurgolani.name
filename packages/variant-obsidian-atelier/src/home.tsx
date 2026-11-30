@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import type { Section } from '@portfolio/schema';
 import { Footer } from '@portfolio/appearance/primitives';
-import { fieldMark, Mark } from '@portfolio/kit';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import {
   chronologyOf,
   evidenceOf,
@@ -267,8 +267,21 @@ function GalleryView({
             <div className="oa-whole__main">
               {rest !== undefined ? (
                 // The rest of the words whose first paragraph is the hall's wall label.
-                <div className="oa-block oa-block--lede">
-                  <RichText source={rest} className="oa-prose" input={input} />
+                <div
+                  className="oa-block oa-block--lede"
+                  {...(words?.kind === 'lede' ? itemMark(input, 'sections', words.id) : {})}
+                >
+                  <RichText
+                    source={rest}
+                    className="oa-prose"
+                    input={input}
+                    // The lede after its first paragraph: its body's, derived (the review's I5).
+                    field={
+                      words?.kind === 'lede'
+                        ? derivedMark(input, 'sections', words.id, 'body')
+                        : undefined
+                    }
+                  />
                 </div>
               ) : null}
               {listed(hall.whole)}

@@ -76,11 +76,11 @@ function HeroThesis({ section, input, level }: SectionRendererProps<SectionOf<'p
           source={rest}
           input={input}
           className={display !== undefined ? 'sb-hero__lede' : 'sb-hero__standfirst'}
-          // The rest after the first sentence stays unmarked, as every composition's: a click on it opens
-          // the section. The thesis whole is its own field's.
+          // The rest after the first sentence is the thesis's, derived (the review's I5): a click
+          // on it edits the thesis. The thesis whole is its own field's.
           field={
             display !== undefined
-              ? undefined
+              ? derivedMark(input, 'practice', 'thesis')
               : rest !== thesis
                 ? derivedMark(input, 'practice', 'thesis')
                 : fieldMark(input, 'practice', 'thesis')

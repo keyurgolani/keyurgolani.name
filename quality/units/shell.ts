@@ -65,6 +65,8 @@ const KEYS = "A figure's key, the figures' own label (`years engineering`), spel
 const BIBURL = "A BibTeX entry's url field prints the paper's address, which holds its DOI.";
 const CREDIT =
   "A photograph's credit, the media's own, names the owner, shown and marked in the heading.";
+const SLUG =
+  "A work's address shown as its slug (`postmortem-template-kit`), the composition's path, repeats words of this value.";
 export const marksRuled = [
   repeats('academic /', 'evidence(publication).doi', BIBURL),
   repeats('consulting /work/lumen-health-migration', 'evidence(client).title', COMMANDS),
@@ -262,4 +264,6 @@ export const marksRuled = [
   ),
   ...repeatsOn(['complete /', 'complete /work/project-name'], 'identity.location', PROMPT),
   ...repeatsOn(['complete /', 'complete /work/project-name'], 'identity.name', PROMPT),
+  repeats('sample /work/postmortem-template-kit', 'evidence(award).description', SLUG),
+  repeats('sample /work/postmortem-template-kit', 'chronology(role).highlights', SLUG),
 ];

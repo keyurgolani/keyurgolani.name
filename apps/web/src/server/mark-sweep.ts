@@ -299,6 +299,32 @@ const firstSentence = (text: string) =>
   /^[\s\S]*?(?:[.!?؟۔।](?=[*_~`"'\u2019\u201d)\]]*(?:\s|$))|[。！？])/u.exec(text.trim())?.[0] ??
   text;
 
+/** A value's sentences, each as the sweep compares text, as firstSentence() cuts the first. */
+function sentencesOf(text: string): string[] {
+  const out: string[] = [];
+  let rest = text.trim();
+  while (rest !== '') {
+    const sentence = firstSentence(rest);
+    const words = wordsOf(sentence);
+    if (words) out.push(words);
+    if (sentence.length >= rest.length) break;
+    rest = rest.slice(sentence.length).trim();
+  }
+  return out;
+}
+
+/**
+ * Whether `text` is one of a value's sentences, as a part of the owner's prose counts: it ends at
+ * a stop, and it's more than an abbreviation's or a number's ("Vol." "1." "Dr."), two words or six
+ * letters at least (a CJK sentence has no spaces).
+ */
+function aSentence(text: string, sentences: readonly string[]): boolean {
+  const words = wordsOf(text);
+  if (!sentences.includes(words)) return false;
+  if (!/[.!?。！？؟۔।]["'’”)\]]*$/u.test(text.trim())) return false;
+  return words.trim().split(' ').length >= 2 || words.replace(/ /g, '').length >= 6;
+}
+
 /** What's wrong with a page's markers against the authored strings it might show. */
 export function markProblems(
   page: SweepPage,
@@ -334,6 +360,25 @@ export function markProblems(
         address: item.path,
         field: item.field,
         detail: `shown unmarked in "${clip(hit.text)}"`,
+      });
+      continue;
+    }
+    // A part of the owner's prose, at least a sentence or three words, shown on its own (a
+    // thesis's rest after its first sentence, a later paragraph): a click there edits the field
+    // too, so it's marked with the field's address, derived (the Phase 3 review's I5).
+    const part = bare.find(
+      (run) =>
+        run.words !== '' &&
+        run.words !== words &&
+        words.includes(run.words) &&
+        (count(run.words) >= 3 || aSentence(run.text, sentencesOf(item.text))),
+    );
+    if (part) {
+      problems.push({
+        kind: 'unmarked',
+        address: item.path,
+        field: item.field,
+        detail: `a part shown unmarked in "${clip(part.text)}"`,
       });
     }
   }
@@ -404,7 +449,14 @@ export function markProblems(
       held !== '' &&
       value.startsWith(held) &&
       (count(held) >= 3 || held === wordsOf(firstSentence(item.text)));
-    if (head && !held.includes(head) && !starts) {
+    // A derived marker may hold a later part of the value, as much as a sentence or three words:
+    // the rest of the owner's prose, which a click edits whole (the Phase 3 review's I5).
+    const part =
+      marker.derived &&
+      held !== '' &&
+      value.includes(held) &&
+      (count(held) >= 3 || aSentence(marker.text.join(' '), sentencesOf(item.text)));
+    if (head && !held.includes(head) && !starts && !part) {
       problems.push({
         kind: 'mismatch',
         address: marker.address,

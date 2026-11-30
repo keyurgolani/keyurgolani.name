@@ -192,8 +192,8 @@ export function RoleLine({
       {joined([
         mk(input, entry.title || undefined, at('title')),
         mk(input, entry.field || undefined, at('field')),
-        // The sub-unit is cut from the organization, and a cut value stays unmarked.
-        sub || undefined,
+        // The sub-unit, cut from the organization: its field's, derived (the review's I5).
+        mk(input, sub || undefined, at('organization'), { derived: true }),
       ])}
     </Mark>
   );

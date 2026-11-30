@@ -92,8 +92,10 @@ export function Chrome({
                       <span
                         className="oa-chrome__name"
                         lang={room.work.lang}
-                        // The whole title is its field's, a space before it; a title cut to fit is no field's text.
-                        {...(room.name === room.work.title
+                        // The title, a space before it, or cut at a word to fit, three words at least:
+                        // its field's, derived (the review's I5); a shorter cut is no field's text.
+                        {...(room.name === room.work.title ||
+                        room.name.trim().split(/\s+/).length >= 3
                           ? derivedMark(input, 'works', room.work.id, 'title')
                           : {})}
                       >

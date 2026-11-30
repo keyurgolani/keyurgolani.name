@@ -97,10 +97,11 @@ function ThesisBody({
           source={parts.rest}
           className={parts.lead !== undefined ? 'rg-thesis__rest' : 'rg-thesis__whole'}
           input={input}
-          // The rest after the headline stays unmarked; the thesis whole is its field's.
+          // The rest after the headline is the thesis's, derived (the review's I5); the thesis
+          // whole is its field's.
           field={
             parts.lead !== undefined
-              ? undefined
+              ? derivedMark(input, 'practice', 'thesis')
               : parts.rest === input.portfolio.practice?.thesis
                 ? fieldMark(input, 'practice', 'thesis')
                 : derivedMark(input, 'practice', 'thesis')

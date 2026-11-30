@@ -73,6 +73,8 @@ const GITHUB =
   "A GitHub section links '@' and the username, a handle the owner's name spells, which this value repeats.";
 const MEDIA =
   "A photograph's credit and place, the media's own, under the picture, which this value repeats; the field is marked where the page shows it.";
+const CUT_TALLY =
+  "A tally's words after its figure, the statement cut at its comma, are a small cut, the field's fallback: a click opens the record (§5.4.2's cut-value policy).";
 export const marksRuled = [
   ...repeatsOn(
     [
@@ -116,4 +118,5 @@ export const marksRuled = [
   ),
   repeats('photography /work/harbors', 'identity.name', MEDIA),
   repeats('photography /work/harbors', 'evidence(exhibition).location', MEDIA),
+  repeats('sample /', 'evidence(metric).statement', CUT_TALLY),
 ];

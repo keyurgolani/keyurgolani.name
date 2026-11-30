@@ -1,5 +1,5 @@
 import { Dialog } from '@portfolio/appearance/primitives';
-import { fieldMark, itemMark } from '@portfolio/kit';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import {
   footerLinkMarks,
   present,
@@ -302,8 +302,12 @@ export function Reach({
           {identity.location}
         </p>
       ) : null}
-      {/* The message's last sentence, cut from it, stays unmarked: the Contact tile marks it whole. */}
-      {promise ? <p className="sb-reach__promise">{promise}</p> : null}
+      {/* The message's last sentence, cut from it: its field's, derived (the review's I5). */}
+      {promise ? (
+        <p className="sb-reach__promise" {...derivedMark(input, 'contact', 'message')}>
+          {promise}
+        </p>
+      ) : null}
       {email ? (
         <p className="sb-reach__mail">
           <a href={email.href} {...fieldMark(input, 'identity', 'email')}>

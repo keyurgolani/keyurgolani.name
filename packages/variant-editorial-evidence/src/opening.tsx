@@ -310,7 +310,13 @@ function Headline({ input, model }: { input: VariantRenderInput; model: HomeMode
         </h1>
         {thesis.standfirst ? (
           <p className="ee-thesis__stand" data-type-role="quote">
-            <RichText source={thesis.standfirst} inline input={input} />
+            <RichText
+              source={thesis.standfirst}
+              inline
+              input={input}
+              // The rest after its first sentence: the thesis's field, derived (the review's I5).
+              field={derivedMark(input, 'practice', 'thesis')}
+            />
           </p>
         ) : null}
       </div>

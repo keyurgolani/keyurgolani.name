@@ -83,7 +83,7 @@ export function PracticeSection({ section, input, level }: SectionRendererProps<
       return (
         <>
           {head}
-          {/* The first sentence carries the thesis, derived unless it's the whole; the rest stays unmarked. */}
+          {/* The first sentence carries the thesis, derived unless it's the whole; the rest too, derived. */}
           <div className="hc-practice__thesis" data-type-role="display">
             <RichText
               source={lead}
@@ -95,7 +95,14 @@ export function PracticeSection({ section, input, level }: SectionRendererProps<
               }
             />
           </div>
-          {rest ? <RichText source={rest} className="hc-practice__rest" input={input} /> : null}
+          {rest ? (
+            <RichText
+              source={rest}
+              className="hc-practice__rest"
+              input={input}
+              field={derivedMark(input, 'practice', 'thesis')}
+            />
+          ) : null}
         </>
       );
     }

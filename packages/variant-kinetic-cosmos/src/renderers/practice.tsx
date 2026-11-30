@@ -288,7 +288,13 @@ export function PracticeBody({
         <>
           <Headline text={head} input={input} />
           {rest !== undefined ? (
-            <RichText source={rest} className="kc-standfirst" input={input} />
+            <RichText
+              source={rest}
+              className="kc-standfirst"
+              input={input}
+              // The thesis's rest after its headline: its field's, derived (the review's I5).
+              field={derivedMark(input, 'practice', 'thesis')}
+            />
           ) : null}
         </>
       );

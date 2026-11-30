@@ -79,6 +79,8 @@ const GITHUB =
   "A GitHub section with no snapshot links 'On GitHub as' and the username, the composition's words over a handle, which this value repeats.";
 const OWN_WORDS =
   "The composition's own words (the signature sheet's kicker, an episode's Listen link, the case's part heads and its fact sheet's medium word), which this value repeats.";
+const FORK =
+  'The composition\'s own words for a fork ("Grew out of" its parent) repeat this description\'s first words.';
 export const marksRuled = [
   ...repeatsOn(
     [
@@ -124,4 +126,5 @@ export const marksRuled = [
     'evidence(external-work).categories',
     "A portal's foot shows its link's address where it has no label of its own, which this value repeats.",
   ),
+  repeats('sample /', 'chronology(project).description', FORK),
 ];

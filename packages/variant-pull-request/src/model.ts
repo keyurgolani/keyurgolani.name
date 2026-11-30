@@ -291,9 +291,9 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
   const highlightsAt = (work.highlights ?? []).flatMap((item, i): Address[] =>
     present(item) ? [['highlights', i]] : [],
   );
-  // A Markdown field's first paragraph is where its words are; it's the whole value when alone.
-  const first = (at: Address, count: number, i: number) =>
-    i === 0 ? { at, whole: count === 1 } : {};
+  // A Markdown field's paragraphs are where its words are: the whole value when alone, else
+  // each one derived (the Phase 3 review's I5), as a click on any edits the field.
+  const paragraph = (at: Address, count: number) => ({ at, whole: count === 1 });
   const shown: DiffLine[] = [];
   const push = (into: DiffLine[], line: DiffLine) => into.push(line);
 
@@ -312,7 +312,7 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
       field: 'summary',
       text,
       markdown: true,
-      ...first(['summary'], summary.length, i),
+      ...paragraph(['summary'], summary.length),
       ...(!modified && i === summary.length - 1 && highlights.length > 0
         ? { note: { kind: 'note', items: highlights }, noteAt: highlightsAt }
         : {}),
@@ -328,13 +328,13 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
     const before = paragraphs(study!.challenge);
     const after = paragraphs(study!.outcomes);
     const diff = before.length === 1 && after.length === 1 ? wordDiff(before[0]!, after[0]!) : null;
-    before.forEach((text, i) =>
+    before.forEach((text) =>
       push(shown, {
         kind: 'del',
         field: 'caseStudy.challenge',
         text,
         markdown: true,
-        ...first(['caseStudy', 'challenge'], before.length, i),
+        ...paragraph(['caseStudy', 'challenge'], before.length),
         ...(diff ? { tokens: diff.before } : {}),
       }),
     );
@@ -344,7 +344,7 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
         field: 'caseStudy.outcomes',
         text,
         markdown: true,
-        ...first(['caseStudy', 'outcomes'], after.length, i),
+        ...paragraph(['caseStudy', 'outcomes'], after.length),
         ...(diff ? { tokens: diff.after } : {}),
         ...(i === after.length - 1 && highlights.length > 0
           ? { note: { kind: 'note', items: highlights }, noteAt: highlightsAt }
@@ -373,13 +373,13 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
   const own = (key: string) => ({ at: [key], whole: true });
   const prose = (key: string, markdown: string | undefined) => {
     const blocks = paragraphs(markdown);
-    blocks.forEach((text, i) =>
+    blocks.forEach((text) =>
       push(more, {
         kind: fresh,
         field: key,
         text,
         markdown: true,
-        ...first([key], blocks.length, i),
+        ...paragraph([key], blocks.length),
       }),
     );
   };
@@ -421,13 +421,13 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
       const blocks = paragraphs((study as Record<string, string | undefined>)[key]);
       if (blocks.length === 0) return;
       push(more, { kind: 'hunk', label: CASE_LABELS[key]! });
-      blocks.forEach((text, i) =>
+      blocks.forEach((text) =>
         push(more, {
           kind: 'ctx',
           field: `caseStudy.${key}`,
           text,
           markdown: true,
-          ...first(['caseStudy', key], blocks.length, i),
+          ...paragraph(['caseStudy', key], blocks.length),
         }),
       );
     };
@@ -444,13 +444,13 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
       const alternatives = paragraphs(decision.alternatives);
       const diff = alternatives.length === 1 ? wordDiff(alternatives[0]!, decision.decision) : null;
       const at = (key: string): Address => ['caseStudy', 'decisions', i, key];
-      alternatives.forEach((text, j) =>
+      alternatives.forEach((text) =>
         push(more, {
           kind: 'del',
           field: 'caseStudy.decisions.alternatives',
           text,
           markdown: true,
-          ...first(at('alternatives'), alternatives.length, j),
+          ...paragraph(at('alternatives'), alternatives.length),
           item: ['caseStudy', 'decisions', i],
           ...(diff ? { tokens: diff.before } : {}),
         }),

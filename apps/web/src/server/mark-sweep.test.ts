@@ -477,3 +477,61 @@ test("stripMarks takes a preview render's marks out: every data-studio- attribut
     '<p class="a">Rowan she/her</p><span class="own">kept</span><ul><li>A, B</li></ul><div>C</div>',
   );
 });
+
+test("unmarked and mismatch: a part of the owner's prose, a sentence or three words, is shown marked as its field's, derived; a part left bare is flagged, a small cut isn't (the Phase 3 review's I5)", () => {
+  const thesis = at(
+    'practice.thesis',
+    'I make failure legible. The systems I build turn incidents into lessons. Vol. 1 follows.',
+  );
+  // The rest after the first sentence, bare: flagged as a part shown unmarked.
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page(
+          '<h1 data-studio-field="practice.thesis" data-studio-derived="">I make failure legible.</h1><p>The systems I build turn incidents into lessons.</p>',
+        ),
+        [thesis],
+      ),
+    ),
+    ['unmarked practice.thesis'],
+  );
+  // Marked with its field's address, derived: held, though it doesn't start the value.
+  assert.deepEqual(
+    markProblems(
+      page(
+        '<h1 data-studio-field="practice.thesis" data-studio-derived="">I make failure legible.</h1><p data-studio-field="practice.thesis" data-studio-derived="">The systems I build turn incidents into lessons.</p>',
+      ),
+      [thesis],
+    ),
+    [],
+  );
+  // Not derived, a later part is no value's words.
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page(
+          '<p data-studio-field="practice.thesis">The systems I build turn incidents into lessons.</p>',
+        ),
+        [thesis],
+      ),
+    ),
+    ['mismatch practice.thesis'],
+  );
+  // Below the floor: two words, or an abbreviation's or a number's "sentence", neither flagged
+  // bare nor held marked.
+  assert.deepEqual(markProblems(page('<p>The systems</p><p>1.</p><p>Vol.</p>'), [thesis]), []);
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page('<p data-studio-field="practice.thesis" data-studio-derived="">The systems</p>'),
+        [thesis],
+      ),
+    ),
+    ['mismatch practice.thesis'],
+  );
+  // A sentence of a few words counts: it ends at a stop and is more than a number.
+  const short = at('contact.message', 'Write any time about the work. Yes, always.');
+  assert.deepEqual(kinds(markProblems(page('<p>Yes, always.</p>'), [short])), [
+    'unmarked contact.message',
+  ]);
+});

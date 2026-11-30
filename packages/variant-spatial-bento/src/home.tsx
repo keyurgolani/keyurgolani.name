@@ -132,13 +132,11 @@ function PhoneLead({ input, overview }: { input: VariantRenderInput; overview: O
           source={rest}
           input={input}
           className="sb-lead__words"
-          // The rest after the hero's first sentence stays unmarked; the thesis whole is its field's.
+          // The thesis whole is its field's; the rest after its first sentence, derived (I5).
           field={
-            rest === thesis?.trim()
-              ? rest === thesis
-                ? fieldMark(input, 'practice', 'thesis')
-                : derivedMark(input, 'practice', 'thesis')
-              : undefined
+            rest === thesis
+              ? fieldMark(input, 'practice', 'thesis')
+              : derivedMark(input, 'practice', 'thesis')
           }
         />
       ) : null}

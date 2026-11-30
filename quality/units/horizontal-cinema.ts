@@ -56,6 +56,8 @@ const CREDIT_WORDS =
   "The end credits' Contact, the top line's and the chapter sheet's Get in touch, the scene list's Timeline, and The signature work in a bar are the composition's own words, which this value repeats.";
 const COUNTS =
   'A scene\'s credit counts what it holds by its noun ("2 papers", "3 essays"), the composition\'s own words, which this title repeats.';
+const CUT_FIGURE =
+  "A figure's label, cut from the sentence that states it (a highlight's or the outcomes' first words, \"Mean time to detect\"), is a small cut, the field's fallback: a click opens its record, where the field is whole (§5.4.2's cut-value policy).";
 export const marksRuled = [
   ...['academic', 'consulting', 'hidden-canary', 'music', 'photography', 'sample'].flatMap((pair) =>
     repeatsOn(strip(pair), 'links.label', PLATFORMS),
@@ -150,5 +152,15 @@ export const marksRuled = [
     'photography /work/harbors',
     'evidence(exhibition).location',
     "A photograph's caption line, the media's own, names where it was taken, which this value repeats.",
+  ),
+  ...repeatsOn(
+    ['engineering /work/shipyard', 'sample /work/postmortem-template-kit'],
+    'work(software).caseStudy.outcomes',
+    CUT_FIGURE,
+  ),
+  ...repeatsOn(
+    ['engineering /work/shipyard', 'sample /work/postmortem-template-kit'],
+    'chronology(role).highlights',
+    CUT_FIGURE,
   ),
 ];

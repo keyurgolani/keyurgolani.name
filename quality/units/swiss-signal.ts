@@ -47,6 +47,8 @@ const ADDRESSES =
   "The contact rows print each link's address, and a link prints its address on paper, broken at its joints, which spells this value.";
 const OWN_WORDS =
   "The part openers' words (Work, Writing, Record, About), the poster's Selected work, the crumb's Work, a skills line's Skills:, a medium word and a fold's count (\"3 essays\", \"4 skills\") are the composition's own words, which this value repeats.";
+const FORK =
+  'The composition\'s own words for a fork ("Grew out of" its parent) repeat this description\'s first words.';
 export const marksRuled = [
   ...(
     [
@@ -135,4 +137,5 @@ export const marksRuled = [
     'evidence(exhibition).location',
     "A photograph's caption line, the media's own, names where it was taken, which this value repeats.",
   ),
+  repeats('sample /', 'chronology(project).description', FORK),
 ];

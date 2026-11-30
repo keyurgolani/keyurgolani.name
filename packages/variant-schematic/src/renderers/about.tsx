@@ -33,7 +33,7 @@ export function LedeRenderer({ section, input }: Props<'lede'>) {
         field={fieldMark(input, 'sections', section.id, 'body')}
       />
     );
-  // The first paragraph is the body's head, derived; the rest, cut from it, stays unmarked.
+  // The first paragraph is the body's head, derived; the rest, its body's too, derived (I5).
   return (
     <div className="sx-lede-run">
       <Prose
@@ -46,7 +46,12 @@ export function LedeRenderer({ section, input }: Props<'lede'>) {
         <summary className="sx-run-on__sum" data-type-role="label">
           <Ui lang={lang}>{t.moreParagraphs(parts.length - 1)}</Ui>
         </summary>
-        <Prose source={parts.slice(1).join('\n\n')} input={input} className="sx-spec" />
+        <Prose
+          source={parts.slice(1).join('\n\n')}
+          input={input}
+          className="sx-spec"
+          field={derivedMark(input, 'sections', section.id, 'body')}
+        />
       </details>
     </div>
   );

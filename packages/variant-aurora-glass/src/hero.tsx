@@ -179,11 +179,17 @@ function Identity({ input, standfirst }: { input: VariantRenderInput; standfirst
         {standfirst}
         {opening.lede ? (
           <p className="ag-id__lede" data-type-role="body">
-            {/* The hero's tagline whole; the rest after its first sentence is a cut, unmarked. */}
+            {/* The hero's tagline whole, or its rest after the first sentence, derived (I5). */}
             <Phrase
               source={opening.lede}
               input={input}
-              field={opening.line.source === 'hero' ? undefined : heroField('tagline')}
+              field={
+                opening.line.source === 'hero'
+                  ? hero
+                    ? derivedMark(input, 'sections', hero.id, 'tagline')
+                    : undefined
+                  : heroField('tagline')
+              }
             />
           </p>
         ) : null}

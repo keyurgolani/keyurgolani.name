@@ -1,5 +1,5 @@
 import type { Section } from '@portfolio/schema';
-import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { hrefFor, type SectionRendererProps } from '@portfolio/kit/sections';
 import { openingOf, present, thesisSectionOf } from '../model';
 import { LinkLine, Listed, Out, Phrase, Prose, uiLang, When, Words } from '../parts';
@@ -132,7 +132,14 @@ export function PracticeRenderer({ section, input }: SectionRendererProps<Of<'pr
             </p>
           ) : null}
           {standfirst ? (
-            <Prose source={standfirst} input={input} role="body" className="ag-standfirst__text" />
+            // The thesis's rest after its first sentence: its field's, derived (the review's I5).
+            <Prose
+              source={standfirst}
+              input={input}
+              role="body"
+              className="ag-standfirst__text"
+              field={derivedMark(input, 'practice', 'thesis')}
+            />
           ) : null}
         </>
       ) : null;

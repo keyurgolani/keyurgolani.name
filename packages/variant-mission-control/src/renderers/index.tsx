@@ -105,16 +105,20 @@ function HeroBody(
   );
 }
 
+/** The text the lede is cut from, and where it's written: the thesis, else the hero's tagline. */
+function ledeSource(model: HomeModel, input: VariantRenderInput) {
+  const thesis = input.portfolio.practice?.thesis;
+  return model.thesis && said(thesis)
+    ? { text: thesis, at: ['practice', 'thesis'] as const }
+    : model.hero && said(model.hero.tagline)
+      ? { text: model.hero.tagline, at: ['sections', model.hero.id, 'tagline'] as const }
+      : undefined;
+}
+
 /** The lede, its source's first sentence, then the rest of it as the standfirst (MC-M1, N3). */
 /** The lede's field: the thesis or the hero's tagline it's the first sentence of (derived where cut), or the identity's tagline. */
 function ledeField(model: HomeModel, input: VariantRenderInput) {
-  const thesis = input.portfolio.practice?.thesis;
-  const source =
-    model.thesis && said(thesis)
-      ? { text: thesis, at: ['practice', 'thesis'] as const }
-      : model.hero && said(model.hero.tagline)
-        ? { text: model.hero.tagline, at: ['sections', model.hero.id, 'tagline'] as const }
-        : undefined;
+  const source = ledeSource(model, input);
   if (!source) return fieldMark(input, 'identity', 'tagline');
   return firstSentence(source.text).rest === undefined
     ? fieldMark(input, ...source.at)
@@ -130,7 +134,16 @@ function Lede({ model, input }: { model: HomeModel; input: VariantRenderInput })
       </p>
       {model.ledeRest ? (
         <p className="mc-lede__rest">
-          <RichText source={model.ledeRest} inline input={input} />
+          <RichText
+            source={model.ledeRest}
+            inline
+            input={input}
+            // The rest after its first sentence: its source's field, derived (the review's I5).
+            field={(() => {
+              const source = ledeSource(model, input);
+              return source ? derivedMark(input, ...source.at) : undefined;
+            })()}
+          />
         </p>
       ) : null}
     </>

@@ -242,8 +242,15 @@ function Led({
           />
         </div>
       ) : null}
-      {/* The rest after the first sentence stays unmarked, as every composition's. */}
-      {rest ? <RichText source={rest} className="hc-board__body" input={input} /> : null}
+      {/* The rest after the first sentence: its field's, derived (the review's I5). */}
+      {rest ? (
+        <RichText
+          source={rest}
+          className="hc-board__body"
+          input={input}
+          field={at === undefined ? undefined : derivedMark(input, ...at)}
+        />
+      ) : null}
       {children}
     </>
   );
