@@ -52,3 +52,28 @@ test("an index term several places write is marked derived, and one written once
     assert.equal(term.derived, sourcesOf(input, term.text) > 1, term.text);
   }
 });
+
+test("a group's name several places write is marked derived wherever the index names it, a \"see\" reference's included (the fix-pass check's N3)", () => {
+  const input = {
+    ...sampleInput(undefined, undefined, { route: 'view', view: BACK!, params: {} }),
+    marks: true as const,
+  };
+  const html = renderInput(input);
+  const index = html.slice(html.indexOf('class="ix__terms"'));
+  // Every marker of a practice group's name in the index: a headword's, or a "see" reference's.
+  const names = [
+    ...index.matchAll(
+      /<span data-studio-mark=""([^>]*data-studio-field="practice\.(?:skills|tools)\[\d+\]\.name"[^>]*)>([^<]*)<\/span>/g,
+    ),
+  ].map(([, attributes, text]) => ({
+    text: text!.replace(/&amp;/g, '&'),
+    derived: attributes!.includes('data-studio-derived'),
+  }));
+  const many = names.filter(({ text }) => sourcesOf(input, text) > 1);
+  // The sample's "Distributed systems" is a group and a spine entry's skill, and several terms
+  // say "see Distributed systems".
+  assert.ok(many.length > 1, `${many.length} group names several places write`);
+  for (const name of names) {
+    assert.equal(name.derived, sourcesOf(input, name.text) > 1, name.text);
+  }
+});

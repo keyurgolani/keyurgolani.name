@@ -128,6 +128,27 @@ function agrees(text: string, value: unknown): boolean {
   );
 }
 
+/** A value's sentences, as a pick compares them: each ends at a stop and the space after it. */
+const sentencesOf = (text: string) =>
+  plain(text)
+    .split(/(?<=[.!?\u3002\uff01\uff1f])\s+/u)
+    .map(words)
+    .filter((each) => each !== '');
+
+/**
+ * Whether a derived piece's text is a part of `value` (Studio v1.1, §5.4.2; the fix-pass check's
+ * N1): a composition shows a value's later part, a lede's rest or a paragraph of a split field,
+ * marked derived. Its words are anywhere in the value, and at least three of them or one of the
+ * value's sentences, the floor the mark sweep holds a part to, so a word or two in common is no
+ * match. Text cut at PICKED_TEXT may end inside a word.
+ */
+function holds(text: string, value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const shown = words(text);
+  if (shown === '' || !` ${words(value)}`.includes(` ${shown}`)) return false;
+  return shown.split(' ').length >= 3 || sentencesOf(value).includes(shown);
+}
+
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
@@ -327,6 +348,8 @@ export function focusWords(
 export function pickAction(args: {
   readonly target: EditTarget;
   readonly text: string;
+  /** The piece's field marker is derived: its text may be a part of the value from anywhere in it. */
+  readonly derived?: boolean;
   readonly working: unknown;
   /** The documents of the version the frame rendered, or null when that isn't the session's draft. */
   readonly saved: unknown | null;
@@ -334,6 +357,9 @@ export function pickAction(args: {
   readonly entries: readonly DrawerEntry[];
 }): PickAction {
   const { target, text, working, saved, shape, entries } = args;
+  // A plain piece shows its value from the start; a derived one may show a later part of it.
+  const shows = (value: unknown) =>
+    agrees(text, value) || (args.derived === true && holds(text, value));
   // An index into a list of record ids the public view filters names no fixed place (the kit
   // forbids it): such a pick is its item's or its section's.
   const field =
@@ -348,10 +374,8 @@ export function pickAction(args: {
     const before = saved === null ? null : addressPointer(field, saved);
     if (pointer !== null) {
       const fresh =
-        agrees(text, valueAt(working, pointer)) ||
-        (before !== null &&
-          agrees(text, valueAt(saved, before)) &&
-          sameLists(segments, saved, working));
+        shows(valueAt(working, pointer)) ||
+        (before !== null && shows(valueAt(saved, before)) && sameLists(segments, saved, working));
       const route = routeAt(entries, pointer);
       if (!fresh) return route ? { kind: 'stale', route } : { kind: 'none' };
       const at = shapeAt(shape, working, pointer);

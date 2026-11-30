@@ -221,6 +221,57 @@ test('pickAction refuses a stale pick: text that agrees with neither the saved n
   );
 });
 
+test("a derived pick of a later part of a value opens the field's editor on the whole value: its words anywhere in the value, at least three or one of its sentences; a plain pick, a shorter part, or a part the value no longer holds stays stale (the fix-pass check's N1)", () => {
+  const prose = parse(
+    SOURCE.replace(
+      'body: Some **bold** words and a [link](https://x.test).',
+      'body: I draw charts by hand. Each one takes a **week** of soundings. Then shipped.',
+    ),
+  );
+  const body = { field: 'sections[about].body', section: 'about' };
+  const derived = (text: string, options: { working?: unknown; saved?: unknown | null } = {}) =>
+    pickAction({
+      target: body,
+      text,
+      derived: true,
+      working: options.working ?? prose,
+      saved: options.saved === undefined ? prose : options.saved,
+      shape,
+      entries: setting(options.working ?? prose).entries,
+    });
+  const opened = derived('Each one takes a week of soundings.');
+  assert.equal(opened.kind, 'edit');
+  assert.equal(
+    opened.kind === 'edit' ? opened.value : '',
+    'I draw charts by hand. Each one takes a **week** of soundings. Then shipped.',
+  );
+  // One of the value's sentences, though under three words.
+  assert.equal(derived('Then shipped.').kind, 'edit');
+  // A part under three words that isn't a sentence of the value.
+  assert.equal(derived('a week').kind, 'stale');
+  // Words the value doesn't hold, or holds no longer.
+  assert.equal(derived('Each one takes a month of soundings.').kind, 'stale');
+  const rewritten = parse(SOURCE.replace('body: Some **bold**', 'body: Some **other**'));
+  assert.equal(
+    derived('Each one takes a week of soundings.', { working: rewritten, saved: null }).kind,
+    'stale',
+  );
+  // The saved text still holds it while the working text was typed over: the frame shows the saved.
+  assert.equal(derived('Each one takes a week of soundings.', { working: rewritten }).kind, 'edit');
+  // A plain pick keeps the strict check: a later part of its value is stale.
+  assert.equal(
+    pickAction({
+      target: body,
+      text: 'Each one takes a week of soundings.',
+      working: prose,
+      saved: prose,
+      shape,
+      entries: setting(prose).entries,
+    }).kind,
+    'stale',
+  );
+});
+
 function commit(pointer: string, value: string, sourceText = SOURCE) {
   const data = parse(sourceText) as unknown;
   return commitInPlace(yaml(sourceText), {

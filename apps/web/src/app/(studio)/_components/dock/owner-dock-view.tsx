@@ -568,6 +568,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     const action = pickAction({
       target: pick.target,
       text: pick.text,
+      derived: pick.derived === true,
       working: working.data,
       saved: renderedText.current ?? (draft?.ok ? draft.data : null),
       shape: content,

@@ -641,6 +641,24 @@ test("show refuses a marker the composition derives its text for: nothing change
   assert.equal(derived.textContent, 'Rowan Ito');
 });
 
+test("a pick on a derived field's marker says so, for Studio to check it against the whole value; a plain one doesn't (the fix-pass check's N1)", (t) => {
+  const { click, sent, mode, label, document } = setup(t);
+  const rest = el(
+    'p',
+    { 'data-studio-field': 'sections[about].body', 'data-studio-derived': '' },
+    'Each one takes a week.',
+  );
+  document.root.append(rest);
+  rest.document = document;
+  mode.set(true);
+  click(rest);
+  assert.equal(last(sent).type, 'picked');
+  assert.equal(last(sent).payload.derived, true);
+  assert.equal(last(sent).payload.text, 'Each one takes a week.');
+  click(label);
+  assert.equal('derived' in last(sent).payload, false);
+});
+
 test("a pick and a focus say which copy of their address the piece is; after a reload, track and focus find that copy by its index, runtime copies not counted (the fix-pass check's N1)", (t) => {
   const dom = copies();
   const { mode, sent, click } = setupOn(t, dom.document);

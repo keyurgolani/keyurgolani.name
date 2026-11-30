@@ -137,8 +137,9 @@ function HomePage({ input }: HomePageProps) {
     base: scene.base,
     own: scene.own,
     continued: scene.continued,
-    field: scene.field,
-    item: scene.item,
+    // Only the addresses a preview render gave: a public one's flight carries none, not even
+    // "$undefined" (the fix-pass check's N2).
+    ...addresses({ field: scene.field ?? null, item: scene.item ?? null }),
     matte: scene.kind === 'title' || scene.kind === 'intertitle' || isClosing(scene, scenes),
   }));
   const chapters: ChapterMark[] = CHAPTERS.map(({ label }, position) => {
@@ -155,8 +156,7 @@ function HomePage({ input }: HomePageProps) {
         base: scene.base,
         own: scene.own,
         continued: scene.continued,
-        field: scene.field,
-        item: scene.item,
+        ...addresses({ field: scene.field ?? null, item: scene.item ?? null }),
         href: hrefOf(scene),
       }));
     return { label, years: yearsOf(scenes, position, input), href: hrefOf(first), contents };

@@ -205,6 +205,8 @@ export interface FramePick {
   /** What the frame showed there: '' for a focus. */
   readonly text: string;
   readonly via: 'pointer' | 'keyboard';
+  /** The field's marker is derived: its text may be a part of the value from anywhere in it. */
+  readonly derived?: boolean;
 }
 
 /** A committed text the frame shows at once: its field, what the frame shows there, and the new text. */
@@ -304,9 +306,10 @@ export function createEditLink(options: {
       send('edit', { on });
       if (!on) this.track(null);
     },
-    picked({ target, rect, text, via }: ToStudioPayload<'picked'>) {
+    picked({ target, rect, text, via, derived }: ToStudioPayload<'picked'>) {
       const edit = bridge();
-      if (edit?.on) edit.onPick({ target, box: toStage(rect), text, via });
+      if (edit?.on)
+        edit.onPick({ target, box: toStage(rect), text, via, ...(derived ? { derived } : {}) });
     },
     focused({ target, rect }: ToStudioPayload<'focused'>) {
       const edit = bridge();

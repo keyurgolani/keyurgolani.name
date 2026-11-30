@@ -296,6 +296,8 @@ export const TO_STUDIO = {
   /**
    * In edit mode, a piece the reader clicked, tapped, or pressed Enter on: what it is, its box in
    * the frame's viewport, its text with the spaces squashed, and how (Studio v1.1, §5.4.2).
+   * `derived` says its field's marker is derived (DERIVED_ATTRIBUTE): its text may be a part of
+   * the value cut from anywhere in it, so Studio checks the pick against the whole value.
    */
   picked: z
     .object({
@@ -303,6 +305,7 @@ export const TO_STUDIO = {
       rect: RectSchema,
       text: z.string().max(PICKED_TEXT),
       via: z.enum(['pointer', 'keyboard']),
+      derived: z.literal(true).optional(),
     })
     .strict(),
   /** In edit mode, the piece that took the keyboard's focus, and its box. */

@@ -143,6 +143,15 @@ test("a pick and a focus reach the bridge in the stage's coordinates: the frame'
   const box = { x: 60, y: 120, width: 20, height: 5 };
   assert.deepEqual(picks, [{ target: TARGET, box, text: 'Mail', via: 'pointer' }]);
   assert.deepEqual(focuses, [{ target: TARGET, box, text: '', via: 'keyboard' }]);
+  // A derived field's pick says so (the fix-pass check's N1).
+  link.picked({ target: TARGET, rect: RECT, text: 'Mail', via: 'pointer', derived: true });
+  assert.deepEqual(picks.at(-1), {
+    target: TARGET,
+    box,
+    text: 'Mail',
+    via: 'pointer',
+    derived: true,
+  });
   const off = linked(false);
   off.link.picked({ target: TARGET, rect: RECT, text: 'Mail', via: 'pointer' });
   assert.deepEqual(off.picks, [], 'out of edit mode a pick is nobody’s');

@@ -344,14 +344,15 @@ function Index({ input, book, frames }: { input: Input; book: Book; frames: Fram
         ...(tools ? [present(tools.title) ? tools.title : 'tools'] : []),
       ]) || 'the skills and tools the book names'
     );
-  // A term with no page: the groups that list it.
+  // A term with no page: the groups that list it, each name derived where several places write
+  // it, as TermName's (the fix-pass check's N3).
   const seeGroups = (groups: readonly string[]) =>
     input.marks ? (
       <Listed
         input={input}
         parts={groups.map((g) => {
           const at = groupPlace(input, g);
-          return [g, at ? [...at, 'name'] : undefined, at] as const;
+          return [g, at ? [...at, 'name'] : undefined, at, sourcesOf(input, g) > 1] as const;
         })}
       />
     ) : (

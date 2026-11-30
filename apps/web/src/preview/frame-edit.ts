@@ -261,6 +261,10 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
       rect: rectOf(found.shown),
       text: textOf(found.shown),
       via,
+      // A derived field's text may be a later part of its value (the fix-pass check's N1).
+      ...(found.target.field !== undefined && found.shown.hasAttribute(DERIVED_ATTRIBUTE)
+        ? { derived: true as const }
+        : {}),
     });
   };
 

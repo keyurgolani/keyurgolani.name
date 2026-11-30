@@ -26,13 +26,18 @@ export type FieldMarks = ReturnType<typeof derivedMark>;
 export type At = readonly AddressSegment[];
 
 /** One part of a joined line: its text, its field, and the item it stands for. */
-export type Part = readonly [text: string | undefined, at: At | undefined, item?: At];
+export type Part = readonly [
+  text: string | undefined,
+  at: At | undefined,
+  item?: At,
+  derived?: boolean,
+];
 
 /** One part in its Mark, in a preview render. */
 function PartMark({ input, part }: { input: MarkInput; part: Part }) {
-  const [text, at, item] = part;
+  const [text, at, item, derived = false] = part;
   return at || item ? (
-    <Mark input={input} at={at} item={item}>
+    <Mark input={input} at={at} item={item} derived={derived}>
       {text}
     </Mark>
   ) : (

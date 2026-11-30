@@ -12,12 +12,13 @@ const MARKER = 'data-studio-';
 
 /**
  * An address as a mark names a field, `works[atlas].title`, in quotes: none belongs in a public
- * page's markup or its hydration data. A client island's address prop, even a null one, neither
- * (the Phase 3 review's I4): a public render passes none.
+ * page's markup or its hydration data. A client island's address prop, even a null or an undefined
+ * one (the flight writes "$undefined"), neither (the Phase 3 review's I4, the fix-pass check's N2):
+ * a public render passes none.
  */
 const ADDRESS =
   /"(?:identity|links|contact|practice|meta|works|evidence|chronology|sections)(?:\.[A-Za-z]+|\[[^\]"\\]{1,80}\])+"/;
-const ADDRESS_PROP = /\\?"(?:field|item|nameField)\\?":\s*null/;
+const ADDRESS_PROP = /\\?"(?:field|item|nameField)\\?":\s*(?:null|\\?"\$undefined\\?")/;
 
 /** What a public page's text holds that only a preview render may: a marker, an address, an address prop. */
 function studioIn(text: string): string | null {
