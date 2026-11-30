@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { COPY_ATTRIBUTE, FIELD_ATTRIBUTE } from '@portfolio/variant-contract/field-address';
 
 // Pull Request's one enhancement (issue #270, contract): a small island on a
 // page complete without it. It reads the server's markup, never the content:
@@ -287,6 +288,11 @@ function splitTable(table: HTMLTableElement): HTMLTableElement {
     td.className = className;
     if (span) td.colSpan = span;
     if (from) td.append(...[...from.childNodes].map((node) => node.cloneNode(true)));
+    // In a preview render a line's marked words (Studio's click to edit, contract 2.2) are copied
+    // here, so each copy says so: Studio shows text in it but never roves to or tracks it. A
+    // public page has no marks to copy.
+    for (const marked of td.querySelectorAll(`[${FIELD_ATTRIBUTE}]`))
+      marked.setAttribute(COPY_ATTRIBUTE, '');
     return td;
   };
   const side = (row: HTMLTableRowElement | undefined, which: 0 | 1, kind: string) => {

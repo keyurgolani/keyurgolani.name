@@ -1,3 +1,4 @@
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { Enhancement } from '@portfolio/kit/enhancements';
 import {
   anchorSection,
@@ -33,7 +34,11 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           input={input}
           review={review}
           title={
-            <h1 className="pr-title" data-type-role="display">
+            <h1
+              className="pr-title"
+              data-type-role="display"
+              {...fieldMark(input, 'works', work.id, 'title')}
+            >
               {work.title}
             </h1>
           }
@@ -51,7 +56,13 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 <li>
                   <a href={outline.previous.href} rel="prev">
                     <Words lang={lang}>Previous file:</Words>{' '}
-                    <span lang={input.portfolio.locale}>{outline.previous.title}</span>
+                    <span
+                      lang={input.portfolio.locale}
+                      {...itemMark(input, 'works', outline.previous.id)}
+                      {...fieldMark(input, 'works', outline.previous.id, 'title')}
+                    >
+                      {outline.previous.title}
+                    </span>
                   </a>
                 </li>
               ) : null}
@@ -59,7 +70,13 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 <li>
                   <a href={outline.next.href} rel="next">
                     <Words lang={lang}>Next file:</Words>{' '}
-                    <span lang={input.portfolio.locale}>{outline.next.title}</span>
+                    <span
+                      lang={input.portfolio.locale}
+                      {...itemMark(input, 'works', outline.next.id)}
+                      {...fieldMark(input, 'works', outline.next.id, 'title')}
+                    >
+                      {outline.next.title}
+                    </span>
                   </a>
                 </li>
               ) : null}

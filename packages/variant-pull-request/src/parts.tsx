@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { fieldMark, Mark } from '@portfolio/kit';
 import type { ChronologyEntry, Section } from '@portfolio/schema';
 import {
   anchorSection,
@@ -29,6 +30,7 @@ import {
   headBranch,
   mergeTargetOf,
   panelOf,
+  type Address,
   type DiffFile,
   type PanelId,
   type Segment,
@@ -58,13 +60,20 @@ export function Sr({ children, lang }: { children: ReactNode; lang?: string }) {
   );
 }
 
-/** A commit message's runs: the composition's verbs marked as its words, the owner's kept as written. */
+/**
+ * A commit message's runs: the composition's verbs marked as its words, the owner's kept as
+ * written, each in its field's marker in a preview render (its entry's title or organization).
+ */
 export function Message({
   segments,
   lang,
+  input,
+  entry,
 }: {
   segments: readonly Segment[];
   lang: 'en' | undefined;
+  input: VariantRenderInput;
+  entry: Pick<ChronologyEntry, 'id' | 'title'>;
 }) {
   return (
     <>
@@ -74,10 +83,35 @@ export function Message({
             {segment.ui}
           </Words>
         ) : (
-          <span key={i}>{segment.own}</span>
+          <span
+            key={i}
+            {...fieldMark(
+              input,
+              'chronology',
+              entry.id,
+              segment.own === entry.title ? 'title' : 'organization',
+            )}
+          >
+            {segment.own}
+          </span>
         ),
       )}
     </>
+  );
+}
+
+/** A field's text in its Mark, in a preview render; the text alone in a public one. */
+export function mk(
+  input: VariantRenderInput,
+  text: ReactNode,
+  at: Address | undefined,
+  { item, derived = false }: { item?: Address; derived?: boolean } = {},
+): ReactNode {
+  if (text === undefined || text === null || text === '' || (!at && !item)) return text;
+  return (
+    <Mark input={input} at={at} item={item} derived={derived}>
+      {text}
+    </Mark>
   );
 }
 
@@ -120,20 +154,22 @@ export function Who({
 /** Whether a URL leaves the site. */
 export const external = (url: string) => /^https?:/i.test(url);
 
-/** A link from the content, through hrefFor(). */
+/** A link from the content, through hrefFor(), with its marks in a preview render. */
 export function Link({
   url,
   input,
   className,
   children,
+  marks,
 }: {
   url: string;
   input: VariantRenderInput;
   className?: string;
   children: ReactNode;
+  marks?: Readonly<Record<string, string>>;
 }) {
   return (
-    <a className={className} href={hrefFor(url, input)}>
+    <a className={className} href={hrefFor(url, input)} {...marks}>
       {children}
     </a>
   );

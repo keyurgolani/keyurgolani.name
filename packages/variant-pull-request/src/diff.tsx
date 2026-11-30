@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import type { Work } from '@portfolio/schema';
 import { MediaFigure, placedMedia, renderContext, RichText } from '@portfolio/kit/sections';
 import type { Section } from '@portfolio/schema';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import type { DiffFile, DiffLine, Note } from './model';
+import type { Address, DiffFile, DiffLine, Note } from './model';
 import { Sr, uiLangOf, Who, Words, type Review } from './parts';
 
 // A work as a changed file (issue #270, behaviour 3 and 4): a header with
@@ -20,16 +21,24 @@ const SAID = { ctx: '', add: 'Added: ', del: 'Removed: ' } as const;
 
 type TextLine = Extract<DiffLine, { kind: 'ctx' | 'add' | 'del' }>;
 
-/** A line's words: its tokens, its Markdown, or its text, as a heading, a trailer, or a link. */
+/**
+ * A line's words: its tokens, its Markdown, or its text, as a heading, a trailer, or a link; in a
+ * preview render, in its field's marker (`base` is its work's address).
+ */
 function LineText({
   line,
   input,
   lang,
+  base,
 }: {
   line: TextLine;
   input: VariantRenderInput;
   lang: 'en' | undefined;
+  base: Address;
 }) {
+  const at = line.at ? [...base, ...line.at] : undefined;
+  // A first paragraph is its field's words, but not all of them: derived.
+  const marks = at ? (line.whole ? fieldMark(input, ...at) : derivedMark(input, ...at)) : {};
   let body: ReactNode;
   if (line.tokens) {
     const Changed = line.kind === 'del' ? 'del' : 'ins';
@@ -39,12 +48,45 @@ function LineText({
         {token.changed ? <Changed>{token.text}</Changed> : token.text}
       </span>
     ));
+    if (at)
+      body = (
+        <Mark input={input} at={at} derived={!line.whole}>
+          {body}
+        </Mark>
+      );
   } else if (line.markdown) {
-    body = <RichText source={line.text} input={input} className="pr-md" />;
+    body = (
+      <RichText
+        source={line.text}
+        input={input}
+        className="pr-md"
+        {...(at ? { field: marks } : {})}
+      />
+    );
   } else if (line.href) {
-    body = <a href={line.href}>{line.text}</a>;
+    body = (
+      <a href={line.href} {...marks}>
+        {line.text}
+      </a>
+    );
+  } else if (line.items && input.marks) {
+    // A trailer's list: each item in its Mark, joined as the line joins them.
+    body = line.items.map((item, i) => (
+      <Fragment key={i}>
+        {i > 0 ? ', ' : null}
+        <Mark input={input} at={[...base, ...item.at]}>
+          {item.text}
+        </Mark>
+      </Fragment>
+    ));
   } else {
-    body = line.text;
+    body = at ? (
+      <Mark input={input} at={at} derived={!line.whole}>
+        {line.text}
+      </Mark>
+    ) : (
+      line.text
+    );
   }
   return (
     <>
@@ -81,12 +123,16 @@ export function NoteBlock({
   review,
   input,
   lang,
+  at = [],
 }: {
   note: Note;
   review: Review;
   input: VariantRenderInput;
   lang: 'en' | undefined;
+  /** Where each item is written, for its marker in a preview render. */
+  at?: readonly Address[];
 }) {
+  const marks = (i: number) => (at[i] ? fieldMark(input, ...at[i]) : {});
   return (
     <div className="pr-note" data-kind={note.kind}>
       <p className="pr-note__head">
@@ -97,15 +143,29 @@ export function NoteBlock({
       </p>
       {note.items.length === 1 ? (
         note.markdown ? (
-          <RichText source={note.items[0]!} input={input} className="pr-note__md" />
+          <RichText
+            source={note.items[0]!}
+            input={input}
+            className="pr-note__md"
+            {...(at[0] ? { field: marks(0) } : {})}
+          />
         ) : (
-          <p>{note.items[0]}</p>
+          <p {...marks(0)}>{note.items[0]}</p>
         )
       ) : (
         <ul>
           {note.items.map((item, i) => (
-            <li key={i}>
-              {note.markdown ? <RichText source={item} inline input={input} /> : item}
+            <li key={i} {...(note.markdown ? {} : marks(i))}>
+              {note.markdown ? (
+                <RichText
+                  source={item}
+                  inline
+                  input={input}
+                  {...(at[i] ? { field: marks(i) } : {})}
+                />
+              ) : (
+                item
+              )}
             </li>
           ))}
         </ul>
@@ -114,15 +174,17 @@ export function NoteBlock({
   );
 }
 
-/** The rows of a run of lines, each note under its line. */
+/** The rows of a run of lines, each note under its line; `work` is the work they're from. */
 export function Rows({
   lines,
   review,
   input,
+  work,
 }: {
   lines: readonly DiffLine[];
   review: Review;
   input: VariantRenderInput;
+  work: string;
 }) {
   const lang = uiLangOf(input);
   return (
@@ -138,7 +200,14 @@ export function Rows({
             </td>
           </tr>
         ) : (
-          <Line key={i} line={line} review={review} input={input} lang={lang} />
+          <Line
+            key={i}
+            line={line}
+            review={review}
+            input={input}
+            lang={lang}
+            base={['works', work]}
+          />
         ),
       )}
     </>
@@ -150,15 +219,19 @@ function Line({
   review,
   input,
   lang,
+  base,
 }: {
   line: TextLine;
   review: Review;
   input: VariantRenderInput;
   lang: 'en' | undefined;
+  base: Address;
 }) {
+  // A line from one of the work's lists carries its entry's item.
+  const item = line.item ? itemMark(input, ...base, ...line.item) : {};
   return (
     <>
-      <tr className="pr-l" data-l={line.kind}>
+      <tr className="pr-l" data-l={line.kind} {...item}>
         <td className="pr-n" aria-hidden="true">
           {line.old ?? ''}
         </td>
@@ -170,13 +243,19 @@ function Line({
         </td>
         <td className="pr-tx" data-field={line.field}>
           {SAID[line.kind] ? <Sr lang={lang}>{SAID[line.kind]}</Sr> : null}
-          <LineText line={line} input={input} lang={lang} />
+          <LineText line={line} input={input} lang={lang} base={base} />
         </td>
       </tr>
       {line.note ? (
-        <tr className="pr-note-row">
+        <tr className="pr-note-row" {...item}>
           <td colSpan={4}>
-            <NoteBlock note={line.note} review={review} input={input} lang={lang} />
+            <NoteBlock
+              note={line.note}
+              review={review}
+              input={input}
+              lang={lang}
+              at={(line.noteAt ?? []).map((at) => [...base, ...at])}
+            />
           </td>
         </tr>
       ) : null}
@@ -257,6 +336,7 @@ export function FileBlock({
       data-pr-file={file.id}
       data-status={file.status}
       aria-labelledby={`${key}-p`}
+      {...itemMark(input, 'works', work.id)}
     >
       <header className="pr-file__head">
         <button
@@ -292,7 +372,7 @@ export function FileBlock({
           </caption>
           <Cols />
           <tbody>
-            <Rows lines={file.lines} review={review} input={input} />
+            <Rows lines={file.lines} review={review} input={input} work={work.id} />
           </tbody>
         </table>
         {file.more.length > 0 && !whole ? (
@@ -323,7 +403,7 @@ export function FileBlock({
             </caption>
             <Cols />
             <tbody>
-              <Rows lines={file.more} review={review} input={input} />
+              <Rows lines={file.more} review={review} input={input} work={work.id} />
             </tbody>
           </table>
         ) : null}

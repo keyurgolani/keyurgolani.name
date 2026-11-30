@@ -179,6 +179,9 @@ export function headBranch({ github, name }: { github?: string; name: string }):
   return `${present(github) ? github.trim() : segmentOf(name)}/join`;
 }
 
+/** A place in a work, below its id: `['summary']`, `['caseStudy', 'decisions', 0, 'decision']`. */
+export type Address = readonly (string | number)[];
+
 /** A note pinned under a line: the author's notes on it, or a decision's Why. */
 export interface Note {
   readonly kind: 'note' | 'why';
@@ -199,6 +202,19 @@ export type DiffLine =
       readonly markdown?: boolean;
       /** The line's label, a trailer such as `Tools:`, in the composition's words. */
       readonly label?: string;
+      /**
+       * Where its words are written in the work, for Studio's marks: a field, or a field's first
+       * paragraph. None for a later paragraph, a cut, or for words that aren't the owner's.
+       */
+      readonly at?: Address;
+      /** Whether its words are their field's whole value, not its first paragraph. */
+      readonly whole?: boolean;
+      /** The entry of the work's own lists it's from: a track, a link, a decision. */
+      readonly item?: Address;
+      /** A list's items, each where it's written, for a trailer that joins them. */
+      readonly items?: readonly { readonly text: string; readonly at: Address }[];
+      /** Where each of its note's items is written. */
+      readonly noteAt?: readonly Address[];
       /** A heading line, `# title`. */
       readonly heading?: boolean;
       readonly href?: string;
@@ -272,10 +288,23 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
   const modified = present(study?.challenge) && present(study?.outcomes);
   const fresh: 'add' | 'ctx' = modified ? 'ctx' : 'add';
   const highlights = (work.highlights ?? []).filter(present);
+  const highlightsAt = (work.highlights ?? []).flatMap((item, i): Address[] =>
+    present(item) ? [['highlights', i]] : [],
+  );
+  // A Markdown field's first paragraph is where its words are; it's the whole value when alone.
+  const first = (at: Address, count: number, i: number) =>
+    i === 0 ? { at, whole: count === 1 } : {};
   const shown: DiffLine[] = [];
   const push = (into: DiffLine[], line: DiffLine) => into.push(line);
 
-  push(shown, { kind: fresh, field: 'title', text: work.title, heading: true });
+  push(shown, {
+    kind: fresh,
+    field: 'title',
+    text: work.title,
+    heading: true,
+    at: ['title'],
+    whole: true,
+  });
   const summary = paragraphs(work.summary);
   summary.forEach((text, i) =>
     push(shown, {
@@ -283,27 +312,29 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
       field: 'summary',
       text,
       markdown: true,
+      ...first(['summary'], summary.length, i),
       ...(!modified && i === summary.length - 1 && highlights.length > 0
-        ? { note: { kind: 'note', items: highlights } }
+        ? { note: { kind: 'note', items: highlights }, noteAt: highlightsAt }
         : {}),
     }),
   );
   if (!modified && summary.length === 0 && highlights.length > 0) {
     // With no summary, the notes pin to the title.
     const title = shown[0] as TextLine;
-    shown[0] = { ...title, note: { kind: 'note', items: highlights } };
+    shown[0] = { ...title, note: { kind: 'note', items: highlights }, noteAt: highlightsAt };
   }
   if (modified) {
     push(shown, { kind: 'hunk', label: 'Challenge → Outcomes' });
     const before = paragraphs(study!.challenge);
     const after = paragraphs(study!.outcomes);
     const diff = before.length === 1 && after.length === 1 ? wordDiff(before[0]!, after[0]!) : null;
-    before.forEach((text) =>
+    before.forEach((text, i) =>
       push(shown, {
         kind: 'del',
         field: 'caseStudy.challenge',
         text,
         markdown: true,
+        ...first(['caseStudy', 'challenge'], before.length, i),
         ...(diff ? { tokens: diff.before } : {}),
       }),
     );
@@ -313,38 +344,75 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
         field: 'caseStudy.outcomes',
         text,
         markdown: true,
+        ...first(['caseStudy', 'outcomes'], after.length, i),
         ...(diff ? { tokens: diff.after } : {}),
         ...(i === after.length - 1 && highlights.length > 0
-          ? { note: { kind: 'note', items: highlights } }
+          ? { note: { kind: 'note', items: highlights }, noteAt: highlightsAt }
           : {}),
       }),
     );
   }
 
   const more: DiffLine[] = [];
-  const trailer = (field: string, label: string, text: string | undefined, href?: string) => {
-    if (present(text)) push(more, { kind: fresh, field, label, text, ...(href ? { href } : {}) });
+  const trailer = (
+    field: string,
+    label: string,
+    text: string | undefined,
+    href?: string,
+    marks: Pick<TextLine, 'at' | 'whole' | 'items' | 'item'> = {},
+  ) => {
+    if (present(text))
+      push(more, { kind: fresh, field, label, text, ...(href ? { href } : {}), ...marks });
   };
   const list = (items: readonly string[] | undefined) =>
     items && items.filter(present).length > 0 ? items.filter(present).join(', ') : undefined;
-  for (const text of paragraphs(work.description))
-    push(more, { kind: fresh, field: 'description', text, markdown: true });
-  trailer('role', 'Role:', work.role);
-  trailer('organization', 'Organization:', work.organization);
-  trailer('tools', 'Tools:', list(work.tools));
-  trailer('tags', 'Tags:', list(work.tags));
-  trailer('publication', 'Publication:', work.publication);
-  for (const text of paragraphs(work.excerpt))
-    push(more, { kind: fresh, field: 'excerpt', text, markdown: true });
-  trailer('artist', 'Artist:', work.artist);
-  trailer('label', 'Label:', work.label);
-  trailer('series', 'Series:', work.series);
-  trailer('guests', 'Guests:', list(work.guests));
-  for (const track of work.tracks ?? []) trailer('tracks.title', 'Track:', track.title, track.url);
-  for (const text of paragraphs(work.showNotes))
-    push(more, { kind: fresh, field: 'showNotes', text, markdown: true });
-  for (const link of work.links ?? [])
-    trailer('links', 'Link:', link.label ?? link.platform ?? link.url, link.url);
+  // A joined list's items, each at its own index.
+  const listed = (key: string, items: readonly string[] | undefined) => ({
+    items: (items ?? []).flatMap((text, i) => (present(text) ? [{ text, at: [key, i] }] : [])),
+  });
+  const own = (key: string) => ({ at: [key], whole: true });
+  const prose = (key: string, markdown: string | undefined) => {
+    const blocks = paragraphs(markdown);
+    blocks.forEach((text, i) =>
+      push(more, {
+        kind: fresh,
+        field: key,
+        text,
+        markdown: true,
+        ...first([key], blocks.length, i),
+      }),
+    );
+  };
+  prose('description', work.description);
+  trailer('role', 'Role:', work.role, undefined, own('role'));
+  trailer('organization', 'Organization:', work.organization, undefined, own('organization'));
+  trailer('tools', 'Tools:', list(work.tools), undefined, listed('tools', work.tools));
+  trailer('tags', 'Tags:', list(work.tags), undefined, listed('tags', work.tags));
+  trailer('publication', 'Publication:', work.publication, undefined, own('publication'));
+  prose('excerpt', work.excerpt);
+  trailer('artist', 'Artist:', work.artist, undefined, own('artist'));
+  trailer('label', 'Label:', work.label, undefined, own('label'));
+  trailer('series', 'Series:', work.series, undefined, own('series'));
+  trailer('guests', 'Guests:', list(work.guests), undefined, listed('guests', work.guests));
+  (work.tracks ?? []).forEach((track, i) =>
+    trailer('tracks.title', 'Track:', track.title, track.url, {
+      at: ['tracks', i, 'title'],
+      whole: true,
+      item: ['tracks', i],
+    }),
+  );
+  prose('showNotes', work.showNotes);
+  (work.links ?? []).forEach((link, i) =>
+    trailer(
+      'links',
+      'Link:',
+      link.label ?? link.platform ?? link.url,
+      link.url,
+      link.label !== undefined
+        ? { at: ['links', i, 'label'], whole: true, item: ['links', i] }
+        : { item: ['links', i] },
+    ),
+  );
   if (present(work.url) && !(work.links ?? []).some((link) => link.url === work.url))
     trailer('url', 'Source:', work.url, work.url);
 
@@ -353,8 +421,15 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
       const blocks = paragraphs((study as Record<string, string | undefined>)[key]);
       if (blocks.length === 0) return;
       push(more, { kind: 'hunk', label: CASE_LABELS[key]! });
-      for (const text of blocks)
-        push(more, { kind: 'ctx', field: `caseStudy.${key}`, text, markdown: true });
+      blocks.forEach((text, i) =>
+        push(more, {
+          kind: 'ctx',
+          field: `caseStudy.${key}`,
+          text,
+          markdown: true,
+          ...first(['caseStudy', key], blocks.length, i),
+        }),
+      );
     };
     if (!modified) part('challenge');
     part('context');
@@ -368,22 +443,32 @@ export function fileOf(work: Work, sectionId?: string): DiffFile {
       });
       const alternatives = paragraphs(decision.alternatives);
       const diff = alternatives.length === 1 ? wordDiff(alternatives[0]!, decision.decision) : null;
-      for (const text of alternatives)
+      const at = (key: string): Address => ['caseStudy', 'decisions', i, key];
+      alternatives.forEach((text, j) =>
         push(more, {
           kind: 'del',
           field: 'caseStudy.decisions.alternatives',
           text,
           markdown: true,
+          ...first(at('alternatives'), alternatives.length, j),
+          item: ['caseStudy', 'decisions', i],
           ...(diff ? { tokens: diff.before } : {}),
-        });
+        }),
+      );
       push(more, {
         kind: 'add',
         field: 'caseStudy.decisions.decision',
         text: decision.decision,
         markdown: true,
+        at: at('decision'),
+        whole: true,
+        item: ['caseStudy', 'decisions', i],
         ...(diff ? { tokens: diff.after } : {}),
         ...(present(decision.rationale)
-          ? { note: { kind: 'why', items: [decision.rationale], markdown: true } }
+          ? {
+              note: { kind: 'why', items: [decision.rationale], markdown: true },
+              noteAt: [at('rationale')],
+            }
           : {}),
       });
     });
