@@ -225,6 +225,8 @@ export function shows(corpus: string, text: string): boolean {
 export interface ContentRuling {
   readonly field: string;
   readonly reason: string;
+  /** A mark ruling's one page: "<pair> <route>". */
+  readonly on?: string;
 }
 
 /** A field pattern as a match: `*` any run within one step, `**` any run of steps. */
@@ -250,6 +252,10 @@ const isReason = (text: unknown): boolean =>
   /[.!?]$/.test(text);
 
 /** What's wrong with a unit's contentRuled, or the list `name` gives, if anything. */
+/** A page a mark ruling holds on: a pair's name and a route, "academic /work/canopy". */
+const isPage = (value: unknown): boolean =>
+  typeof value === 'string' && /^[a-z0-9-]+ \/\S*$/.test(value);
+
 export function rulingProblems(value: unknown, name = 'contentRuled'): string[] {
   if (!Array.isArray(value) || value.length === 0) {
     return [`${name} is a list of at least one { field, reason }`];
@@ -262,13 +268,19 @@ export function rulingProblems(value: unknown, name = 'contentRuled'): string[] 
       problems.push(`${at} is an object, { field, reason }`);
       return;
     }
-    const unknown = Object.keys(item).filter((key) => key !== 'field' && key !== 'reason');
+    // A mark ruling may name the one page it holds on (`on`, "<pair> <route>"), a content one never.
+    const keys = name === 'marksRuled' ? ['field', 'reason', 'on'] : ['field', 'reason'];
+    const unknown = Object.keys(item).filter((key) => !keys.includes(key));
     if (unknown.length > 0) problems.push(`${at} has unknown fields: ${unknown.join(', ')}`);
+    if ('on' in item && name === 'marksRuled' && !isPage(item.on)) {
+      problems.push(`${at}.on names a pair and a route, as "academic /work/canopy"`);
+    }
+    const once = `${String(item.field)}${'on' in item ? ` on ${String(item.on)}` : ''}`;
     if (typeof item.field !== 'string' || item.field.trim() === '') {
       problems.push(`${at}.field is a field pattern`);
-    } else if (seen.has(item.field)) {
+    } else if (seen.has(once)) {
       problems.push(`${at}.field ${item.field} is ruled twice`);
-    } else seen.add(item.field);
+    } else seen.add(once);
     if (!isReason(item.reason)) {
       problems.push(`${at}.reason says why the composition leaves the field out, in a sentence`);
     }

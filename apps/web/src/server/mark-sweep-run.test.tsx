@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as React from 'react';
 import { FIRST_PARTY_PINS } from '@portfolio/variant-contract';
+import { MARKS_PENDING } from '../../../../tests/harness/marks-pending';
 import { markProblems, type MarkProblem, type MarkProblemKind } from './mark-sweep';
 import { PAIRS, pagesOf, viewOf } from './sweep-pages';
 import { authored, fieldMatcher, rulingProblems, type ContentRuling } from './sweep-text';
@@ -17,7 +18,9 @@ import { authored, fieldMatcher, rulingProblems, type ContentRuling } from './sw
 //
 // What a composition shows in a way no marker can reach is ruled in its quality unit
 // (quality/units/<id>.ts) as `marksRuled`: field patterns as `contentRuled` has them, each with
-// its reason. A ruling without a reason fails, and so does one that matches no problem.
+// its reason, and where it holds on one page alone, that page (`on: '<pair> <route>'`), as for a
+// short value that a page's own word or an address repeats. A ruling without a reason fails, and
+// so does one that matches no problem.
 //
 // MARKS_PENDING lists the compositions still being marked (Tasks 6 and 9-23 of the Phase 3
 // plan). A pending composition's problems are counted and printed, not failed; one with none
@@ -30,25 +33,8 @@ Object.assign(globalThis, { React });
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const REPORT = `${REPO}reports/mark-sweep/mark-sweep.json`;
 
-/** The first-party compositions still being marked. Each leaves as its task marks it. */
-const MARKS_PENDING: ReadonlySet<string> = new Set([
-  'aurora-glass',
-  'chapters',
-  'editorial-evidence',
-  'flux',
-  'horizontal-cinema',
-  'kinetic-cosmos',
-  'mission-control',
-  'obsidian-atelier',
-  'pull-request',
-  'raw-grid',
-  'schematic',
-  'shell',
-  'singular',
-  'spatial-bento',
-  'swiss-signal',
-  'terra-field',
-]);
+// The compositions still being marked live in tests/harness/marks-pending.ts, which the paint
+// check (tests/e2e/studio-marks-paint.spec.ts) reads too.
 
 const KINDS: readonly MarkProblemKind[] = ['unmarked', 'mismatch', 'nested', 'no-item'];
 /** How many problems a failing composition prints. */
@@ -96,6 +82,7 @@ test('every first-party composition marks every field it shows, in preview rende
   for (const id of ids) {
     const rules = (ruled.get(id) ?? []).map((rule) => ({
       ...rule,
+      key: rule.on === undefined ? rule.field : `${rule.field} on ${rule.on}`,
       match: fieldMatcher(rule.field),
     }));
     const found: Found[] = [];
@@ -103,13 +90,17 @@ test('every first-party composition marks every field it shows, in preview rende
       const strings = authored(viewOf(pair).portfolio);
       for (const page of await pagesOf(id, pair, { marks: true })) {
         if (page.composition !== id) continue;
+        const here = `${pair.name} ${page.route}`;
         for (const problem of markProblems(page, strings)) {
-          const rule = rules.find(({ match }) => match.test(problem.field));
+          // A ruling that names a page holds there alone.
+          const rule = rules.find(
+            ({ match, on }) => match.test(problem.field) && (on === undefined || on === here),
+          );
           found.push({
             ...problem,
             pair: pair.name,
             route: page.route,
-            ...(rule ? { ruled: rule.field } : {}),
+            ...(rule ? { ruled: rule.key } : {}),
           });
         }
       }
@@ -130,10 +121,8 @@ test('every first-party composition marks every field it shows, in preview rende
       found,
     };
     for (const rule of rules) {
-      if (!found.some((problem) => problem.ruled === rule.field)) {
-        failures.push(
-          `${id}: the ruling ${rule.field} matches no problem: remove it from the unit`,
-        );
+      if (!found.some((problem) => problem.ruled === rule.key)) {
+        failures.push(`${id}: the ruling ${rule.key} matches no problem: remove it from the unit`);
       }
     }
     if (pending) {

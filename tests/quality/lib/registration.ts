@@ -533,13 +533,23 @@ function contentRuled(value: unknown, problems: string[], name = 'contentRuled')
       problems.push(`${at} is an object, { field, reason }`);
       return;
     }
-    const unknown = Object.keys(item).filter((key) => key !== 'field' && key !== 'reason');
+    // A mark ruling may name the one page it holds on, "<pair> <route>"; a content ruling never.
+    const keys = name === 'marksRuled' ? ['field', 'reason', 'on'] : ['field', 'reason'];
+    const unknown = Object.keys(item).filter((key) => !keys.includes(key));
     if (unknown.length > 0) problems.push(`${at} has unknown fields: ${unknown.join(', ')}`);
+    if (
+      'on' in item &&
+      name === 'marksRuled' &&
+      !(isString(item.on) && /^[a-z0-9-]+ \/\S*$/.test(item.on))
+    ) {
+      problems.push(`${at}.on names a pair and a route, such as "academic /work/canopy"`);
+    }
+    const once = `${String(item.field)}${'on' in item ? ` on ${String(item.on)}` : ''}`;
     if (!isString(item.field) || item.field.trim() !== item.field) {
       problems.push(`${at}.field is a field pattern, such as work(music).tracks.title`);
-    } else if (seen.has(item.field)) {
+    } else if (seen.has(once)) {
       problems.push(`${at}.field ${item.field} is ruled twice`);
-    } else seen.add(item.field);
+    } else seen.add(once);
     if (!isReason(item.reason)) {
       problems.push(
         `${at}.reason says why the composition leaves the field out, in a sentence of three words or more`,

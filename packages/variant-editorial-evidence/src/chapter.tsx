@@ -1,4 +1,5 @@
-import { formatNames, renderContext } from '@portfolio/kit/sections';
+import { fieldMark, itemMark, MarkedList } from '@portfolio/kit';
+import { renderContext } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { renderBand } from './frames';
 import { present, type Band, type ChapterModel, type HomeModel } from './model';
@@ -28,7 +29,17 @@ function Bands({
   if (first < 0) return <>{open(chapter.bands)}</>;
   const outline = new Map(chapter.sections.map((section) => [section.id, section]));
   const ctx = renderContext(input, { id: chapter.anchor }, 3);
-  const names = folded.flatMap(({ section }) => (present(section.title) ? [section.title] : []));
+  const names = folded.flatMap(({ section }) =>
+    present(section.title)
+      ? [
+          {
+            text: section.title,
+            at: ['sections', section.id, 'title'] as const,
+            item: ['sections', section.id] as const,
+          },
+        ]
+      : [],
+  );
   const entries = folded.reduce(
     (sum, { section }) => sum + (outline.get(section.id)?.count ?? 0),
     0,
@@ -61,7 +72,9 @@ function Bands({
               <span className="ee-archive__title">
                 <Words input={input}>{count}</Words>
               </span>{' '}
-              <span className="ee-archive__count">{formatNames(names, ctx)}</span>
+              <span className="ee-archive__count">
+                <MarkedList input={input} ctx={ctx} names={names} />
+              </span>
             </span>
           </span>
         </summary>
@@ -114,8 +127,12 @@ export function Chapter({
             </p>{' '}
             <ul className="ee-chapter__toc-list" role="list" data-type-role="body-compact">
               {listed.map((section) => (
-                <li key={section.id}>
-                  <a href={section.href} lang={section.lang}>
+                <li key={section.id} {...itemMark(input, 'sections', section.id)}>
+                  <a
+                    href={section.href}
+                    lang={section.lang}
+                    {...fieldMark(input, 'sections', section.id, 'title')}
+                  >
                     {section.title}
                   </a>
                 </li>
@@ -165,8 +182,17 @@ export function Rail({ input, model }: { input: VariantRenderInput; model: HomeM
                     section.id !== model.thesisSection?.id,
                 )
                 .map((section) => (
-                  <li key={section.id} data-ee-folded={folded.has(section.id) ? '' : undefined}>
-                    <a href={section.href} lang={section.lang} data-ee-section={section.id}>
+                  <li
+                    key={section.id}
+                    data-ee-folded={folded.has(section.id) ? '' : undefined}
+                    {...itemMark(input, 'sections', section.id)}
+                  >
+                    <a
+                      href={section.href}
+                      lang={section.lang}
+                      data-ee-section={section.id}
+                      {...fieldMark(input, 'sections', section.id, 'title')}
+                    >
                       {section.title}
                     </a>
                   </li>

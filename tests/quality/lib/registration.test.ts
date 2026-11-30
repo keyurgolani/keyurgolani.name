@@ -256,7 +256,18 @@ test("a unit's marksRuled names each field once, each with its reason, as conten
     [[{ field: good.field }], /marksRuled\[0\]\.reason says why/],
     [[good, good], /marksRuled\[1\]\.field work\(\*\)\.tags is ruled twice/],
     [[{ ...good, why: 'x' }], /marksRuled\[0\] has unknown fields: why/],
+    [[{ ...good, on: 'nowhere' }], /marksRuled\[0\]\.on names a pair and a route/],
   ];
+  // One page each, the same field may be ruled twice; a content ruling names no page.
+  const onPage = { ...good, on: 'academic /work/canopy' };
+  assert.deepEqual(
+    validateUnit({ marksRuled: [onPage, { ...good, on: 'sample /' }] }, file).marksRuled,
+    [onPage, { ...good, on: 'sample /' }],
+  );
+  assert.throws(
+    () => validateUnit({ contentRuled: [onPage] }, file),
+    /contentRuled\[0\] has unknown fields: on/,
+  );
   for (const [value, message] of bad) {
     assert.throws(() => validateUnit({ marksRuled: value }, file), message, JSON.stringify(value));
   }

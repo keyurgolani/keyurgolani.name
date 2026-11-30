@@ -6,6 +6,7 @@ import {
   type SectionComposition,
   type SectionFrameProps,
 } from '@portfolio/kit/sections';
+import { fieldMark } from '@portfolio/kit';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import type { Band, HomeModel, ViewSection } from './model';
 import { present } from './model';
@@ -39,22 +40,31 @@ const subtitleOf = (section: SectionFrameProps['section']) =>
 function Head({
   props,
   className,
+  input,
 }: {
   props: SectionFrameProps;
   className: string;
+  input: VariantRenderInput;
 }): ReactElement | null {
   const title = titleOf(props.section);
   const subtitle = subtitleOf(props.section);
   if (title === undefined && subtitle === undefined) return null;
+  const { id } = props.section;
   return (
     <div className={className}>
       {title !== undefined ? (
         <Heading level={props.level} className={`${className}-title`}>
-          <span id={headId(props.frame)}>{title}</span>
+          <span id={headId(props.frame)} {...fieldMark(input, 'sections', id, 'title')}>
+            {title}
+          </span>
         </Heading>
       ) : null}
       {subtitle !== undefined ? (
-        <p className={`${className}-meta`} data-type-role="body-compact">
+        <p
+          className={`${className}-meta`}
+          data-type-role="body-compact"
+          {...fieldMark(input, 'sections', id, 'subtitle')}
+        >
           {subtitle}
         </p>
       ) : null}
@@ -131,7 +141,7 @@ function bandFrame(margin: readonly ReactElement[], input: VariantRenderInput, m
         className={`ee-band ee-band--${kind.replace('/', '-')}${margin.length ? ' ee-band--margined' : ''}`}
       >
         <div className="ee-band__head">
-          <Head props={props} className="ee-head" />
+          <Head props={props} className="ee-head" input={input} />
         </div>
         {fold ? (
           // Open beside the head column; folded to one line under its head on one column.
@@ -150,39 +160,43 @@ function bandFrame(margin: readonly ReactElement[], input: VariantRenderInput, m
   };
 }
 
-function MarginFrame(props: SectionFrameProps) {
-  return (
-    <section
-      {...props.frame}
-      {...named(props)}
-      className={`ee-aside ee-aside--${props.section.kind}`}
-    >
-      <Head props={props} className="ee-aside__head" />
-      {props.children}
-    </section>
-  );
+function marginFrame(input: VariantRenderInput) {
+  return function MarginFrame(props: SectionFrameProps) {
+    return (
+      <section
+        {...props.frame}
+        {...named(props)}
+        className={`ee-aside ee-aside--${props.section.kind}`}
+      >
+        <Head props={props} className="ee-aside__head" input={input} />
+        {props.children}
+      </section>
+    );
+  };
 }
 
 // The opening sets no head: the thesis is the page's h1 and the byline needs
 // none. A titled section's title names its region instead, so it still says
 // what it is to whoever moves through the page by landmarks.
-function OpeningFrame(props: SectionFrameProps) {
-  const title = titleOf(props.section);
-  const id = headId(props.frame);
-  return (
-    <section
-      {...props.frame}
-      {...(title !== undefined && id !== undefined ? { 'aria-labelledby': id } : {})}
-      className={`ee-opening__${props.section.kind}`}
-    >
-      {title !== undefined && id !== undefined ? (
-        <span id={id} hidden>
-          {title}
-        </span>
-      ) : null}
-      {props.children}
-    </section>
-  );
+function openingFrame(input: VariantRenderInput) {
+  return function OpeningFrame(props: SectionFrameProps) {
+    const title = titleOf(props.section);
+    const id = headId(props.frame);
+    return (
+      <section
+        {...props.frame}
+        {...(title !== undefined && id !== undefined ? { 'aria-labelledby': id } : {})}
+        className={`ee-opening__${props.section.kind}`}
+      >
+        {title !== undefined && id !== undefined ? (
+          <span id={id} hidden {...fieldMark(input, 'sections', props.section.id, 'title')}>
+            {title}
+          </span>
+        ) : null}
+        {props.children}
+      </section>
+    );
+  };
 }
 
 function compositionFor(env: Env, Frame: SectionComposition['Frame']): SectionComposition {
@@ -196,7 +210,7 @@ export function renderBand(
   model: HomeModel,
   level: 2 | 3,
 ): ReactElement | null {
-  const note = compositionFor({ model, place: 'margin' }, MarginFrame);
+  const note = compositionFor({ model, place: 'margin' }, marginFrame(input));
   const margin = band.margin.flatMap((section) => {
     const element = renderSection(section, input, note, { level: (level + 1) as 3 | 4 });
     return element ? [element] : [];
@@ -216,7 +230,10 @@ export function renderOpening(
   model: HomeModel,
   level: 1 | 2,
 ): ReactNode {
-  return renderSection(section, input, compositionFor({ model, place: 'opening' }, OpeningFrame), {
-    level,
-  });
+  return renderSection(
+    section,
+    input,
+    compositionFor({ model, place: 'opening' }, openingFrame(input)),
+    { level },
+  );
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { markProblems, markedRuns, type MarkProblem } from './mark-sweep';
-import type { Authored } from './sweep-text';
+import { rulingProblems, type Authored } from './sweep-text';
 import type { SweepPage } from './sweep-pages';
 
 // The mark sweep's reading (Studio v1.1, §5.4.2), on markup written here: the text runs of a
@@ -224,4 +224,160 @@ test("left out: media documents and placements, which aren't text a click edits"
   ];
   const html = `<p>${strings.map(({ text }) => text).join('. ')}</p>`;
   assert.deepEqual(kinds(markProblems(page(html), strings)), []);
+});
+
+test("the reader decodes the numeric entities Markdown's HTML writes, as react-dom's five", () => {
+  assert.deepEqual(markedRuns('<div><p>I&#39;ve been &#x2014; here &#8217;</p></div>'), [
+    { text: "I've been \u2014 here \u2019", fields: [], items: [] },
+  ]);
+});
+
+test('unmarked: a value of one or two words counts only in a run of at most three words more, so a tag in a paragraph never counts', () => {
+  const tag = at('works[leith].tags[0]', 'cities');
+  assert.deepEqual(
+    kinds(
+      markProblems(page('<p>I write about the cities I have lived in and the ones I left.</p>'), [
+        tag,
+      ]),
+    ),
+    [],
+  );
+  assert.deepEqual(kinds(markProblems(page('<p>Tagged cities</p>'), [tag])), [
+    'unmarked works[leith].tags[0]',
+  ]);
+  const pronouns = at('identity.pronouns', 'they/them');
+  assert.deepEqual(kinds(markProblems(page('<p>Lisbon. Pronouns they/them</p>'), [pronouns])), [
+    'unmarked identity.pronouns',
+  ]);
+  // Three words or more count anywhere.
+  const role = at('works[a].role', 'Fractional CTO for seed-stage teams');
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page('<p>She was a fractional CTO for seed-stage teams across the coast for years.</p>'),
+        [role],
+      ),
+    ),
+    ['unmarked works[a].role'],
+  );
+});
+
+test('no-item: an item marker stands for the list items its address names above it, never for its record', () => {
+  const name = at('practice.services[0].items[1].name', 'Audits');
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page(
+          '<li data-studio-item="practice.services[0].items[1]"><b data-studio-field="practice.services[0].items[1].name">Audits</b></li>',
+        ),
+        [name],
+      ),
+    ),
+    [],
+  );
+  // links[10] is no item of links[1].
+  const label = at('links[1].label', 'Mail');
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page(
+          '<li data-studio-item="links[10]"><a data-studio-field="links[1].label">Mail</a></li>',
+        ),
+        [label],
+      ),
+    ),
+    ['no-item links[1].label'],
+  );
+  // A record needs its own marker: a line's item doesn't stand for it.
+  const highlight = at('works[atlas].highlights[1]', 'Shipped the atlas');
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page(
+          '<li data-studio-item="works[atlas].highlights[1]"><span data-studio-field="works[atlas].highlights[1]">Shipped the atlas</span></li>',
+        ),
+        [highlight],
+      ),
+    ),
+    ['no-item works[atlas].highlights[1]'],
+  );
+});
+
+test("unmarked: a value of one or two words the page shows in its own marker doesn't count again where a composition's own word repeats it", () => {
+  const title = at('sections[contact].title', 'Contact');
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page(
+          '<nav><a href="#contact">Contact</a></nav><section data-section-id="contact"><h2 data-studio-field="sections[contact].title">Contact</h2></section>',
+        ),
+        [title],
+      ),
+    ),
+    [],
+  );
+  // Shown nowhere in its marker, it counts.
+  assert.deepEqual(
+    kinds(markProblems(page('<nav><a href="#contact">Contact</a></nav>'), [title])),
+    ['unmarked sections[contact].title'],
+  );
+  // Three words or more count however often the page marks them.
+  const tagline = at('identity.tagline', 'Maps and tides');
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page('<p data-studio-field="identity.tagline">Maps and tides</p><p>Maps and tides</p>'),
+        [tagline],
+      ),
+    ),
+    ['unmarked identity.tagline'],
+  );
+});
+
+test("mismatch: a marker whose whole text starts its field's value holds it, so a thesis's first sentence under 24 characters is no mismatch", () => {
+  const thesis = at(
+    'practice.thesis',
+    '**I make failure legible.** The rest of it follows here, at length.',
+  );
+  assert.deepEqual(
+    kinds(
+      markProblems(
+        page('<h1><span data-studio-field="practice.thesis">I make failure legible.</span></h1>'),
+        [thesis],
+      ),
+    ),
+    [],
+  );
+  // Part of a word doesn't: the start goes word for word.
+  assert.deepEqual(
+    kinds(
+      markProblems(page('<h1><span data-studio-field="practice.thesis">I ma</span></h1>'), [thesis]),
+    ),
+    ['mismatch practice.thesis'],
+  );
+});
+
+test('a mark ruling names its field and its reason, and may name the page it holds on; a content ruling may not', () => {
+  const good = {
+    field: 'section(practice).title',
+    reason: 'A medium word on this page repeats the title.',
+  };
+  assert.deepEqual(rulingProblems([{ ...good, on: 'academic /work/canopy' }], 'marksRuled'), []);
+  assert.deepEqual(rulingProblems([{ ...good, on: '' }], 'marksRuled'), [
+    'marksRuled[0].on names a pair and a route, as "academic /work/canopy"',
+  ]);
+  assert.deepEqual(rulingProblems([{ ...good, on: 'academic /' }]), [
+    'contentRuled[0] has unknown fields: on',
+  ]);
+  // The same field may be ruled on two pages.
+  assert.deepEqual(
+    rulingProblems(
+      [
+        { ...good, on: 'academic /' },
+        { ...good, on: 'sample /' },
+      ],
+      'marksRuled',
+    ),
+    [],
+  );
 });

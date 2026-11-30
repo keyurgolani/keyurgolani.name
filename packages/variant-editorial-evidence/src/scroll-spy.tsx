@@ -299,6 +299,13 @@ export function ScrollSpy() {
         const slot = folio.querySelector(`[data-ee-folio-${key}]`);
         if (slot && slot.textContent !== text) slot.textContent = text;
       }
+      // In a preview render the section's name keeps its field's marker (Studio's click to edit,
+      // contract 2.2), as the head it's copied from has it; a public page has none to copy.
+      const named = folio.querySelector('[data-ee-folio-section]');
+      const field = band?.querySelector('.ee-head-title [data-studio-field]');
+      const address = field?.getAttribute('data-studio-field');
+      if (address) named?.setAttribute('data-studio-field', address);
+      else named?.removeAttribute('data-studio-field');
       // The chapter index sits directly under the hanging head, however tall it is.
       const head = band?.querySelector<HTMLElement>('.ee-head');
       const height = `${head?.offsetHeight ?? 0}px`;

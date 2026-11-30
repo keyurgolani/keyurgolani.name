@@ -292,9 +292,11 @@ test("the frame's client render of the sample is ExperienceDocument's server mar
     if (render.kind !== 'render') assert.fail(render.kind);
     const id = render.composition.rendered.manifest.id;
     const what = variant ?? `the site's own, ${id}`;
-    // What the server renders for the same view, route, composition, and time.
+    // What the server renders for the same view, route, composition, and time, as a preview
+    // render: the frame marks its fields for Studio's click to edit, as a grant's does (§5.4.2).
     const server = renderToStaticMarkup(
       await ExperienceDocument({
+        marks: true,
         unit: render.view,
         selection: render.composition,
         load: VARIANT_LOADERS[id]!,

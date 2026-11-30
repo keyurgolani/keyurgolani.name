@@ -69,7 +69,15 @@ const ENTITIES: Readonly<Record<string, string>> = {
   '&quot;': '"',
   '&#x27;': "'",
 };
-const decode = (text: string) => text.replace(/&(?:amp|lt|gt|quot|#x27);/g, (e) => ENTITIES[e]!);
+/** react-dom's five, and the numeric ones the Markdown renderer's HTML writes (`&#39;`). */
+const decode = (text: string) =>
+  text.replace(/&(?:amp|lt|gt|quot|#x27|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (entity, dec, hex) =>
+    dec !== undefined
+      ? String.fromCodePoint(Number(dec))
+      : hex !== undefined
+        ? String.fromCodePoint(Number.parseInt(hex, 16))
+        : ENTITIES[entity]!,
+  );
 const squash = (text: string) => text.replace(/[\s ]+/g, ' ').trim();
 
 interface Open {
@@ -223,18 +231,42 @@ function wordsOf(text: string): string {
 /** Media documents and placements: alt text and captions a click doesn't edit (§5.4.2). */
 const LEFT_OUT = /(?:\.(?:cover|avatar|logo|ogImage)(?=[.[]|$)|\.media\[|^media(?=[.[]|$))/;
 
+/** One item marker the field's address needs, and whether it's the field's record. */
+interface Needed {
+  readonly address: string;
+  readonly record: boolean;
+}
+
 /** The item markers a field's address needs: each index's owner, and its record off the record's own page. */
-function itemsNeeded(segments: readonly AddressSegment[], workId: string | null): string[] {
-  const needed: string[] = [];
+function itemsNeeded(segments: readonly AddressSegment[], workId: string | null): Needed[] {
+  const needed: Needed[] = [];
   const [root, id] = segments;
   if ((RECORD_ROOTS as readonly string[]).includes(String(root)) && segments.length > 2) {
-    if (!(root === 'works' && id === workId)) needed.push(fieldAddress(root!, id!));
+    if (!(root === 'works' && id === workId)) {
+      needed.push({ address: fieldAddress(root!, id!), record: true });
+    }
   }
   for (let end = 1; end < segments.length; end += 1) {
-    if (typeof segments[end - 1] === 'number') needed.push(fieldAddress(...segments.slice(0, end)));
+    if (typeof segments[end - 1] === 'number') {
+      needed.push({ address: fieldAddress(...segments.slice(0, end)), record: false });
+    }
   }
   return needed;
 }
+
+/**
+ * Whether the item markers on and above a field give it `needed`: that very item, or, for a list
+ * item, an item marker inside it, whose address names it (a flattened list draws no element for
+ * its group). A record needs a marker of its own.
+ */
+const gives = (items: readonly string[], { address, record }: Needed) =>
+  items.some(
+    (item) =>
+      item === address ||
+      (!record &&
+        item.startsWith(address) &&
+        (item[address.length] === '.' || item[address.length] === '[')),
+  );
 
 const clip = (text: string) => (text.length > 60 ? `${text.slice(0, 57)}…` : text);
 
@@ -250,11 +282,22 @@ export function markProblems(
   const bare = runs
     .filter(({ fields }) => fields.length === 0)
     .map((run) => ({ text: run.text, words: wordsOf(run.text) }));
+  const count = (padded: string) => padded.trim().split(' ').length;
+  /** The fields the page shows in a marker of their own. */
+  const marked = new Set(markers.map(({ address }) => address));
   for (const item of checked) {
     const words = wordsOf(item.text);
     if (!words) continue;
     const short = words.replace(/ /g, '').length <= 3;
-    const hit = bare.find((run) => (short ? run.words === words : run.words.includes(words)));
+    // One or two words count only in a run of at most three words more, so a tag that is also a
+    // word of a paragraph never counts as shown there; three words or more count anywhere. And
+    // one or two words the page already shows in their own marker don't count again where they
+    // repeat: there they're the composition's own word, a Contact link or a Fig. 1.1.
+    if (count(words) <= 2 && marked.has(item.path)) continue;
+    const few = count(words) <= 2 ? count(words) + 3 : Number.POSITIVE_INFINITY;
+    const hit = bare.find((run) =>
+      short ? run.words === words : run.words.includes(words) && count(run.words) <= few,
+    );
     if (hit) {
       problems.push({
         kind: 'unmarked',
@@ -282,14 +325,14 @@ export function markProblems(
     }
     if (LEFT_OUT.test(marker.address)) continue;
     const missing = itemsNeeded(segments, page.workId).filter(
-      (needed) => !marker.items.includes(needed),
+      (needed) => !gives(marker.items, needed),
     );
     if (missing.length > 0) {
       problems.push({
         kind: 'no-item',
         address: marker.address,
         field,
-        detail: `no item marker for ${missing.join(', ')}`,
+        detail: `no item marker for ${missing.map(({ address }) => address).join(', ')}`,
       });
     }
     if (!item) {
@@ -301,9 +344,12 @@ export function markProblems(
       });
       continue;
     }
-    const head = wordsOf(item.text).trim().slice(0, 24).trim();
+    const value = wordsOf(item.text);
+    const head = value.trim().slice(0, 24).trim();
     const held = wordsOf(marker.text.join(' '));
-    if (head && !held.includes(head)) {
+    // It holds the value's first 24 characters, or its whole text starts the value, word for word
+    // (a thesis's first sentence, under 24 characters, set as the page's headline).
+    if (head && !held.includes(head) && !(held !== '' && value.startsWith(held))) {
       problems.push({
         kind: 'mismatch',
         address: marker.address,
