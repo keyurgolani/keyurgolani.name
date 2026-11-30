@@ -32,6 +32,8 @@ export interface EditMode {
   set(on: boolean): void;
   track(target: EditTarget | null): void;
   focus(target: EditTarget): void;
+  /** Shows `text` in every element marked with `field`, where each reads `was`; false, and none changed, otherwise. */
+  show(field: string, was: string, text: string): boolean;
   stop(): void;
 }
 
@@ -61,6 +63,23 @@ function locate(element: Element): { readonly target: EditTarget; readonly shown
 /** What `element` is for click to edit: the nearest field marker, its nearest item marker, and its section. */
 export function targetOf(element: Element): EditTarget | null {
   return locate(element)?.target ?? null;
+}
+
+/**
+ * The one text node an element's text is, through wrappers of one child each (`<h3><a>Atlas`),
+ * or null where its text is split, mixed with an element, or empty: there, showing a new text at
+ * once could only guess at what the composition would do, so the frame waits for its reload.
+ */
+export function textNodeFor(element: Element): Text | null {
+  let at: Node = element;
+  for (;;) {
+    const nodes = at.childNodes;
+    if (nodes.length !== 1) return null;
+    const only = nodes[0]!;
+    if (only.nodeType === 3) return (only as Text).data === '' ? null : (only as Text);
+    if (only.nodeType !== 1) return null;
+    at = only;
+  }
 }
 
 /** The piece a roving key moves to from `at` of `count`, or null for a key that moves nothing. */
@@ -301,10 +320,21 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
   win.addEventListener('scroll', onMove, { capture: true, passive: true });
   win.addEventListener('resize', onMove);
 
+  const show = (field: string, was: string, text: string) => {
+    // A field's address holds no quote or backslash (the protocol read it).
+    const marked = [...win.document.querySelectorAll(`[${FIELD_ATTRIBUTE}="${field}"]`)];
+    const nodes = marked.map(textNodeFor);
+    if (nodes.length === 0 || nodes.some((node) => node === null || node.data !== was))
+      return false;
+    for (const node of nodes) node!.data = text;
+    return true;
+  };
+
   return {
     set,
     track,
     focus,
+    show,
     stop() {
       set(false);
       untrack();

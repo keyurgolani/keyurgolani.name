@@ -14,9 +14,14 @@ export type SaveState =
   | { readonly kind: 'pending' }
   | { readonly kind: 'saving' }
   | { readonly kind: 'saved'; readonly version: number }
-  | { readonly kind: 'failed'; readonly reason: string };
+  /**
+   * `code`, where the save says: the store's error code (`validation_failed`), `network` for one
+   * that didn't reach it, `conflict` for another version saved first.
+   */
+  | { readonly kind: 'failed'; readonly reason: string; readonly code?: string };
 
-export type SaveResult = { ok: true; version: number } | { ok: false; reason: string };
+export type SaveResult =
+  { ok: true; version: number } | { ok: false; reason: string; code?: string };
 
 export interface Autosave {
   /** A change was committed: save after its kind's pause, or with the next run. */
@@ -76,7 +81,11 @@ export function createAutosave(options: {
       try {
         result = await options.run();
       } catch (error) {
-        result = { ok: false, reason: error instanceof Error ? error.message : String(error) };
+        result = {
+          ok: false,
+          reason: error instanceof Error ? error.message : String(error),
+          code: 'network',
+        };
       }
       failedLast = result !== null && !result.ok;
       options.onState(
@@ -84,7 +93,11 @@ export function createAutosave(options: {
           ? { kind: 'idle' }
           : result.ok
             ? { kind: 'saved', version: result.version }
-            : { kind: 'failed', reason: result.reason },
+            : {
+                kind: 'failed',
+                reason: result.reason,
+                ...(result.code === undefined ? {} : { code: result.code }),
+              },
       );
       running = null;
       if (again) {

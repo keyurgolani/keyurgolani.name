@@ -609,11 +609,15 @@ export function useOwnerStudio({
           setNotice(
             `Not saved: version ${result.theirs.version} was saved first. Your changes are kept.`,
           );
-        return { ok: false, reason: `version ${result.theirs.version} was saved first` };
+        return {
+          ok: false,
+          reason: `version ${result.theirs.version} was saved first`,
+          code: 'conflict',
+        };
       case 'failed':
         dispatch({ type: 'failed', error: result.message });
         if (!quiet) setNotice(`Not saved. ${result.message}`);
-        return { ok: false, reason: result.message };
+        return { ok: false, reason: result.message, code: result.code };
       case 'signed-out':
         return { ok: false, reason: 'the session ended' };
     }
@@ -656,17 +660,25 @@ export function useOwnerStudio({
           setNotice(
             `Not applied: version ${result.theirs.version} was saved first. Your changes are kept.`,
           );
-        return { ok: false, reason: `version ${result.theirs.version} was saved first` };
+        return {
+          ok: false,
+          reason: `version ${result.theirs.version} was saved first`,
+          code: 'conflict',
+        };
       }
       if (!quiet)
         setNotice(`Not applied: version ${result.theirs.version} was saved first. It shows now.`);
       await load(backend);
-      return { ok: false, reason: `version ${result.theirs.version} was saved first` };
+      return {
+        ok: false,
+        reason: `version ${result.theirs.version} was saved first`,
+        code: 'conflict',
+      };
     }
     if (result.kind === 'failed') {
       dispatch({ type: 'failed', error: result.message });
       if (!quiet) setNotice(`Not applied. ${result.message}`);
-      return { ok: false, reason: result.message };
+      return { ok: false, reason: result.message, code: result.code };
     }
     return { ok: false, reason: 'the session ended' };
   }
@@ -743,7 +755,11 @@ export function useOwnerStudio({
           `Started the draft, but not applied: version ${result.theirs.version} was saved first. It shows now.`,
         );
       await load(backend);
-      return { ok: false, reason: `version ${result.theirs.version} was saved first` };
+      return {
+        ok: false,
+        reason: `version ${result.theirs.version} was saved first`,
+        code: 'conflict',
+      };
     }
     if (result.kind === 'failed') {
       dispatch({ type: 'saved', draft: started.draft });
@@ -751,7 +767,7 @@ export function useOwnerStudio({
         setNotice(
           `Started the draft as version ${started.draft.version}, but the appearance wasn't applied. ${result.message}`,
         );
-      return { ok: false, reason: result.message };
+      return { ok: false, reason: result.message, code: result.code };
     }
     return { ok: false, reason: 'the session ended' };
   }
@@ -820,12 +836,16 @@ export function useOwnerStudio({
         // Another tab saved over the draft as it started: the same conflict a save meets.
         dispatch({ type: 'saved', draft: started.draft });
         dispatch({ type: 'conflicted', theirs: result.theirs });
-        return { ok: false, reason: `version ${result.theirs.version} was saved first` };
+        return {
+          ok: false,
+          reason: `version ${result.theirs.version} was saved first`,
+          code: 'conflict',
+        };
       case 'failed':
         // The draft started; the text is still unsaved, and the next run saves it over it.
         dispatch({ type: 'saved', draft: started.draft });
         dispatch({ type: 'failed', error: result.message });
-        return { ok: false, reason: result.message };
+        return { ok: false, reason: result.message, code: result.code };
       case 'signed-out':
         return { ok: false, reason: 'the session ended' };
     }

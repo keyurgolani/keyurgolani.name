@@ -167,6 +167,8 @@ export interface PreviewSurfaceHandle {
   track(target: EditTarget | null): boolean;
   /** In edit mode, focuses the first piece with `target`'s field in the frame. */
   focusTarget(target: EditTarget): boolean;
+  /** Shows a committed text in the frame at once: true once the frame says it did. */
+  show(change: ShowChange): Promise<boolean>;
 }
 
 /** How many in-place switches a frame takes a second at most: about 6 full repaints, the photosensitivity ceiling. */
@@ -206,12 +208,24 @@ export interface FramePick {
   readonly via: 'pointer' | 'keyboard';
 }
 
-/** What a frame's edit mode lets Studio do: follow a piece with the outline, and focus one. */
+/** A committed text the frame shows at once: its field, what the frame shows there, and the new text. */
+export interface ShowChange {
+  readonly field: string;
+  readonly was: string;
+  readonly text: string;
+}
+
+/** What a frame's edit mode lets Studio do: follow a piece with the outline, focus one, show text. */
 export interface EditControls {
   /** Follows `target` with the labelled outline, or stops, with null. */
   track(target: EditTarget | null): boolean;
   /** Focuses the first piece with `target`'s field in the frame. */
   focusTarget(target: EditTarget): boolean;
+  /**
+   * Shows a committed text in the frame at once (the owner's decision, §5.4.2): true once the
+   * frame says it did; false when it can't, takes over a second, or loads meanwhile.
+   */
+  show(change: ShowChange): Promise<boolean>;
 }
 
 /**
@@ -227,7 +241,7 @@ export interface EditBridge {
   readonly controls?: Ref<EditControls>;
 }
 
-type EditSend = <K extends 'edit' | 'track' | 'focus'>(
+type EditSend = <K extends 'edit' | 'track' | 'focus' | 'show'>(
   type: K,
   payload: ToFramePayload<K>,
 ) => boolean;
@@ -248,9 +262,17 @@ export function createEditLink(options: {
   /** The frame's scale, and its offset in the stage. */
   readonly place: () => { readonly scale: number; readonly x: number; readonly y: number };
   readonly outline: (box: StageBox | null) => void;
+  /** How long a `show` waits for the frame's answer, in milliseconds. */
+  readonly showTimeout?: number;
 }) {
-  const { send, bridge, place, outline } = options;
+  const { send, bridge, place, outline, showTimeout = 1000 } = options;
   let tracked: EditTarget | null = null;
+  /** The shows waiting for the frame's answer, each by its field, the oldest first. */
+  const asked: Array<{ field: string; answer: (ok: boolean) => void }> = [];
+  const answer = (index: number, ok: boolean) => {
+    const [waiting] = asked.splice(index, 1);
+    waiting?.answer(ok);
+  };
   const toStage = (rect: Rect): StageBox => {
     const { scale, x, y } = place();
     return {
@@ -263,6 +285,8 @@ export function createEditLink(options: {
   return {
     /** The frame's document loaded: edit mode goes to it again, and the old outline goes. */
     ready() {
+      // A show still waiting is answered no: the new document shows the saved text.
+      while (asked.length > 0) answer(0, false);
       outline(null);
       const edit = bridge();
       if (!edit) return;
@@ -294,6 +318,24 @@ export function createEditLink(options: {
     },
     focus(target: EditTarget): boolean {
       return send('focus', { target });
+    },
+    show(change: ShowChange): Promise<boolean> {
+      return new Promise<boolean>((resolve) => {
+        if (!send('show', change)) {
+          resolve(false);
+          return;
+        }
+        const waiting = { field: change.field, answer: resolve };
+        asked.push(waiting);
+        setTimeout(() => {
+          const at = asked.indexOf(waiting);
+          if (at >= 0) answer(at, false);
+        }, showTimeout);
+      });
+    },
+    shown({ field, ok }: ToStudioPayload<'shown'>) {
+      const at = asked.findIndex((waiting) => waiting.field === field);
+      if (at >= 0) answer(at, ok);
     },
   };
 }
@@ -582,6 +624,7 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
               picked: (payload) => editLink.current?.picked(payload),
               focused: (payload) => editLink.current?.focused(payload),
               box: (payload) => editLink.current?.box(payload),
+              shown: (payload) => editLink.current?.shown(payload),
               status: ({ state }) => {
                 if (state === 'ready') settle('ready');
                 else if (state === 'version_mismatch') settle('outdated');
@@ -729,6 +772,7 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
       },
       track: (target) => editLink.current?.track(target) ?? false,
       focusTarget: (target) => editLink.current?.focus(target) ?? false,
+      show: (change) => editLink.current?.show(change) ?? Promise.resolve(false),
     }),
     [],
   );
@@ -744,6 +788,7 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
     () => ({
       track: (target) => editLink.current?.track(target) ?? false,
       focusTarget: (target) => editLink.current?.focus(target) ?? false,
+      show: (change) => editLink.current?.show(change) ?? Promise.resolve(false),
     }),
     [],
   );

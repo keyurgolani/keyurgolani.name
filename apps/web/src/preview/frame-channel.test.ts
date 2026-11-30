@@ -1291,13 +1291,15 @@ test("a local or a sample frame drops edit, track and focus as type: they are a 
     send(port, 'edit', { on: true });
     send(port, 'track', { target: { section: 'about' } });
     send(port, 'focus', { target: { section: 'about' } });
-    await until(() => drops.length >= 3, `${options.mode} drops`);
+    send(port, 'show', { field: 'identity.name', was: 'a', text: 'b' });
+    await until(() => drops.length >= 4, `${options.mode} drops`);
     assert.deepEqual(
       reasons(drops),
       [
         ['type', 'edit'],
         ['type', 'track'],
         ['type', 'focus'],
+        ['type', 'show'],
       ],
       options.mode,
     );

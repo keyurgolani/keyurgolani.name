@@ -52,6 +52,8 @@ export interface StudioChannelEvents {
   readonly focused?: (payload: ToStudioPayload<'focused'>) => void;
   /** The tracked piece's box, at most BOXES_PER_SECOND a second. */
   readonly box?: (payload: ToStudioPayload<'box'>) => void;
+  /** Whether a `show` changed what the frame shows (the owner's Show at once). */
+  readonly shown?: (payload: ToStudioPayload<'shown'>) => void;
   /** A handshake opened the channel (true), or a load, a reset, or close() closed it (false). */
   readonly connection?: (connected: boolean) => void;
 }
@@ -199,6 +201,8 @@ export function openStudioChannel(options: StudioChannelOptions): StudioChannel 
       case 'box':
         if (!within(boxedAt, BOXES_PER_SECOND)) return drop('rate', 'box');
         return on.box?.(message.payload);
+      case 'shown':
+        return on.shown?.(message.payload);
     }
   };
 

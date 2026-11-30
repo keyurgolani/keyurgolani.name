@@ -216,6 +216,9 @@ export const PICKED_TEXT = 200;
 /** How many `box` messages the frame sends a second while Studio tracks a piece. */
 export const BOXES_PER_SECOND = 10;
 
+/** The longest text a `show` carries, in each of its strings: a field's text as the frame shows it. */
+export const SHOWN_TEXT = 8 * KIB;
+
 /** A document a local frame renders, as #4 reads one: its file name, format, and text. */
 const SourceDocument = z
   .object({
@@ -293,6 +296,8 @@ export const TO_STUDIO = {
   focused: z.object({ target: Target, rect: RectSchema }).strict(),
   /** Where the piece Studio tracks is now, at most BOXES_PER_SECOND a second, or null once it's gone. */
   box: z.object({ target: Target, rect: RectSchema.nullable() }).strict(),
+  /** Whether a `show` changed what the frame shows: true, or false and nothing changed. */
+  shown: z.object({ field: Address, ok: z.boolean() }).strict(),
 } as const;
 
 /** A pack's id, as a boundary's data attribute names it. */
@@ -379,6 +384,18 @@ export const TO_FRAME = {
   track: z.object({ target: Target.nullable() }).strict(),
   /** Focus the first piece with `target`'s field. */
   focus: z.object({ target: Target }).strict(),
+  /**
+   * Committed text shown at once (the owner's decision, 2026-11-29; §5.4.2): every element
+   * marked with `field` takes `text`, where each reads exactly `was` as one text node; else none
+   * changes. The frame's next load shows the saved text, which always wins.
+   */
+  show: z
+    .object({
+      field: Address,
+      was: z.string().max(SHOWN_TEXT),
+      text: z.string().max(SHOWN_TEXT),
+    })
+    .strict(),
 } as const;
 
 /** The types only a local frame takes. */
@@ -388,7 +405,7 @@ export const LOCAL_ONLY: ReadonlySet<string> = new Set(['document', 'asset']);
 export const SAMPLE_ONLY: ReadonlySet<string> = new Set(['motion']);
 
 /** The types only a grant's frame takes: click to edit is the owner's, never Demo's (§5.7). */
-export const GRANT_ONLY: ReadonlySet<string> = new Set(['edit', 'track', 'focus']);
+export const GRANT_ONLY: ReadonlySet<string> = new Set(['edit', 'track', 'focus', 'show']);
 
 type Table = Readonly<Record<string, z.ZodTypeAny>>;
 export type ToStudioType = keyof typeof TO_STUDIO;

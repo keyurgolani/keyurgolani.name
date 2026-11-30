@@ -93,6 +93,8 @@ const VALID = {
   },
   focused: { target: { section: 'about' }, rect: { x: 0, y: 0, width: 390, height: 600 } },
   box: { target: { item: 'links[0]' }, rect: null },
+  show: { field: 'identity.tagline', was: 'Draws calm maps.', text: 'Draws calm charts.' },
+  shown: { field: 'identity.tagline', ok: true },
 } as const;
 
 /** A payload the type's schema refuses, by type. */
@@ -133,6 +135,8 @@ const INVALID: Record<string, unknown> = {
   },
   focused: { target: { section: 'Not An Id' }, rect: { x: 0, y: 0, width: 1, height: 1 } },
   box: { target: { field: 'identity.name' }, rect: { x: 0, y: 0, width: -1, height: 1 } },
+  show: { field: 'identity.__proto__', was: 'a', text: 'b' },
+  shown: { field: 'identity.tagline', ok: 'yes' },
 };
 
 const TABLES: ReadonlyArray<readonly [string, Readonly<Record<string, z.ZodTypeAny>>]> = [
@@ -422,6 +426,22 @@ test("click to edit's messages (Studio v1.1, §5.4.2): a target names a field, a
   assert.equal(read('track', { target: null }, TO_FRAME), 'read', 'track null stops tracking');
   assert.equal(read('box', { target: { section: 'about' }, rect }, TO_STUDIO), 'read');
   assert.equal(read('focus', { target: null }, TO_FRAME), 'payload');
-  assert.deepEqual([...GRANT_ONLY].sort(), ['edit', 'focus', 'track']);
+  assert.deepEqual([...GRANT_ONLY].sort(), ['edit', 'focus', 'show', 'track']);
   assert.equal(BOXES_PER_SECOND, 10);
+});
+
+test("show and shown (the owner's Show at once): a field's text, what the frame showed and what it shows next, each at most 8 KiB", () => {
+  const read = (type: string, payload: unknown, table: typeof TO_FRAME | typeof TO_STUDIO) => {
+    const result = readMessage(message(type, payload), table);
+    return result.ok ? 'read' : result.reason;
+  };
+  const show = (was: string, text: string) =>
+    read('show', { field: 'identity.tagline', was, text }, TO_FRAME);
+  assert.equal(show('x'.repeat(8 * KIB), 'y'.repeat(8 * KIB)), 'read');
+  assert.equal(show('x'.repeat(8 * KIB + 1), 'y'), 'payload');
+  assert.equal(show('x', 'y'.repeat(8 * KIB + 1)), 'payload');
+  assert.equal(show('', ''), 'read');
+  assert.equal(read('show', { field: 'works.title', was: 'a', text: 'b' }, TO_FRAME), 'payload');
+  assert.equal(read('shown', { field: 'identity.tagline', ok: false }, TO_STUDIO), 'read');
+  assert.equal(read('shown', { field: 'works[a].title', ok: true }, TO_STUDIO), 'read');
 });

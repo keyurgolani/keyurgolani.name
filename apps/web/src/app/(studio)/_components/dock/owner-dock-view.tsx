@@ -11,13 +11,19 @@ import {
   type SaveState,
 } from '~/lib/studio/autosave';
 import { isOwnerBackend } from '~/lib/studio/backend';
-import { fileNameOf, namesIn, type DocumentName } from '~/lib/studio/documents';
+import {
+  fileNameOf,
+  namesIn,
+  type DocumentName,
+  type SourceDocument,
+} from '~/lib/studio/documents';
 import { blockingCount, draftFindings } from '~/lib/studio/publication';
 import { readLocks, writeLocks } from '~/lib/studio/locks';
 import { rollLook, rolledLine } from '~/lib/studio/roll';
 import { contentFragment, contentRoute, drawerEntries } from '~/lib/studio/drawer';
-import { fieldGroups, readDocument } from '~/lib/studio/fields';
+import { fieldGroups, readDocument, valueAt } from '~/lib/studio/fields';
 import { addressPointer, commitInPlace, fieldLabel, pickAction } from '~/lib/studio/in-place';
+import { shownChange } from '~/lib/studio/show-at-once';
 import type { EditTarget } from '~/preview/protocol';
 import { sectionFor } from '~/lib/studio/sections';
 import { siteName } from '~/lib/studio/site-name';
@@ -186,10 +192,18 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   const latestVersion = useRef<number | null>(null);
   // How the last run went, read as it ends: a Look change it failed to save is still unsaved.
   const lastRun = useRef<SaveState['kind']>('idle');
+  // Committed text shows at once (the owner's decision, §5.4.2): what the frame shows at each
+  // address since its last load, the saved text the frame rendered then, and the saved text now.
+  const shownText = useRef(new Map<string, string>());
+  const renderedText = useRef<unknown>(null);
+  const savedPortfolio = useRef<SourceDocument | null>(null);
+  /** What a failed save that the store refused does to text shown at once: puts the saved back. */
+  const restoreShown = useRef<() => void>(() => {});
   useLayoutEffect(() => {
     latestEdits.current = shown ? [...shown.edits] : [];
     latestSave.current = saveLook;
     latestVersion.current = session.draft?.version ?? null;
+    savedPortfolio.current = session.draft?.documents.portfolio ?? null;
   });
   // Made once the page runs, so only events and effects reach it, never a render.
   const autosave = useRef<Autosave | null>(null);
@@ -204,6 +218,10 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         const words = saveStateWords(next);
         if (next.kind === 'failed')
           setAlert({ text: words.announce ?? '', version: latestVersion.current });
+        // A conflict, or a save the store refused, puts the saved text back where the frame shows
+        // text at once; a save that didn't reach the store keeps it, the bar saying Not saved.
+        if (next.kind === 'failed' && next.code !== undefined && next.code !== 'network')
+          restoreShown.current();
         if (next.kind === 'saved') {
           setAlert({ text: '', version: null });
           if (words.announce) setNotice(words.announce);
@@ -258,16 +276,25 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   const savedKey = session.draft ? `${session.draft.draftId}:${session.draft.version}` : null;
   const [seenKey, setSeenKey] = useState(savedKey);
   const [updating, setUpdating] = useState(false);
+  // Whether every text change since the frame's last load showed at once: its save then needs no cue.
+  const [allShown, setAllShown] = useState(false);
   if (seenKey !== savedKey) {
     setSeenKey(savedKey);
-    if (session.draft && ownSave(session.draft) === 'text') setUpdating(true);
+    if (session.draft && ownSave(session.draft) === 'text' && !allShown) setUpdating(true);
   }
   // Click to edit (Studio v1.1, §5.4.2): after a keyboard pick's Done, focus goes back to the
   // piece once the frame's next document is there.
   const editControls = useRef<EditControls | null>(null);
   const refocus = useRef<EditTarget | null>(null);
+  /** The committed-text hook as this render has it (showStep, below). */
+  const textStepped = useRef<(name: DocumentName, before: string, after: string) => void>(() => {});
   const frameSettled = useCallback(() => {
     setUpdating(false);
+    setAllShown(false);
+    // The reload wins: what showed at once is the saved text now, or gone.
+    shownText.current.clear();
+    const saved = savedPortfolio.current ? readDocument(savedPortfolio.current) : null;
+    renderedText.current = saved?.ok ? saved.data : null;
     const target = refocus.current;
     refocus.current = null;
     if (target) editControls.current?.focusTarget(target);
@@ -324,6 +351,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       edit(name, sourceText);
       autosave.current?.schedule('text');
     },
+    onTextStep: (name, before, after) => textStepped.current(name, before, after),
   });
   // The shortcut reaches the timeline as this render has it.
   const stepping = useRef(timeline);
@@ -439,6 +467,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
 
   /** A text edit: `step` for a whole Undo step at once (a list's add, remove or move). */
   const editText = (name: DocumentName, sourceText: string, step = false) => {
+    // Typing isn't shown at once: its save shows the cue, until a step shows it.
+    if (!step) setAllShown(false);
     timeline.edited(name, sourceText, step);
     edit(name, sourceText);
     autosave.current?.schedule('text');
@@ -575,6 +605,61 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       setEditError(null);
     }
   }
+  /** The text at `address` in `data`, or null where it holds none. */
+  const textAt = (data: unknown, address: string): string | null => {
+    const pointer = addressPointer(address, data);
+    const value = pointer === null ? undefined : valueAt(data, pointer);
+    return typeof value === 'string' ? value : null;
+  };
+  /** A committed text step: shown in the frame at once where it's one plain-text field, else the cue. */
+  const showStep = (name: DocumentName, before: string, after: string) => {
+    const format = session.local?.portfolio.format;
+    if (name !== 'portfolio' || !editOn || !format) return;
+    const from = readDocument({ format, sourceText: before });
+    const to = readDocument({ format, sourceText: after });
+    if (!from.ok || !to.ok) return;
+    const change = shownChange({
+      before: from.data,
+      after: to.data,
+      shape: content,
+      showing: (address) => shownText.current.get(address) ?? textAt(renderedText.current, address),
+    });
+    if (!change) {
+      setAllShown(false);
+      return;
+    }
+    void (editControls.current?.show(change) ?? Promise.resolve(false)).then((ok) => {
+      if (ok) {
+        shownText.current.set(change.field, change.text);
+        setAllShown(true);
+        setUpdating(false);
+      } else {
+        setAllShown(false);
+        setUpdating(true);
+      }
+    });
+  };
+  const restore = () => {
+    const saved = savedPortfolio.current ? readDocument(savedPortfolio.current) : null;
+    if (!saved?.ok) return;
+    for (const [field, text] of [...shownText.current]) {
+      const value = textAt(saved.data, field);
+      if (value === null || value === text) continue;
+      void (
+        editControls.current?.show({ field, was: text, text: value }) ?? Promise.resolve(false)
+      ).then((ok) => {
+        if (ok) shownText.current.set(field, value);
+        else {
+          shownText.current.delete(field);
+          setUpdating(true);
+        }
+      });
+    }
+  };
+  useLayoutEffect(() => {
+    textStepped.current = showStep;
+    restoreShown.current = restore;
+  });
   const editBridge: EditBridge = {
     on: editOn,
     label: editing?.label ?? null,

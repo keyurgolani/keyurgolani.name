@@ -673,6 +673,11 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
         return edit?.track(message.payload.target);
       case 'focus':
         return edit?.focus(message.payload.target);
+      case 'show': {
+        const { field, was, text } = message.payload;
+        send('shown', { field, ok: edit?.show(field, was, text) ?? false });
+        return;
+      }
     }
   };
 

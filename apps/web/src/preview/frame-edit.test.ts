@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { BOXES_PER_SECOND } from './protocol';
-import { nextPiece, startEditMode, targetOf } from './frame-edit';
+import { nextPiece, startEditMode, targetOf, textNodeFor } from './frame-edit';
 import { el, FakeDocument, type FakeElement } from './test-support/fake-dom';
 
 // The frame's edit mode (Studio v1.1, §5.4.2), against a stand-in window and document: what a
@@ -329,4 +329,41 @@ test("the pieces a page doesn't show (a closed popover's, a hidden span's) are n
   assert.equal(document.activeElement, label, 'nothing shown before it');
   key('ArrowDown');
   assert.notEqual(document.activeElement, tagline);
+});
+
+test("textNodeFor: the one text node an element's text is, through single wrappers; none for split text, an empty element, or an image beside the text", () => {
+  const h1 = el('h1', {}, 'Rowan Ito');
+  assert.equal(textNodeFor(h1 as unknown as Element), h1.nodes[0]);
+  const a = el('a', { href: '/x' }, 'Atlas');
+  const h3 = el('h3', {}, a);
+  assert.equal(textNodeFor(h3 as unknown as Element), a.nodes[0]);
+  assert.equal(textNodeFor(el('p', {}, 'Rowan ', el('b', {}, 'Ito')) as unknown as Element), null);
+  assert.equal(textNodeFor(el('p') as unknown as Element), null);
+  assert.equal(
+    textNodeFor(el('span', {}, el('img', { src: '/a.png' }), 'Atlas') as unknown as Element),
+    null,
+  );
+});
+
+test('show swaps the text of every element marked with the field, all or nothing, where each reads exactly what Studio last knew', (t) => {
+  const { mode, name, tagline, document } = setup(t);
+  // A second place the name shows, as a footer's.
+  const footer = el('b', { 'data-studio-field': 'identity.name' }, 'Rowan Ito');
+  document.root.append(footer);
+  footer.document = document;
+  mode.set(true);
+  assert.equal(mode.show('identity.name', 'Rowan Ito', 'Rowan Itō'), true);
+  assert.equal(name.textContent, 'Rowan Itō');
+  assert.equal(footer.textContent, 'Rowan Itō');
+  // What the frame shows isn't what Studio knew: nothing changes.
+  assert.equal(mode.show('identity.name', 'Someone else', 'X'), false);
+  assert.equal(name.textContent, 'Rowan Itō');
+  // One place reads it split: none changes.
+  footer.text = '';
+  footer.append(el('i', {}, 'Rowan'), ' Itō');
+  assert.equal(mode.show('identity.name', 'Rowan Itō', 'R. Itō'), false);
+  assert.equal(name.textContent, 'Rowan Itō');
+  // Split text of its own (the tagline's <b>), and no element at all, show nothing.
+  assert.equal(mode.show('identity.tagline', tagline.textContent, 'Charts'), false);
+  assert.equal(mode.show('identity.pronouns', '', 'they/them'), false);
 });

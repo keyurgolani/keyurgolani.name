@@ -401,3 +401,214 @@ test(
     await expect(page.locator('.studio-inplace')).toHaveCount(0);
   },
 );
+
+// ---------------------------------------------------------------- committed text shows at once
+
+/** The "Updating the preview…" cue over the frame. */
+const cue = (page: Page) => page.locator('.studio-dock-shell__updating');
+
+/** Holds every new grant mint, so the frame keeps its document until the test lets it go. */
+async function holdReloads(page: Page) {
+  const held: Array<() => Promise<void>> = [];
+  let released = false;
+  await page.route('**/api/studio/preview.grant.mint', async (route) => {
+    if (released) await route.continue();
+    else held.push(() => route.continue());
+  });
+  return async () => {
+    released = true;
+    for (const go of held.splice(0)) await go();
+  };
+}
+
+test(
+  'after Done the frame shows the new text within 300 ms',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Quick');
+    const frame = await grantFrame(page);
+    await pickInFrame(page, 'identity.tagline');
+    const editor = inPlaceEditor(page, 'Tagline');
+    await editor.getByRole('textbox', { name: 'Tagline' }).fill('Draws calm charts.');
+    // The frame notes when every tagline reads the new text, by the clock both windows share.
+    await frame.evaluate(() => {
+      const pieces = [...document.querySelectorAll('[data-studio-field="identity.tagline"]')];
+      const done = () => pieces.every((piece) => piece.textContent === 'Draws calm charts.');
+      const observer = new MutationObserver(() => {
+        if (!done()) return;
+        (window as unknown as { shownAt?: number }).shownAt = Date.now();
+        observer.disconnect();
+      });
+      for (const piece of pieces)
+        observer.observe(piece, { characterData: true, subtree: true, childList: true });
+    });
+    const clicked = await page.evaluate(() => {
+      const button = [
+        ...document.querySelectorAll<HTMLButtonElement>('.studio-inplace button'),
+      ].find((each) => each.textContent === 'Done')!;
+      const at = Date.now();
+      button.click();
+      return at;
+    });
+    await expect
+      .poll(() => frame.evaluate(() => (window as unknown as { shownAt?: number }).shownAt ?? null))
+      .not.toBeNull();
+    const shownAt = await frame.evaluate(
+      () => (window as unknown as { shownAt?: number }).shownAt!,
+    );
+    expect(shownAt - clicked).toBeLessThan(300);
+  },
+);
+
+test(
+  'a drawer field left shows its text at once in the frame, where the field is marked',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Drawer');
+    const release = await holdReloads(page);
+    await openEntry(page, 'You');
+    const field = contentDrawer(page).getByLabel('Tagline', { exact: true });
+    await field.fill('Draws the coast.');
+    await field.press('Tab');
+    // Before any reload: the mint is held.
+    await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws the coast.');
+    await release();
+  },
+);
+
+test(
+  'Done then Undo before the reload shows the old text at once, and the reload agrees',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Back');
+    const release = await holdReloads(page);
+    await pickInFrame(page, 'identity.tagline');
+    const editor = inPlaceEditor(page, 'Tagline');
+    await editor.getByRole('textbox', { name: 'Tagline' }).fill('Draws calm charts.');
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws calm charts.');
+    await undo(page).click();
+    await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws calm maps.');
+    await holds(page, '  tagline: Draws calm maps.\n');
+    await release();
+    await expect(stage(page)).toHaveAttribute('data-phase', 'ready');
+    await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws calm maps.');
+  },
+);
+
+test(
+  'two quick Dones on different fields both show at once and both survive the reload',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Twice');
+    // No reload until both show: each must show at once.
+    const release = await holdReloads(page);
+    for (const [address, label, text] of [
+      ['identity.tagline', 'Tagline', 'Draws calm charts.'],
+      ['works[atlas].highlights[1]', 'Highlights, line 2', 'Kept it going'],
+    ] as const) {
+      await pickInFrame(page, address);
+      const editor = inPlaceEditor(page, label);
+      await editor.getByRole('textbox', { name: label }).fill(text);
+      await editor.getByRole('button', { name: 'Done' }).click();
+      await expect(framePiece(page, address)).toHaveText(text);
+    }
+    await holds(page, '  tagline: Draws calm charts.\n');
+    await holds(page, '[Shipped it, Kept it going]');
+    await release();
+    await page.reload();
+    await grantFrame(page);
+    await expect(stage(page)).toHaveAttribute('data-phase', 'ready');
+    await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws calm charts.');
+    await expect(framePiece(page, 'works[atlas].highlights[1]')).toHaveText('Kept it going');
+  },
+);
+
+test(
+  'a Done the store refuses puts the saved text back; one that fails to reach it keeps the new text, Not saved in the bar',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Refused');
+    await page.route('**/api/studio/draft.save', (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ok: false,
+          error: { code: 'validation_failed', message: 'Refused.' },
+        }),
+      }),
+    );
+    await pickInFrame(page, 'identity.tagline');
+    let editor = inPlaceEditor(page, 'Tagline');
+    await editor.getByRole('textbox', { name: 'Tagline' }).fill('Draws refused maps.');
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws calm maps.');
+    await page.unroute('**/api/studio/draft.save');
+    await page.route('**/api/studio/draft.save', (route) => route.abort());
+    await undo(page).click();
+    await pickInFrame(page, 'identity.tagline');
+    editor = inPlaceEditor(page, 'Tagline');
+    await editor.getByRole('textbox', { name: 'Tagline' }).fill('Draws offline maps.');
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(saveState(page)).toContainText('Not saved');
+    await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws offline maps.');
+  },
+);
+
+test(
+  'a marked element whose text is split shows the cue, never a flattened guess',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Split');
+    const frame = await grantFrame(page);
+    await frame.evaluate(() => {
+      for (const piece of document.querySelectorAll('[data-studio-field="identity.tagline"]')) {
+        const text = piece.textContent ?? '';
+        piece.innerHTML = `${text.slice(0, 5)}<b>${text.slice(5)}</b>`;
+      }
+    });
+    await pickInFrame(page, 'identity.tagline');
+    const editor = inPlaceEditor(page, 'Tagline');
+    await editor.getByRole('textbox', { name: 'Tagline' }).fill('Draws calm charts.');
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(cue(page)).toBeVisible();
+    // Nothing flattened: the split stays until the reload.
+    expect(await frame.locator('[data-studio-field="identity.tagline"] b').count()).toBeGreaterThan(
+      0,
+    );
+  },
+);
+
+test(
+  'a Markdown field waits for the reload with the cue, and never shows its Markdown raw',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Wait');
+    const release = await holdReloads(page);
+    await pickInFrame(page, 'sections[about].body');
+    const editor = inPlaceEditor(page, 'Body');
+    const field = editor.getByRole('textbox', { name: 'Body' });
+    await field.fill('Some *other* words.');
+    await field.press('Control+Enter');
+    await holds(page, 'Some *other* words.');
+    await expect(cue(page)).toBeVisible();
+    await expect(framePiece(page, 'sections[about].body')).not.toContainText('*');
+    await expect(framePiece(page, 'sections[about].body')).toContainText('Some bold words.');
+    await release();
+    await expect(framePiece(page, 'sections[about].body')).toContainText('Some other words.');
+  },
+);
+
+test("a list's move waits for the reload", { annotation: [STUDIO] }, async ({ page, app }) => {
+  await open(page, app, 'Rowan Move');
+  const release = await holdReloads(page);
+  await openEntry(page, 'You');
+  const links = listIn(page, 'Links');
+  await links.getByRole('button', { name: 'Move Code down' }).click();
+  await holds(page, '  - platform: website\n');
+  // The frame still shows the links where they were.
+  await expect(framePiece(page, 'links[0].label')).toHaveText('Code');
+  await release();
+  await expect(framePiece(page, 'links[0].label')).toHaveText('Notes');
+});

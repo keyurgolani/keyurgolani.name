@@ -182,3 +182,34 @@ test("the tracked piece's outline carries its label as its tag, in the stage's c
   assert.equal(top.includes('preview-surface__tag'), false);
   assert.ok(top.includes('data-tag="below"'), top);
 });
+
+test("show resolves with the frame's shown, and false on a timeout or a load meanwhile (the owner's Show at once)", async () => {
+  const sent: Array<[string, unknown]> = [];
+  const link = createEditLink({
+    send: (type, payload) => {
+      sent.push([type, payload]);
+      return true;
+    },
+    bridge: () => ({ on: true, label: null, onPick: () => {}, onFocused: () => {} }),
+    place: () => ({ scale: 1, x: 0, y: 0 }),
+    outline: () => {},
+    showTimeout: 30,
+  });
+  const change = { field: 'identity.tagline', was: 'Maps', text: 'Charts' };
+  const answered = link.show(change);
+  assert.deepEqual(sent.at(-1), ['show', change]);
+  link.shown({ field: 'identity.tagline', ok: true });
+  assert.equal(await answered, true);
+  const refused = link.show(change);
+  link.shown({ field: 'identity.tagline', ok: false });
+  assert.equal(await refused, false);
+  // No answer within the timeout, or a load before one: false.
+  assert.equal(await link.show(change), false);
+  const loading = link.show(change);
+  link.ready();
+  assert.equal(await loading, false);
+  // An answer for another field answers nothing here.
+  const other = link.show(change);
+  link.shown({ field: 'identity.name', ok: true });
+  assert.equal(await other, false);
+});

@@ -28,10 +28,21 @@ export interface FakeRect {
   height: number;
 }
 
-export class FakeElement {
+/** A text node: its data, which a test or the frame may set. */
+export class FakeText {
+  readonly nodeType = 3;
   parent: FakeElement | null = null;
-  /** Its child elements and text, in order. */
-  readonly nodes: Array<FakeElement | string> = [];
+  constructor(public data: string) {}
+  get textContent(): string {
+    return this.data;
+  }
+}
+
+export class FakeElement {
+  readonly nodeType = 1;
+  parent: FakeElement | null = null;
+  /** Its child elements and text nodes, in order. */
+  readonly nodes: Array<FakeElement | FakeText> = [];
   readonly attributes = new Map<string, string>();
   readonly style: Record<string, string> = { outline: '', outlineOffset: '' };
   rect: FakeRect = { x: 0, y: 0, width: 100, height: 20 };
@@ -46,27 +57,34 @@ export class FakeElement {
     for (const [name, value] of Object.entries(attributes)) this.attributes.set(name, value);
   }
   get children(): FakeElement[] {
-    return this.nodes.filter((node): node is FakeElement => typeof node !== 'string');
+    return this.nodes.filter((node): node is FakeElement => node instanceof FakeElement);
+  }
+  get childNodes(): Array<FakeElement | FakeText> {
+    return [...this.nodes];
   }
   /** Its own text; set, it replaces its own text with one run, before its child elements. */
   get text(): string {
-    return this.nodes.filter((node) => typeof node === 'string').join('');
+    return this.nodes
+      .filter((node): node is FakeText => node instanceof FakeText)
+      .map(({ data }) => data)
+      .join('');
   }
   set text(value: string) {
     const elements = this.children;
     this.nodes.length = 0;
-    this.nodes.push(value, ...elements);
+    this.append(value, ...elements);
   }
   get isConnected(): boolean {
     return this.connected && (this.parent === null || this.parent.isConnected);
   }
   get textContent(): string {
-    return this.nodes.map((node) => (typeof node === 'string' ? node : node.textContent)).join('');
+    return this.nodes.map((node) => node.textContent).join('');
   }
-  append(...nodes: Array<FakeElement | string>): this {
+  append(...nodes: Array<FakeElement | FakeText | string>): this {
     for (const node of nodes) {
-      if (typeof node !== 'string') node.parent = this;
-      this.nodes.push(node);
+      const child = typeof node === 'string' ? new FakeText(node) : node;
+      child.parent = this;
+      this.nodes.push(child);
     }
     return this;
   }

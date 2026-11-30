@@ -51,6 +51,7 @@ export function useTimeline({
   putText,
   resetKey = 0,
   textLocked = false,
+  onTextStep,
 }: {
   /** Whether Undo and Redo may act: the draft editable, a section that shows what they change. */
   enabled: boolean;
@@ -72,6 +73,11 @@ export function useTimeline({
   resetKey?: string | number;
   /** Whether the text is read-only now (Demo's reference): Undo and Redo leave a text step be. */
   textLocked?: boolean;
+  /**
+   * Each committed text step, and each text step Undo or Redo puts back, as it's made: what the
+   * document's text was and is (the owner's Show at once, §5.4.2).
+   */
+  onTextStep?: (name: DocumentName, before: string, after: string) => void;
 }): TimelineControls {
   const [timeline, setTimeline] = useState<Timeline>(EMPTY_TIMELINE);
   // The text each document holds now, kept in step with every edit as it's made, before React
@@ -84,6 +90,11 @@ export function useTimeline({
   });
   // What the focused editor's text was when focus came: a step starts from it.
   const snapshot = useRef<{ name: DocumentName; text: string } | null>(null);
+  // The step hook as this render has it, for the callbacks below.
+  const stepHook = useRef(onTextStep);
+  useLayoutEffect(() => {
+    stepHook.current = onTextStep;
+  });
 
   // A Look pick is a step when the Look's history gains an entry; a move this timeline made
   // isn't one. A history that resets (another tab's version) clears the steps.
@@ -127,16 +138,18 @@ export function useTimeline({
     const before = texts.current[name];
     texts.current[name] = after;
     if (!step || before === undefined || before === after) return;
+    // Typing before the step, not yet a step of its own, is one first: read before the
+    // snapshot moves on to the step's own text.
+    const held = snapshot.current;
+    const typed = held && held.name === name && held.text !== before ? held.text : null;
     setTimeline((now) => {
-      const held = snapshot.current;
-      // Typing before the step, not yet a step of its own, is one first.
-      const typed =
-        held && held.name === name && held.text !== before
-          ? record(now, { kind: 'text', name, before: held.text, after: before })
-          : now;
-      return record(typed, { kind: 'text', name, before, after });
+      const first =
+        typed === null ? now : record(now, { kind: 'text', name, before: typed, after: before });
+      return record(first, { kind: 'text', name, before, after });
     });
     if (snapshot.current?.name === name) snapshot.current = { name, text: after };
+    if (typed !== null) stepHook.current?.(name, typed, before);
+    stepHook.current?.(name, before, after);
   }, []);
 
   const focused = useCallback((name: DocumentName) => {
@@ -153,6 +166,7 @@ export function useTimeline({
     setTimeline((current) =>
       record(current, { kind: 'text', name: held.name, before: held.text, after: now }),
     );
+    stepHook.current?.(held.name, held.text, now);
   }, []);
 
   const apply = (step: Step, direction: 'undo' | 'redo') => {
@@ -167,10 +181,12 @@ export function useTimeline({
       return true;
     }
     const text = direction === 'undo' ? step.before : step.after;
+    const from = texts.current[step.name] ?? (direction === 'undo' ? step.after : step.before);
     texts.current[step.name] = text;
     // A focused editor's step starts from the text Undo put there, not from before it.
     if (snapshot.current?.name === step.name) snapshot.current = { name: step.name, text };
     putText(step.name, text);
+    stepHook.current?.(step.name, from, text);
     return true;
   };
 
