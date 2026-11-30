@@ -202,3 +202,55 @@ test(
     await expect(setting(page, 'Light & dark')).toHaveAccessibleName(/^Light & dark\s*:\s*Dark$/);
   },
 );
+
+test(
+  "a tray is a non-modal popover: focus leaving it for the dock or the frame closes it, focus going on there; Tab past its last stop closes it back to its setting; its own setting's click still toggles it, a pick keeps it open, and aria-expanded follows it (Phase 4, B2)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Dismiss');
+    // Opened by keyboard, its button says so, and focus is in it.
+    await setting(page, 'Colors').focus();
+    await page.keyboard.press('Enter');
+    const colors = page.locator('#studio-tray-colorScheme');
+    await expect(colors).toBeVisible();
+    await expect(setting(page, 'Colors')).toHaveAttribute('aria-expanded', 'true');
+    // A pick keeps it open, and focus in it.
+    const before = await checkedInTray(colors);
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => checkedInTray(colors)).not.toBe(before);
+    await expect(colors).toBeVisible();
+    // Shift+Tab past its first stop lands on the dock behind it: the tray closes, focus stays there.
+    for (let press = 0; press < 12 && (await colors.isVisible()); press += 1) {
+      await page.keyboard.press('Shift+Tab');
+    }
+    await expect(colors).toBeHidden();
+    await expect(setting(page, 'Colors')).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      await page.evaluate(() => document.activeElement?.closest('nav.studio-dock') !== null),
+      'focus went on to the dock',
+    ).toBe(true);
+    // Its setting's own click opens and then closes it: the click is the toggle, never undone.
+    await setting(page, 'Colors').click();
+    await expect(colors).toBeVisible();
+    await setting(page, 'Colors').click();
+    await expect(colors).toBeHidden();
+    await expect(setting(page, 'Colors')).toHaveAttribute('aria-expanded', 'false');
+    // Tab past its last stop closes it and puts focus back on its setting, so Tab goes on along
+    // the dock (focus-return, WCAG 2.4.3).
+    await setting(page, 'Style').focus();
+    await page.keyboard.press('Enter');
+    const style = page.locator('#studio-tray-designLanguage');
+    await expect(style).toBeVisible();
+    for (let press = 0; press < 40 && (await style.isVisible()); press += 1) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(style).toBeHidden();
+    await expect(setting(page, 'Style')).toBeFocused();
+    await expect(setting(page, 'Style')).toHaveAttribute('aria-expanded', 'false');
+    // Focus moving into the preview's frame closes it too.
+    const fonts = await openTray(page, 'Fonts');
+    await page.locator('iframe.preview-surface__frame').focus();
+    await expect(fonts).toBeHidden();
+    await expect(setting(page, 'Fonts')).toHaveAttribute('aria-expanded', 'false');
+  },
+);

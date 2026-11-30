@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import type { AppearanceCatalog, CatalogAxis } from '~/lib/studio/appearance';
 import { SETTING_LABEL } from '~/lib/studio/labels';
 import type { Selection } from '~/lib/studio/recipes';
@@ -26,6 +26,84 @@ export interface TrayProps {
   readonly disabled?: boolean;
 }
 
+/**
+ * The elements Tab stops on inside `root`, in order: shown, enabled, not taken out of the order,
+ * and of a named radio group only its checked radio (else its first), as the browser walks them.
+ */
+function tabStops(root: HTMLElement): HTMLElement[] {
+  const all = [
+    ...root.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, summary, [tabindex]',
+    ),
+  ];
+  return all.filter((element) => {
+    if (element.tabIndex < 0 || element.matches(':disabled')) return false;
+    if (element.getClientRects().length === 0) return false;
+    if (element instanceof HTMLInputElement && element.type === 'radio' && element.name !== '') {
+      const group = all.filter(
+        (each): each is HTMLInputElement =>
+          each instanceof HTMLInputElement && each.type === 'radio' && each.name === element.name,
+      );
+      const checked = group.find((each) => each.checked);
+      return checked ? checked === element : group[0] === element;
+    }
+    return true;
+  });
+}
+
+/**
+ * A tray's light dismiss (Phase 4, B2): a tray is a non-modal popover, never a Tab trap.
+ * - Focus landing on another element of the page, or on the preview's frame, closes it, and focus
+ *   stays where it went (a click elsewhere, Shift+Tab back to the dock, the frame).
+ * - Tab past its last stop closes it and puts focus back on its own setting, the control that
+ *   opened it (WCAG 2.4.3, the quality gate's focus-return rule), so the next Tab goes on along
+ *   the dock.
+ * - Its own setting's button is left to its click, which toggles it. Focus that leaves the window,
+ *   or falls to the body as the tray redraws a pick, lands nowhere, so the tray stays open.
+ */
+export function useLightDismiss(
+  tray: RefObject<HTMLElement | null>,
+  trayId: string,
+  onClose: () => void,
+): void {
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    const trigger = () =>
+      document.querySelector<HTMLElement>(`[aria-controls="${trayId}"]`) ?? null;
+    const back = () => {
+      close.current();
+      trigger()?.focus({ preventScroll: true });
+    };
+    const landed = (event: FocusEvent) => {
+      const element = tray.current;
+      const to = event.target;
+      if (!element || !(to instanceof Element)) return;
+      if (element.contains(to) || to.closest(`[aria-controls="${trayId}"]`)) return;
+      close.current();
+    };
+    // Tab on the tray's last stop: back to its setting, in place of leaving the page's order.
+    const key = (event: KeyboardEvent) => {
+      const element = tray.current;
+      if (event.key !== 'Tab' || event.shiftKey || event.defaultPrevented || !element) return;
+      const stops = tabStops(element);
+      if (event.target !== stops.at(-1) && !(stops.length === 0 && event.target === element)) {
+        return;
+      }
+      event.preventDefault();
+      back();
+    };
+    document.addEventListener('focusin', landed);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('focusin', landed);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, [tray, trayId]);
+}
+
 export function Tray({
   axis,
   catalog,
@@ -41,6 +119,7 @@ export function Tray({
   const [about, setAbout] = useState(false);
   const tray = useRef<HTMLDivElement>(null);
   const label = SETTING_LABEL[axis];
+  useLightDismiss(tray, `studio-tray-${axis}`, onClose);
   // Into the tray as it opens, at its checked option, the group's one Tab stop.
   useEffect(() => {
     const element = tray.current;

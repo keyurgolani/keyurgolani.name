@@ -1549,6 +1549,13 @@ body:has(> studio-load-late) .studio-load {
   outline-offset: -2px;
 }
 
+/* The Content drawer's rows: inside each row's edge, so the next row and the drawer's scroll edge
+   never cut the ring (Phase 4, B2: the focus perimeter cell). */
+.studio-shell--workspace .studio-drawer__entry:focus-visible,
+.studio-shell--workspace .studio-drawer__result:focus-visible {
+  outline-offset: -2px;
+}
+
 .studio-export__file .studio-icon {
   color: var(--st-ink-2);
 }
@@ -4755,6 +4762,16 @@ select.studio-list__add {
     white-space: nowrap;
   }
 
+  /* Demo's name is a link home: it shows while it has focus, as a skip link does, so focus never
+     sits on a hidden element (Phase 4, B2: the hidden-focusable cell). */
+  .studio-topbar__mark .studio-mark__name:focus-within {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+
   .studio-topbar__sections {
     margin-inline-end: auto;
   }
@@ -4813,6 +4830,17 @@ select.studio-list__add {
 
   .studio-dock__value {
     max-inline-size: 8rem;
+  }
+
+  /* The settings strip scrolls sideways, so its edge would cut a ring drawn outside a setting:
+     the rings sit inside (Phase 4, B2: the focus perimeter cell). */
+  .studio-shell--workspace .studio-dock__settings :focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* A setting focused at the strip's edge scrolls in with room, its ring whole. */
+  .studio-dock__settings {
+    scroll-padding-inline: 0.75rem;
   }
 
   .studio-dock-area__tray {

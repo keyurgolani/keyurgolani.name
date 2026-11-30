@@ -8,6 +8,7 @@ import { schemeModesOf } from '~/lib/studio/roll';
 import { Icon } from '../split/icons';
 import { CompositionThumbnail, paletteOf, TypeSpecimen } from '../split/pickers';
 import { settingValue } from './dock';
+import { useLightDismiss } from './tray';
 
 // Looks (Studio v1.1, §5.3.5): a gallery of whole looks. Your look first, marked current; the
 // curated looks this build can show, whose scheme has the mode they name; and Roll a new look.
@@ -51,6 +52,7 @@ export function LooksTray({
   disabled = false,
 }: LooksTrayProps) {
   const tray = useRef<HTMLDivElement>(null);
+  useLightDismiss(tray, 'studio-tray-looks', onClose);
   const modes = schemeModesOf(catalog);
   const looks = offeredRecipes(catalog, (each) =>
     modeFits(modes, each.colorScheme, each.displayMode),

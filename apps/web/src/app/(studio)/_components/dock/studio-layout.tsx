@@ -85,10 +85,13 @@ export function StudioLayout({
       </main>
       {dock ? (
         <div className="studio-dock-area">
-          {tray ? <div className="studio-dock-area__tray">{tray}</div> : null}
+          {/* The dock first and the tray after it, which CSS raises above it: the dock's buttons
+              keep their place in the page as a tray opens, and the tray follows its button in
+              the keyboard's order (Phase 4, B2). */}
           <nav className="studio-dock" aria-label="Look">
             {dock}
           </nav>
+          {tray ? <div className="studio-dock-area__tray">{tray}</div> : null}
         </div>
       ) : null}
       {dialogs}

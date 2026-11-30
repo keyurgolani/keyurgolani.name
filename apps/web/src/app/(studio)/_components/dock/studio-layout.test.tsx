@@ -79,3 +79,22 @@ test('the layout holds the stage, names its Content drawer and its Look dock, an
   assert.match(html, /<noscript>[\s\S]*needs JavaScript[\s\S]*<\/noscript>/);
   assert.match(html, /<main[^>]*id="studio-main"/);
 });
+
+test("an open tray follows the dock in the page's order, so the dock's buttons keep their place as it opens, and Tab from the button reaches the tray after it (Phase 4, B2: the keyboard state and containment cells)", () => {
+  const html = renderToStaticMarkup(
+    <StudioLayout
+      topBar={<header />}
+      stage={<p>frame</p>}
+      dock={<button type="button">Roll</button>}
+      tray={<div role="dialog" aria-label="Colors" />}
+      status={{ polite: '', assertive: '' }}
+      noScript={null}
+    />,
+  );
+  const nav = html.indexOf('<nav class="studio-dock"');
+  const tray = html.indexOf('studio-dock-area__tray');
+  assert.ok(nav >= 0 && tray >= 0, html);
+  assert.ok(nav < tray, 'the dock comes first, the tray after it');
+  // The dock is the area's first child with or without a tray, so its path never moves.
+  assert.match(html, /<div class="studio-dock-area"><nav class="studio-dock"/);
+});
