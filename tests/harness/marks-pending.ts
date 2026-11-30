@@ -8,7 +8,6 @@
 export const MARKS_PENDING: ReadonlySet<string> = new Set([
   'chapters',
   'flux',
-  'mission-control',
   'pull-request',
   'schematic',
 ]);

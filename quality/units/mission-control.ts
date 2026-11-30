@@ -65,3 +65,84 @@ export const contentRuled = [
       "The first view leads with the thesis (variants-10 brief N5), and a greeting survives only where the report specifies one, Aurora's eyebrow and Flux's first headline line, so this composition sets none.",
   },
 ];
+
+// The mark sweep's rulings (apps/web/src/server/mark-sweep-run.test.tsx): a short value the
+// composition's own words, a handle, a related term or the media repeat, unmarked, each on its page.
+const repeats = (on: string, field: string, reason: string) => ({
+  field,
+  kind: 'unmarked',
+  on,
+  reason,
+});
+/** One coincidence, ruled on each page it happens on. */
+const repeatsOn = (pages: readonly string[], field: string, reason: string) =>
+  pages.map((on) => repeats(on, field, reason));
+const BOARD_WORDS =
+  "The boards' words (Work, Writing, Record, About, Contact) on the rail, the board heads and the index, a count's noun ('3 talks') and a record's kind on Latest ('Press', 'Essay') are the composition's own words, which this value repeats.";
+const RELATED =
+  "Next case's related line says what two works share ('Related, also software, TypeScript'), the composition's words over terms both hold, which this value repeats.";
+const GITHUB =
+  "A GitHub panel's source line links the username, a handle the owner's name spells, which this value repeats.";
+const MEDIA =
+  "A photograph's credit and place, the media's own, under the picture, which this value repeats; the field is marked where the page shows it.";
+export const marksRuled = [
+  ...repeatsOn(
+    [
+      'consulting /',
+      'consulting /work/lumen-health-migration',
+      'design /',
+      'design /work/the-water-beneath-the-dashboard',
+      'engineering /',
+      'engineering /work/shipyard',
+      'long-text /',
+      'sparse /',
+      'writing /',
+      'writing /work/the-lending-library',
+    ],
+    'section(contact).title',
+    BOARD_WORDS,
+  ),
+  ...repeatsOn(
+    [
+      'engineering /',
+      'engineering /work/shipyard',
+      'long-text /',
+      'sample /',
+      'sample /work/postmortem-template-kit',
+      'sparse /',
+      'writing /',
+      'writing /work/the-lending-library',
+    ],
+    'section(lede).title',
+    BOARD_WORDS,
+  ),
+  ...repeatsOn(
+    ['engineering /', 'engineering /work/shipyard', 'long-text /'],
+    'section(works).title',
+    BOARD_WORDS,
+  ),
+  ...repeatsOn(['photography /', 'sample /', 'writing /'], 'section(evidence).title', BOARD_WORDS),
+  repeats('academic /work/canopy-drought-memory', 'section(practice).title', BOARD_WORDS),
+  repeats('long-text /', 'practice.skills.items', BOARD_WORDS),
+  ...repeatsOn(
+    ['sample /', 'sample /work/postmortem-template-kit'],
+    'practice.skills.name',
+    BOARD_WORDS,
+  ),
+  ...repeatsOn(
+    ['sample /', 'sample /work/postmortem-template-kit'],
+    'work(writing).tags',
+    BOARD_WORDS,
+  ),
+  repeats(
+    'sample /',
+    'evidence(external-work).highlights.label',
+    "A board head's count ('8 records'), the composition's own figure, which this short value repeats.",
+  ),
+  repeats('sample /work/postmortem-template-kit', 'practice.skills.items', RELATED),
+  repeats('sample /work/postmortem-template-kit', 'practice.tools.items.name', RELATED),
+  repeats('sample /work/postmortem-template-kit', 'work(software).tools', RELATED),
+  ...repeatsOn(['complete /', 'hidden-canary /'], 'identity.name', GITHUB),
+  ...repeatsOn(['photography /', 'photography /work/harbors'], 'identity.name', MEDIA),
+  repeats('photography /work/harbors', 'evidence(exhibition).location', MEDIA),
+];

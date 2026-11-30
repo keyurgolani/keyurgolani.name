@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Work } from '@portfolio/schema';
+import { fieldMark, itemMark, MarkedList } from '@portfolio/kit';
 import {
   formatNames,
   hrefFor,
@@ -10,7 +11,10 @@ import {
   type RenderContext,
 } from '@portfolio/kit/sections';
 import { said } from '../model';
-import { Out, Words } from '../parts';
+import { Fields, listParts, Out, Words } from '../parts';
+
+/** The credit fields, in creditsOf()'s order. */
+const CREDIT_KEYS = ['role', 'organization', 'artist', 'series', 'publication', 'label'] as const;
 
 // What a work's owner wrote past its summary, in the wall's own forms (the
 // P2 code review's must-fix 1): its credits as one label-voice line, its
@@ -37,22 +41,46 @@ export function creditsOf(work: Work, ctx: RenderContext): ReactNode[] {
 
 /** A work's credits on one line in the label voice, split by the language's spacing. */
 export function Credits({ work, ctx }: { work: Work; ctx: RenderContext }) {
-  const parts = creditsOf(work, ctx);
+  const { input } = ctx;
+  const guests = work.guests?.length ? formatNames(work.guests, ctx) : undefined;
+  const parts = [
+    ...CREDIT_KEYS.filter((key) => said(work[key])).map((key) => (
+      <span key={key} {...fieldMark(input, 'works', work.id, key)}>
+        {work[key]}
+      </span>
+    )),
+    ...(guests
+      ? [
+          <span key="guests">
+            {input.marks ? (
+              <MarkedList
+                input={input}
+                ctx={ctx}
+                names={work.guests!.map((guest, index) => ({
+                  text: guest,
+                  at: ['works', work.id, 'guests', index],
+                }))}
+              />
+            ) : (
+              guests
+            )}
+          </span>,
+        ]
+      : []),
+  ];
   if (parts.length === 0) return null;
-  return (
-    <p className="mc-credits">
-      {parts.map((part, index) => (
-        <span key={index}>{part}</span>
-      ))}
-    </p>
-  );
+  return <p className="mc-credits">{parts}</p>;
 }
 
 /** A writing's excerpt: its own words, set as a pull line. */
 export function Excerpt({ work, ctx }: { work: Work; ctx: RenderContext }) {
   return present(work.excerpt) ? (
     <blockquote className="mc-excerpt">
-      <RichText source={work.excerpt} input={ctx.input} />
+      <RichText
+        source={work.excerpt}
+        input={ctx.input}
+        field={fieldMark(ctx.input, 'works', work.id, 'excerpt')}
+      />
     </blockquote>
   ) : null;
 }
@@ -63,16 +91,27 @@ const trackTime = (seconds: number) =>
 
 /** A release's tracks in order, each with its length. */
 export function Tracks({ work, ctx }: { work: Work; ctx: RenderContext }) {
-  const tracks = (work.tracks ?? []).filter((track) => said(track.title));
+  const { input } = ctx;
+  const tracks = (work.tracks ?? [])
+    .map((track, at) => ({ track, at }))
+    .filter(({ track }) => said(track.title));
   if (tracks.length === 0) return null;
   return (
     <ol className="mc-tracks">
-      {tracks.map((track, index) => (
-        <li key={index}>
+      {tracks.map(({ track, at }, index) => (
+        <li key={index} {...itemMark(input, 'works', work.id, 'tracks', at)}>
           <span className="mc-tracks__n mc-num">{index + 1}</span>
-          <span className="mc-tracks__title">
+          <span
+            className="mc-tracks__title"
+            {...(track.url ? {} : fieldMark(input, 'works', work.id, 'tracks', at, 'title'))}
+          >
             {track.url ? (
-              <Out href={hrefFor(track.url, ctx.input)}>{track.title}</Out>
+              <Out
+                href={hrefFor(track.url, input)}
+                marks={fieldMark(input, 'works', work.id, 'tracks', at, 'title')}
+              >
+                {track.title}
+              </Out>
             ) : (
               track.title
             )}
@@ -121,10 +160,23 @@ export function Frames({
   );
 }
 
-/** Short labels as one line in the label voice. */
-export function Labels({ items }: { items: readonly string[] | undefined }) {
+/** Short labels as one line in the label voice, each in its field's Mark in a preview render. */
+export function Labels({
+  items,
+  input,
+  at,
+}: {
+  items: readonly string[] | undefined;
+  input: RenderContext['input'];
+  /** Where the list is, `works[x].tags`. */
+  at: readonly (string | number)[];
+}) {
   const shown = (items ?? []).filter(said);
-  return shown.length > 0 ? <p className="mc-cell__meta">{shown.join(', ')}</p> : null;
+  return shown.length > 0 ? (
+    <p className="mc-cell__meta">
+      <Fields input={input} parts={listParts(items, at)} />
+    </p>
+  ) : null;
 }
 
 /** A fold's label from what it holds: "Credits and notes", "Tracks, notes and tags". */
@@ -186,16 +238,37 @@ export function WorkMore({
         {credits ? <Credits work={work} ctx={ctx} /> : null}
         {excerpt ? <Excerpt work={work} ctx={ctx} /> : null}
         {present(work.description) ? (
-          <RichText source={work.description} className="mc-cell__summary" input={ctx.input} />
+          <RichText
+            source={work.description}
+            className="mc-cell__summary"
+            input={ctx.input}
+            field={fieldMark(ctx.input, 'works', work.id, 'description')}
+          />
         ) : null}
         {present(work.showNotes) ? (
-          <RichText source={work.showNotes} className="mc-cell__summary" input={ctx.input} />
+          <RichText
+            source={work.showNotes}
+            className="mc-cell__summary"
+            input={ctx.input}
+            field={fieldMark(ctx.input, 'works', work.id, 'showNotes')}
+          />
         ) : null}
         <Tracks work={work} ctx={ctx} />
-        {coverWords ? <div className="mc-more__caption">{coverWords}</div> : null}
+        {coverWords ? (
+          <div
+            className="mc-more__caption"
+            {...(coverWords === work.cover?.caption
+              ? fieldMark(ctx.input, 'works', work.id, 'cover', 'caption')
+              : {})}
+          >
+            {coverWords}
+          </div>
+        ) : null}
         {frames ? <Frames work={work} ctx={ctx} /> : null}
-        {tools ? <Labels items={work.tools} /> : null}
-        <Labels items={work.tags} />
+        {tools ? (
+          <Labels items={work.tools} input={ctx.input} at={['works', work.id, 'tools']} />
+        ) : null}
+        <Labels items={work.tags} input={ctx.input} at={['works', work.id, 'tags']} />
       </div>
     </details>
   );

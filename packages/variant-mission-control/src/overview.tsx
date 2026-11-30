@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactElement } from 'react';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import { formatFigure, renderContext, RichText } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import { chromeIds, dateText, type Board, type HomeModel } from './model';
+import { chromeIds, currentRole, dateText, said, type Board, type HomeModel } from './model';
 import { Bar } from './wall/panel';
 import { CountText, traceAttrs, Words } from './parts';
 
@@ -52,31 +53,52 @@ export function Anchor({
 }) {
   const ids = chromeIds(input.ids.prefix);
   const { identity } = input.portfolio;
-  const meta = [identity.pronouns, identity.location].filter(
-    (item): item is string => typeof item === 'string' && item.trim() !== '',
+  const meta = (
+    [
+      [identity.pronouns, 'pronouns'],
+      [identity.location, 'location'],
+    ] as const
+  ).filter(
+    (item): item is readonly [string, 'pronouns' | 'location'] =>
+      typeof item[0] === 'string' && item[0].trim() !== '',
   );
+  // The role line's entry: the current role, else the identity's tagline stands for it.
+  const current = currentRole(input);
   return (
     <div className="mc-panel mc-anchor" data-span={span}>
       <header className="mc-bar mc-anchor__bar">
-        <h1 className="mc-name" id={ids.name}>
+        <h1 className="mc-name" id={ids.name} {...fieldMark(input, 'identity', 'name')}>
           {identity.name}
         </h1>
         {meta.length > 0 ? (
           <p className="mc-bar__meta">
-            {meta.map((item) => (
-              <span key={item}>{item}</span>
+            {meta.map(([item, key]) => (
+              <span key={item} {...fieldMark(input, 'identity', key)}>
+                {item}
+              </span>
             ))}
           </p>
         ) : null}
       </header>
       <div className="mc-anchor__body">
         {model.role ? (
-          <p className="mc-role">
-            <span>{model.role.title}</span>
+          <p className="mc-role" {...(current ? itemMark(input, 'chronology', current.id) : {})}>
+            <span
+              {...(current
+                ? fieldMark(input, 'chronology', current.id, 'title')
+                : fieldMark(input, 'identity', 'tagline'))}
+            >
+              {model.role.title}
+            </span>
             {model.role.organization ? (
               <>
                 <Words lang={model.uiLang}>{' at '}</Words>
-                <span className="mc-role__org">{model.role.organization}</span>
+                <span
+                  className="mc-role__org"
+                  {...(current ? fieldMark(input, 'chronology', current.id, 'organization') : {})}
+                >
+                  {model.role.organization}
+                </span>
               </>
             ) : null}
           </p>
@@ -84,7 +106,17 @@ export function Anchor({
         {/* With no hero and no thesis on the Overview, no part draws the lede: the anchor does (N5). */}
         {!model.ledeInPart && model.lede ? (
           <p className="mc-lede">
-            <RichText source={model.lede} inline input={input} />
+            {/* With no part on the Overview, the lede is the identity's tagline. */}
+            <RichText
+              source={model.lede}
+              inline
+              input={input}
+              field={
+                model.lede === identity.tagline
+                  ? fieldMark(input, 'identity', 'tagline')
+                  : undefined
+              }
+            />
           </p>
         ) : null}
         {parts.thesis}
@@ -105,6 +137,37 @@ function Figure({ text }: { text: string }) {
       {text}
     </span>
   );
+}
+
+/**
+ * A readout's label's field: its statement where the first clause is all of it (derived where its
+ * stop drops), else its title. A clause cut from a longer statement is unmarked.
+ */
+function readoutMarks(input: VariantRenderInput, readout: { id: string; label?: string }) {
+  const record = input.portfolio.evidence.find((each) => each.id === readout.id);
+  if (!record || readout.label === undefined) return {};
+  if (said(record.statement)) {
+    const whole = record.statement.replace(/\s+/g, ' ').trim();
+    if (readout.label === whole) return fieldMark(input, 'evidence', record.id, 'statement');
+    return readout.label === whole.replace(/[.!?]$/, '')
+      ? derivedMark(input, 'evidence', record.id, 'statement')
+      : {};
+  }
+  return fieldMark(input, 'evidence', record.id, 'title');
+}
+
+/** A Latest item's record: its item, and the field its title shows. */
+function latestMarks(input: VariantRenderInput, id: string) {
+  const work = input.portfolio.works.find((each) => each.id === id);
+  if (work) {
+    return { item: itemMark(input, 'works', id), text: fieldMark(input, 'works', id, 'title') };
+  }
+  const record = input.portfolio.evidence.find((each) => each.id === id);
+  if (!record) return { item: {}, text: {} };
+  return {
+    item: itemMark(input, 'evidence', id),
+    text: fieldMark(input, 'evidence', id, record.title !== undefined ? 'title' : 'statement'),
+  };
 }
 
 export function Readouts({
@@ -149,9 +212,14 @@ export function Readouts({
             className="mc-readout"
             lang={readout.lang}
             {...traceAttrs(readout.id, model)}
+            {...itemMark(input, 'evidence', readout.id)}
           >
             <a className="mc-readout__link" href={readout.href}>
-              {readout.label ? <span className="mc-readout__label">{readout.label}</span> : null}
+              {readout.label ? (
+                <span className="mc-readout__label" {...readoutMarks(input, readout)}>
+                  {readout.label}
+                </span>
+              ) : null}
               <span className="mc-readout__figure">
                 {readout.value !== undefined ? (
                   <Figure text={formatFigure(readout.value, ctx)} />
@@ -208,14 +276,24 @@ export function Latest({
       />
       <ol className="mc-latest__list">
         {shown.map((item) => (
-          <li key={item.id} className="mc-latest__item" {...traceAttrs(item.id, model)}>
+          <li
+            key={item.id}
+            className="mc-latest__item"
+            {...traceAttrs(item.id, model)}
+            {...latestMarks(input, item.id).item}
+          >
             <p className="mc-latest__when">
               <time className="mc-num" dateTime={item.date}>
                 {dateText(item.date, input.portfolio.locale)}
               </time>{' '}
               <Words lang={model.uiLang}>{item.kind}</Words>
             </p>
-            <a className="mc-latest__title" href={item.href} lang={item.lang}>
+            <a
+              className="mc-latest__title"
+              href={item.href}
+              lang={item.lang}
+              {...latestMarks(input, item.id).text}
+            >
               {item.title}
             </a>
           </li>

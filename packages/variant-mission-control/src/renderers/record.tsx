@@ -16,8 +16,9 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import type { ViewGitHubData } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { dateText, folds, recordState, repoKey, said, shownRepos, type HomeModel } from '../model';
-import { Out, StateLine, traceAttrs, Words } from '../parts';
+import { Fields, Out, StateLine, traceAttrs, Words } from '../parts';
 
 // The record on the wall, in the instrument's own forms. The chronology is
 // a log table on declared tracks (when, who and where, what it involved,
@@ -49,7 +50,20 @@ export function ChronologyBody({
     [entry.organization, entry.location].filter(present).join(', ') || undefined;
   const row = (entry: ChronologyEntry) => {
     const anchor = recordAnchor(section, entry, input);
-    const list = [...(entry.highlights ?? []), ...(entry.achievements ?? [])].filter(present);
+    const at = (...rest: (string | number)[]) => ['chronology', entry.id, ...rest] as const;
+    const list = [
+      ...(entry.highlights ?? []).map((item, index) => ({ item, at: at('highlights', index) })),
+      ...(entry.achievements ?? []).map((item, index) => ({ item, at: at('achievements', index) })),
+    ].filter(({ item }) => present(item));
+    const whereWords = (
+      <Fields
+        input={input}
+        parts={[
+          [present(entry.organization) ? entry.organization : undefined, at('organization')],
+          [present(entry.location) ? entry.location : undefined, at('location')],
+        ]}
+      />
+    );
     return (
       <li
         key={entry.id}
@@ -57,35 +71,59 @@ export function ChronologyBody({
         lang={entry.lang}
         className="mc-log__row mc-chron__row"
         {...traceAttrs(entry.id, model)}
+        {...itemMark(input, ...at())}
       >
         <p className="mc-log__date mc-num">
           <PeriodText period={entry.period} ctx={ctx} />
         </p>
         <div className="mc-log__main">
-          <Heading level={ctx.itemLevel} className="mc-log__title">
+          <Heading
+            level={ctx.itemLevel}
+            className="mc-log__title"
+            field={fieldMark(input, ...at('title'))}
+          >
             {entry.title}
           </Heading>
           {where(entry) ? (
             <p className="mc-chron__where">
               {entry.organizationUrl ? (
-                <Out href={hrefFor(entry.organizationUrl, input)}>{where(entry)}</Out>
+                <Out href={hrefFor(entry.organizationUrl, input)}>{whereWords}</Out>
               ) : (
-                where(entry)
+                whereWords
               )}
             </p>
           ) : null}
-          {said(entry.field) ? <p className="mc-log__summary">{entry.field}</p> : null}
+          {said(entry.field) ? (
+            <p className="mc-log__summary" {...fieldMark(input, ...at('field'))}>
+              {entry.field}
+            </p>
+          ) : null}
           {present(entry.description) ? (
-            <RichText source={entry.description} className="mc-log__summary" input={input} />
+            <RichText
+              source={entry.description}
+              className="mc-log__summary"
+              input={input}
+              field={fieldMark(input, ...at('description'))}
+            />
           ) : null}
           {list.length > 0 ? (
             <ul className="mc-ticks">
-              {list.map((item, index) => (
-                <li key={index}>{item}</li>
+              {list.map(({ item, at: field }, index) => (
+                <li key={index} {...fieldMark(input, ...field)}>
+                  {item}
+                </li>
               ))}
             </ul>
           ) : null}
-          {entry.skills?.length ? <p className="mc-cell__meta">{entry.skills.join(', ')}</p> : null}
+          {entry.skills?.length ? (
+            <p className="mc-cell__meta">
+              <Fields
+                input={input}
+                parts={entry.skills.map((skill, index) => [skill, at('skills', index)])}
+                blanks
+              />
+            </p>
+          ) : null}
         </div>
         <div className="mc-log__meta">
           <StateLine
@@ -163,7 +201,12 @@ export function PracticeBody({
   if (section.part === 'thesis') {
     // A thesis past the anchor: the owner's words whole, as one statement.
     return present(practice?.thesis) ? (
-      <RichText source={practice.thesis} className="mc-prose mc-statement" input={input} />
+      <RichText
+        source={practice.thesis}
+        className="mc-prose mc-statement"
+        input={input}
+        field={fieldMark(input, 'practice', 'thesis')}
+      />
     ) : null;
   }
   const groups = (practice?.[section.part] ?? []) as readonly Group[];
@@ -172,78 +215,170 @@ export function PracticeBody({
     return (
       <>
         {groups.map((group, groupIndex) => (
-          <div key={groupIndex} className="mc-group">
+          <div
+            key={groupIndex}
+            className="mc-group"
+            {...itemMark(input, 'practice', 'services', groupIndex)}
+          >
             {said(group.name) || said(group.description) ? (
               <p className="mc-group__head">
-                {said(group.name) ? <span className="mc-group__name">{group.name}</span> : null}
+                {said(group.name) ? (
+                  <span
+                    className="mc-group__name"
+                    {...fieldMark(input, 'practice', 'services', groupIndex, 'name')}
+                  >
+                    {group.name}
+                  </span>
+                ) : null}
                 {said(group.description) ? (
-                  <span className="mc-group__note">{group.description}</span>
+                  <span
+                    className="mc-group__note"
+                    {...fieldMark(input, 'practice', 'services', groupIndex, 'description')}
+                  >
+                    {group.description}
+                  </span>
                 ) : null}
               </p>
             ) : null}
-            <Offers offers={group.items as readonly Offer[]} ctx={ctx} />
+            <Offers offers={group.items as readonly Offer[]} ctx={ctx} group={groupIndex} />
           </div>
         ))}
       </>
     );
   }
   // Skills and tools: a manifest, the group on the left track, its items on the right.
-  return <Manifest groups={groups} ctx={ctx} />;
+  return <Manifest groups={groups} ctx={ctx} part={section.part} />;
 }
 
 /** A services group's offers as cells: the name, what it is, its points and its terms. */
-function Offers({ offers, ctx }: { offers: readonly Offer[]; ctx: RenderContext }) {
+function Offers({
+  offers,
+  ctx,
+  group,
+}: {
+  offers: readonly Offer[];
+  ctx: RenderContext;
+  /** The services group's place, for each offer's address. */
+  group: number;
+}) {
   const { input } = ctx;
   return (
     <ul className="mc-cells">
-      {offers.map((offer, index) => (
-        <li key={index}>
-          <article className="mc-cell">
-            <div className="mc-cell__body">
-              <Heading level={ctx.itemLevel} className="mc-cell__title">
-                {offer.url ? <Out href={hrefFor(offer.url, input)}>{offer.name}</Out> : offer.name}
-              </Heading>
-              {present(offer.description) ? (
-                <RichText source={offer.description} className="mc-cell__summary" input={input} />
-              ) : null}
-              {offer.highlights?.filter(present).length ? (
-                <ul className="mc-ticks">
-                  {offer.highlights.filter(present).map((item, i) => (
-                    <li key={i}>{item}</li>
-                  ))}
-                </ul>
-              ) : null}
-              {said(offer.pricing) ? <p className="mc-cell__meta">{offer.pricing}</p> : null}
-            </div>
-          </article>
-        </li>
-      ))}
+      {offers.map((offer, index) => {
+        const at = ['practice', 'services', group, 'items', index] as const;
+        return (
+          <li key={index} {...itemMark(input, ...at)}>
+            <article className="mc-cell">
+              <div className="mc-cell__body">
+                <Heading
+                  level={ctx.itemLevel}
+                  className="mc-cell__title"
+                  field={offer.url ? undefined : fieldMark(input, ...at, 'name')}
+                >
+                  {offer.url ? (
+                    <Out href={hrefFor(offer.url, input)} marks={fieldMark(input, ...at, 'name')}>
+                      {offer.name}
+                    </Out>
+                  ) : (
+                    offer.name
+                  )}
+                </Heading>
+                {present(offer.description) ? (
+                  <RichText
+                    source={offer.description}
+                    className="mc-cell__summary"
+                    input={input}
+                    field={fieldMark(input, ...at, 'description')}
+                  />
+                ) : null}
+                {offer.highlights?.filter(present).length ? (
+                  <ul className="mc-ticks">
+                    {offer.highlights
+                      .map((item, i) => ({ item, i }))
+                      .filter(({ item }) => present(item))
+                      .map(({ item, i }, key) => (
+                        <li key={key} {...fieldMark(input, ...at, 'highlights', i)}>
+                          {item}
+                        </li>
+                      ))}
+                  </ul>
+                ) : null}
+                {said(offer.pricing) ? (
+                  <p className="mc-cell__meta" {...fieldMark(input, ...at, 'pricing')}>
+                    {offer.pricing}
+                  </p>
+                ) : null}
+              </div>
+            </article>
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 /** Skills and tools as a manifest: the group on the left track, its items on the right. */
-function Manifest({ groups, ctx }: { groups: readonly Group[]; ctx: RenderContext }) {
+function Manifest({
+  groups,
+  ctx,
+  part,
+}: {
+  groups: readonly Group[];
+  ctx: RenderContext;
+  part: 'skills' | 'tools';
+}) {
   const { input } = ctx;
   return (
     <dl className="mc-manifest">
       {groups.map((group, index) => (
-        <div key={index} className="mc-manifest__row">
+        <div key={index} className="mc-manifest__row" {...itemMark(input, 'practice', part, index)}>
           <dt className="mc-manifest__name">
-            {said(group.name) ? group.name : null}
+            {said(group.name) ? (
+              <Mark input={input} at={['practice', part, index, 'name']}>
+                {group.name}
+              </Mark>
+            ) : null}
             {said(group.description) ? (
-              <span className="mc-manifest__note">{group.description}</span>
+              <span
+                className="mc-manifest__note"
+                {...fieldMark(input, 'practice', part, index, 'description')}
+              >
+                {group.description}
+              </span>
             ) : null}
           </dt>
           <dd>
             <ul className="mc-manifest__items">
               {group.items.map((item, i) => {
                 const tool = typeof item === 'string' ? { name: item } : (item as Tool);
+                const at = ['practice', part, index, 'items', i] as const;
+                // A skill is its words, its item's own field; a tool is an item, its name a field.
+                if (typeof item === 'string') {
+                  return (
+                    <li key={i} {...fieldMark(input, ...at)}>
+                      {item}
+                    </li>
+                  );
+                }
                 return (
-                  <li key={i}>
-                    {tool.url ? <Out href={hrefFor(tool.url, input)}>{tool.name}</Out> : tool.name}
+                  <li key={i} {...itemMark(input, ...at)}>
+                    {tool.url ? (
+                      <Out href={hrefFor(tool.url, input)} marks={fieldMark(input, ...at, 'name')}>
+                        {tool.name}
+                      </Out>
+                    ) : (
+                      <Mark input={input} at={[...at, 'name']}>
+                        {tool.name}
+                      </Mark>
+                    )}
                     {said(tool.version) ? (
-                      <span className="mc-manifest__version mc-num"> {tool.version}</span>
+                      <span
+                        className="mc-manifest__version mc-num"
+                        {...fieldMark(input, ...at, 'version')}
+                      >
+                        {' '}
+                        {tool.version}
+                      </span>
                     ) : null}
                   </li>
                 );

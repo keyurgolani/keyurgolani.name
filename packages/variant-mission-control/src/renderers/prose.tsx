@@ -10,8 +10,9 @@ import {
   type SectionOf,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { said } from '../model';
-import { linkText, Out } from '../parts';
+import { linkMarks, linkText, Out } from '../parts';
 
 // The owner's own words on the wall, each in a panel's body under its bar:
 // a lede as a reading column, the portrait a square module beside the
@@ -31,38 +32,54 @@ export function LedeBody({ section, input }: SectionRendererProps<SectionOf<'led
           <MediaFigure placed={portrait} ctx={ctx} inline sizes="10rem" />
         </div>
       ) : null}
-      <RichText source={section.body} className="mc-prose" input={input} />
+      <RichText
+        source={section.body}
+        className="mc-prose"
+        input={input}
+        field={fieldMark(input, 'sections', section.id, 'body')}
+      />
     </div>
   );
 }
 
 export function NowBody({ section, input }: SectionRendererProps<SectionOf<'now'>>) {
   return said(section.body) ? (
-    <RichText source={section.body} className="mc-prose" input={input} />
+    <RichText
+      source={section.body}
+      className="mc-prose"
+      input={input}
+      field={fieldMark(input, 'sections', section.id, 'body')}
+    />
   ) : null;
 }
 
-export function FocusBody({ section }: SectionRendererProps<SectionOf<'focus'>>) {
-  const items = (section.items ?? []).filter(
-    (item): item is string => typeof item === 'string' && said(item),
-  );
+export function FocusBody({ section, input }: SectionRendererProps<SectionOf<'focus'>>) {
+  const items = (section.items ?? [])
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => typeof item === 'string' && said(item));
   if (items.length === 0) return null;
   return (
     <ul className="mc-ticks">
-      {items.map((item, index) => (
-        <li key={index}>{item}</li>
+      {items.map(({ item, index }, key) => (
+        <li key={key} {...fieldMark(input, 'sections', section.id, 'items', index)}>
+          {item}
+        </li>
       ))}
     </ul>
   );
 }
 
-export function FunFactsBody({ section }: SectionRendererProps<SectionOf<'fun-facts'>>) {
-  const items = section.items.filter(present);
+export function FunFactsBody({ section, input }: SectionRendererProps<SectionOf<'fun-facts'>>) {
+  const items = section.items
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => present(item));
   if (items.length === 0) return null;
   return (
     <ul className="mc-ticks mc-ticks--columns">
-      {items.map((item, index) => (
-        <li key={index}>{item}</li>
+      {items.map(({ item, index }, key) => (
+        <li key={key} {...fieldMark(input, 'sections', section.id, 'items', index)}>
+          {item}
+        </li>
       ))}
     </ul>
   );
@@ -72,15 +89,23 @@ export function QuoteBody({ section, input }: SectionRendererProps<SectionOf<'qu
   return (
     <figure className="mc-saying">
       <blockquote className="mc-saying__text">
-        <p>{section.text}</p>
+        <p {...fieldMark(input, 'sections', section.id, 'text')}>{section.text}</p>
       </blockquote>
       {said(section.attribution) || said(section.source) ? (
         <figcaption className="mc-quote__source">
           {said(section.attribution) ? (
-            <span className="mc-quote__name">{section.attribution}</span>
+            <span
+              className="mc-quote__name"
+              {...fieldMark(input, 'sections', section.id, 'attribution')}
+            >
+              {section.attribution}
+            </span>
           ) : null}
           {said(section.source) ? (
-            <cite className="mc-quote__role">
+            <cite
+              className="mc-quote__role"
+              {...fieldMark(input, 'sections', section.id, 'source')}
+            >
               {section.sourceUrl ? (
                 <Out href={hrefFor(section.sourceUrl, input)}>{section.source}</Out>
               ) : (
@@ -100,14 +125,20 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
   return (
     <>
       {present(section.body) ? (
-        <RichText source={section.body} className="mc-prose mc-custom__body" input={input} />
+        <RichText
+          source={section.body}
+          className="mc-prose mc-custom__body"
+          input={input}
+          field={fieldMark(input, 'sections', section.id, 'body')}
+        />
       ) : null}
       {items.length > 0 ? (
         <ul className="mc-cells">
           {items.map((item, index) => {
             const image = placedMedia(item.media?.[0], ctx);
+            const at = ['sections', section.id, 'items', index] as const;
             return (
-              <li key={index}>
+              <li key={index} {...itemMark(input, ...at)}>
                 <article className="mc-cell">
                   {image ? (
                     <MediaFigure
@@ -118,17 +149,30 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
                     />
                   ) : null}
                   <div className="mc-cell__body">
-                    <Heading level={ctx.itemLevel} className="mc-cell__title">
+                    <Heading
+                      level={ctx.itemLevel}
+                      className="mc-cell__title"
+                      field={fieldMark(input, ...at, 'title')}
+                    >
                       {item.title}
                     </Heading>
                     {present(item.summary) ? (
-                      <RichText source={item.summary} className="mc-cell__summary" input={input} />
+                      <RichText
+                        source={item.summary}
+                        className="mc-cell__summary"
+                        input={input}
+                        field={fieldMark(input, ...at, 'summary')}
+                      />
                     ) : null}
                     {item.links?.length ? (
                       <ul className="mc-actions">
                         {item.links.map((link, i) => (
                           <li key={i}>
-                            <Out href={hrefFor(link.url, input)} className="mc-link">
+                            <Out
+                              href={hrefFor(link.url, input)}
+                              className="mc-link"
+                              marks={linkMarks(input, link, [...at, 'links', i])}
+                            >
                               {linkText(link)}
                             </Out>
                           </li>
@@ -149,20 +193,42 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
 /** A hero past the anchor: its line at title size, its subtagline, its actions. */
 export function SecondHeroBody({ section, input }: SectionRendererProps<SectionOf<'hero'>>) {
   const ctas = section.ctas ?? [];
+  const at = (...rest: (string | number)[]) => ['sections', section.id, ...rest] as const;
   return (
     <div className="mc-hero2">
-      {said(section.greeting) ? <p className="mc-role">{section.greeting}</p> : null}
-      {said(section.name) ? <p className="mc-hero2__name">{section.name}</p> : null}
-      {said(section.subtitle) ? <p className="mc-anchor__sub">{section.subtitle}</p> : null}
-      {present(section.tagline) ? <p className="mc-lede">{section.tagline}</p> : null}
-      {said(section.subtagline) ? <p className="mc-anchor__status">{section.subtagline}</p> : null}
+      {said(section.greeting) ? (
+        <p className="mc-role" {...fieldMark(input, ...at('greeting'))}>
+          {section.greeting}
+        </p>
+      ) : null}
+      {said(section.name) ? (
+        <p className="mc-hero2__name" {...fieldMark(input, ...at('name'))}>
+          {section.name}
+        </p>
+      ) : null}
+      {said(section.subtitle) ? (
+        <p className="mc-anchor__sub" {...fieldMark(input, ...at('subtitle'))}>
+          {section.subtitle}
+        </p>
+      ) : null}
+      {present(section.tagline) ? (
+        <p className="mc-lede" {...fieldMark(input, ...at('tagline'))}>
+          {section.tagline}
+        </p>
+      ) : null}
+      {said(section.subtagline) ? (
+        <p className="mc-anchor__status" {...fieldMark(input, ...at('subtagline'))}>
+          {section.subtagline}
+        </p>
+      ) : null}
       {ctas.length > 0 ? (
         <ul className="mc-actions">
           {ctas.map((cta, index) => (
-            <li key={`${cta.url}-${index}`}>
+            <li key={`${cta.url}-${index}`} {...itemMark(input, ...at('ctas', index))}>
               <Out
                 href={hrefFor(cta.url, input)}
                 className={index === 0 ? 'mc-act mc-act--primary' : 'mc-act'}
+                marks={fieldMark(input, ...at('ctas', index, 'label'))}
               >
                 {cta.label}
               </Out>

@@ -17,8 +17,20 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark, MarkedList } from '@portfolio/kit';
 import { dateText, folds, recordState, said, type HomeModel } from '../model';
-import { linkText, Out, StateLine, traceAttrs, Words } from '../parts';
+import {
+  Fields,
+  linkMarks,
+  linkText,
+  listParts,
+  type Marks,
+  Out,
+  type Part,
+  StateLine,
+  traceAttrs,
+  Words,
+} from '../parts';
 
 // Evidence on the wall. Metrics are a ledger (the figure in the numeric
 // role, the statement verbatim beside it); the Overview's square readouts
@@ -34,6 +46,21 @@ const dateOf = (record: Evidence) =>
   record.grantedAt ??
   record.receivedAt ??
   record.filedAt;
+
+/** placeOf()'s parts, each with its field. */
+const placeParts = (record: Evidence): readonly Part[] => [
+  [record.venue, ['evidence', record.id, 'venue']],
+  [record.publication, ['evidence', record.id, 'publication']],
+  [record.organization, ['evidence', record.id, 'organization']],
+  [shownPlace(record.location), ['evidence', record.id, 'location']],
+];
+
+/** sourceText()'s parts, each with its field. */
+const sourceParts = (record: Evidence): readonly Part[] => [
+  [record.source?.name, ['evidence', record.id, 'source', 'name']],
+  [record.source?.role, ['evidence', record.id, 'source', 'role']],
+  [record.source?.organization, ['evidence', record.id, 'source', 'organization']],
+];
 
 /** Where an evidence record happened or appeared: each place it names, in that order. */
 const placeOf = (record: Evidence) =>
@@ -53,18 +80,49 @@ const sourceText = (record: Evidence) =>
  * assignee, an outside work's categories, place and address label, and a non-testimonial
  * record's source.
  */
-function factsOf(record: Evidence, ctx: RenderContext): string[] {
+/** One fact: its text, and in a preview render its fields' marks or its node of Marks. */
+interface Fact {
+  readonly text: string | undefined;
+  readonly node?: ReactNode;
+  readonly marks?: Marks;
+}
+
+function factsOf(record: Evidence, ctx: RenderContext): (Fact & { readonly text: string })[] {
+  const { input } = ctx;
+  const at = (...rest: (string | number)[]) => ['evidence', record.id, ...rest] as const;
+  const names = (list: 'authors' | 'inventors'): Fact => ({
+    text: formatNames(record[list]!, ctx),
+    node: (
+      <MarkedList
+        input={input}
+        ctx={ctx}
+        names={record[list]!.map((name, index) => ({ text: name, at: at(list, index) }))}
+      />
+    ),
+  });
+  const field = (
+    key: 'author' | 'number' | 'assignee' | 'urlLabel' | 'locationLabel',
+    text: string | undefined = record[key],
+  ): Fact => ({
+    text,
+    marks: fieldMark(input, ...at(key)),
+  });
   return [
-    !citesWhole(record) && record.authors?.length ? formatNames(record.authors, ctx) : undefined,
-    record.inventors?.length ? formatNames(record.inventors, ctx) : undefined,
-    record.author,
-    record.number,
-    record.assignee,
-    record.categories?.filter(said).join(', '),
-    shownPlace(record.locationLabel),
-    record.urlLabel,
-    record.type === 'testimonial' ? undefined : sourceText(record),
-  ].filter((part): part is string => said(part));
+    !citesWhole(record) && record.authors?.length ? names('authors') : undefined,
+    record.inventors?.length ? names('inventors') : undefined,
+    field('author'),
+    field('number'),
+    field('assignee'),
+    {
+      text: record.categories?.filter(said).join(', '),
+      node: <Fields input={input} parts={listParts(record.categories, at('categories'))} />,
+    },
+    { ...field('locationLabel'), text: shownPlace(record.locationLabel) },
+    field('urlLabel'),
+    record.type === 'testimonial'
+      ? undefined
+      : { text: sourceText(record), node: <Fields input={input} parts={sourceParts(record)} /> },
+  ].filter((part): part is Fact & { text: string } => part !== undefined && said(part.text));
 }
 
 /** The rest of what the owner wrote about a record: its abstract, excerpt, citation, DOI, awards, figures and links. */
@@ -85,40 +143,72 @@ function RecordMore({
     (link) => link.url !== titled || (said(link.label) && link.label !== record.title),
   );
   const button = said(record.buttonText) && record.url ? record.url : undefined;
-  const highlights = (record.highlights ?? []).filter(({ label, sub }) => said(label) || said(sub));
-  const awards = (record.awards ?? []).filter(said);
+  const at = (...rest: (string | number)[]) => ['evidence', record.id, ...rest] as const;
+  const highlights = (record.highlights ?? [])
+    .map((highlight, index) => ({ ...highlight, index }))
+    .filter(({ label, sub }) => said(label) || said(sub));
+  const awards = (record.awards ?? [])
+    .map((award, index) => ({ award, index }))
+    .filter(({ award }) => said(award));
   return (
     <>
       {facts.length > 0 ? (
         <p className="mc-log__facts">
           {facts.map((fact, index) => (
-            <span key={index}>{fact}</span>
+            <span key={index} {...fact.marks}>
+              {input.marks && fact.node ? fact.node : fact.text}
+            </span>
           ))}
         </p>
       ) : null}
       {present(record.excerpt) ? (
         <blockquote className="mc-excerpt">
-          <RichText source={record.excerpt} input={input} />
+          <RichText
+            source={record.excerpt}
+            input={input}
+            field={fieldMark(input, ...at('excerpt'))}
+          />
         </blockquote>
       ) : null}
       {present(record.abstract) ? (
-        <RichText source={record.abstract} className="mc-log__summary" input={input} />
+        <RichText
+          source={record.abstract}
+          className="mc-log__summary"
+          input={input}
+          field={fieldMark(input, ...at('abstract'))}
+        />
       ) : null}
-      {said(record.citation) ? <p className="mc-log__cite">{record.citation}</p> : null}
+      {said(record.citation) ? (
+        <p className="mc-log__cite" {...fieldMark(input, ...at('citation'))}>
+          {record.citation}
+        </p>
+      ) : null}
       {highlights.length > 0 ? (
         <ul className="mc-figures">
-          {highlights.map(({ label, sub }, index) => (
-            <li key={index}>
-              <span className="mc-figures__figure mc-num">{label}</span>{' '}
-              <span className="mc-figures__sub">{sub}</span>
+          {highlights.map(({ label, sub, index }, key) => (
+            <li key={key} {...itemMark(input, ...at('highlights', index))}>
+              <span
+                className="mc-figures__figure mc-num"
+                {...fieldMark(input, ...at('highlights', index, 'label'))}
+              >
+                {label}
+              </span>{' '}
+              <span
+                className="mc-figures__sub"
+                {...fieldMark(input, ...at('highlights', index, 'sub'))}
+              >
+                {sub}
+              </span>
             </li>
           ))}
         </ul>
       ) : null}
       {awards.length > 0 ? (
         <ul className="mc-ticks">
-          {awards.map((award, index) => (
-            <li key={index}>{award}</li>
+          {awards.map(({ award, index }, key) => (
+            <li key={key} {...fieldMark(input, ...at('awards', index))}>
+              {award}
+            </li>
           ))}
         </ul>
       ) : null}
@@ -126,7 +216,11 @@ function RecordMore({
         <ul className="mc-actions">
           {button ? (
             <li>
-              <Out href={hrefFor(button, input)} className="mc-link">
+              <Out
+                href={hrefFor(button, input)}
+                className="mc-link"
+                marks={fieldMark(input, ...at('buttonText'))}
+              >
                 {record.buttonText}
               </Out>
             </li>
@@ -137,13 +231,19 @@ function RecordMore({
                 href={`https://doi.org/${encodeURI(record.doi!.replace(/^https?:\/\/doi\.org\//i, ''))}`}
                 className="mc-link"
               >
-                <span className="mc-num">{record.doi}</span>
+                <span className="mc-num" {...fieldMark(input, ...at('doi'))}>
+                  {record.doi}
+                </span>
               </Out>
             </li>
           ) : null}
           {links.map((link) => (
             <li key={link.url}>
-              <Out href={hrefFor(link.url, input)} className="mc-link">
+              <Out
+                href={hrefFor(link.url, input)}
+                className="mc-link"
+                marks={linkMarks(input, link, at('links', (record.links ?? []).indexOf(link)))}
+              >
                 {linkText(link)}
               </Out>
             </li>
@@ -175,6 +275,7 @@ function Ledger({
           id={recordAnchor(section, record, input)}
           lang={record.lang}
           {...traceAttrs(record.id, model)}
+          {...itemMark(input, 'evidence', record.id)}
         >
           <dt className="mc-ledger__figure">
             <Figure record={record} ctx={ctx} />
@@ -183,20 +284,33 @@ function Ledger({
             {said(record.statement) ? (
               <>
                 {said(record.title) ? (
-                  <span className="mc-ledger__title">{record.title}</span>
+                  <span
+                    className="mc-ledger__title"
+                    {...fieldMark(input, 'evidence', record.id, 'title')}
+                  >
+                    {record.title}
+                  </span>
                 ) : null}
                 <RichText
                   source={record.statement}
                   inline
                   className="mc-ledger__statement"
                   input={input}
+                  field={fieldMark(input, 'evidence', record.id, 'statement')}
                 />
               </>
             ) : said(record.title) ? (
-              <span className="mc-ledger__statement">{record.title}</span>
+              <span
+                className="mc-ledger__statement"
+                {...fieldMark(input, 'evidence', record.id, 'title')}
+              >
+                {record.title}
+              </span>
             ) : null}
             {sourceText(record) ? (
-              <span className="mc-ledger__note">{sourceText(record)}</span>
+              <span className="mc-ledger__note">
+                <Fields input={input} parts={sourceParts(record)} />
+              </span>
             ) : null}
             {said(record.description) ? (
               <RichText
@@ -204,6 +318,7 @@ function Ledger({
                 inline
                 className="mc-ledger__note"
                 input={input}
+                field={fieldMark(input, 'evidence', record.id, 'description')}
               />
             ) : null}
             <StateLine
@@ -232,19 +347,30 @@ function Quote({
   state?: ReactNode;
 }) {
   const role = [record.source?.role, record.source?.organization].filter(said);
+  const at = ['evidence', record.id] as const;
   return (
     <figure className="mc-quote">
       {said(record.statement) ? (
         <blockquote className="mc-quote__text">
-          <RichText source={record.statement} input={input} />
+          <RichText
+            source={record.statement}
+            input={input}
+            field={fieldMark(input, ...at, 'statement')}
+          />
         </blockquote>
       ) : null}
       {record.source || state ? (
         <figcaption className="mc-quote__source">
           {record.source ? (
             <span className="mc-quote__who">
-              <span className="mc-quote__name">{record.source.name}</span>
-              {role.length > 0 ? <span className="mc-quote__role">{role.join(', ')}</span> : null}
+              <span className="mc-quote__name" {...fieldMark(input, ...at, 'source', 'name')}>
+                {record.source.name}
+              </span>
+              {role.length > 0 ? (
+                <span className="mc-quote__role">
+                  <Fields input={input} parts={sourceParts(record).slice(1)} />
+                </span>
+              ) : null}
             </span>
           ) : null}
           {state}
@@ -285,6 +411,7 @@ function Quotes({
       id={recordAnchor(section, record, input)}
       lang={record.lang}
       {...traceAttrs(record.id, model)}
+      {...itemMark(input, 'evidence', record.id)}
     >
       <Quote
         record={record}
@@ -353,6 +480,12 @@ function Log({
         // A quote is its own words, not a title; any other record is titled by its title,
         // else its statement.
         const title = quote ? record.title : (record.title ?? record.statement);
+        const titleField = fieldMark(
+          input,
+          'evidence',
+          record.id,
+          quote || record.title !== undefined ? 'title' : 'statement',
+        );
         const place = placeOf(record);
         return (
           <li
@@ -361,6 +494,7 @@ function Log({
             lang={record.lang}
             className="mc-log__row"
             {...traceAttrs(record.id, model)}
+            {...itemMark(input, 'evidence', record.id)}
           >
             {date ? (
               <time className="mc-log__date mc-num" dateTime={date}>
@@ -379,25 +513,39 @@ function Log({
                 <Heading level={ctx.itemLevel} className="mc-log__title">
                   {url ? (
                     <Out href={hrefFor(url, input)}>
-                      <RichText source={title} inline input={input} />
+                      <RichText source={title} inline input={input} field={titleField} />
                     </Out>
                   ) : (
-                    <RichText source={title} inline input={input} />
+                    <RichText source={title} inline input={input} field={titleField} />
                   )}
                 </Heading>
               ) : null}
               {quote ? (
                 <Quote record={record} input={input} />
               ) : record.title !== undefined && said(record.statement) ? (
-                <RichText source={record.statement} className="mc-log__summary" input={input} />
+                <RichText
+                  source={record.statement}
+                  className="mc-log__summary"
+                  input={input}
+                  field={fieldMark(input, 'evidence', record.id, 'statement')}
+                />
               ) : null}
               {said(record.description) ? (
-                <RichText source={record.description} className="mc-log__summary" input={input} />
+                <RichText
+                  source={record.description}
+                  className="mc-log__summary"
+                  input={input}
+                  field={fieldMark(input, 'evidence', record.id, 'description')}
+                />
               ) : null}
               <RecordMore record={record} ctx={ctx} titled={url} />
             </div>
             <div className="mc-log__meta">
-              {place ? <span>{place}</span> : null}
+              {place ? (
+                <span>
+                  <Fields input={input} parts={placeParts(record)} />
+                </span>
+              ) : null}
               <StateLine
                 id={record.id}
                 lamps={recordState(record, input)}
