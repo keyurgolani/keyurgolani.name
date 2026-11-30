@@ -80,10 +80,21 @@ export interface Place {
   readonly section?: readonly AddressSegment[];
 }
 
-/** Where an owner's label for a link is written, by its squashed words: the first link that has them. */
-export function labelSource(input: VariantRenderInput, label: string): Place | undefined {
+/**
+ * Where an owner's label for a link is written: the link to `url` whose squashed label is `label`.
+ * Two links may share their words (a "Website" in two lists, a hero's "Get in touch" beside a
+ * call to action's), so the address picks the one (the Phase 3 review's C1).
+ */
+export function labelSource(
+  input: VariantRenderInput,
+  label: string,
+  url: string,
+): Place | undefined {
   const source = linkSources(input).find(
-    (each) => present(each.link.label) && squash(each.link.label) === label,
+    (each) =>
+      present(each.link.label) &&
+      squash(each.link.label) === label &&
+      urlKey(each.link.url) === urlKey(url),
   );
   return source
     ? {

@@ -35,11 +35,15 @@ function actionPlaces(
       : undefined;
   };
   return {
-    label: action.own ? labelSource(input, action.label) : undefined,
+    label: action.own ? labelSource(input, action.label, urlOf(action.target)) : undefined,
     object: textPlace(action.object),
     dest: action.dest?.own ? textPlace(action.dest.text) : undefined,
   };
 }
+
+/** The address an action's link was written with: a URL as written, an anchor as `#id`. */
+const urlOf = (target: PanelAction['target']) =>
+  target.kind === 'url' ? target.url : target.kind === 'anchor' ? `#${target.anchor}` : '';
 
 /** A place's marks on an element that shows its text alone. */
 const placeMarks = (input: VariantRenderInput, place: Place | undefined) =>

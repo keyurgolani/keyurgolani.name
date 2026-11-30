@@ -231,6 +231,11 @@ export function markedRuns(html: string): readonly MarkedRun[] {
   return read(html).runs;
 }
 
+/** Each field marker of a marked render, in document order: its address and the text it holds. */
+export function fieldMarkers(html: string): readonly { address: string; text: string }[] {
+  return read(html).markers.map(({ address, text }) => ({ address, text: squash(text.join(' ')) }));
+}
+
 /** Text as the sweep compares it: Markdown to its words, lower case, punctuation as spaces, padded. */
 function wordsOf(text: string): string {
   const plain = plainInline(

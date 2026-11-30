@@ -436,11 +436,27 @@ export function caseStudyOutline(input: VariantRenderInput): CaseStudyOutline | 
 }
 
 /** A link a footer shows. */
+/**
+ * Where a footer link was made from, in the owner's documents: an index of the portfolio's links
+ * or the contact record's, or a call to action's action. A preview render's alone (Studio's click
+ * to edit, contract 2.2), never rendered: footerLinkMarks() reads it, so a link both lists hold,
+ * or an action the same as a link, is marked where its own words are written.
+ */
+export type FooterLinkSource =
+  | { readonly list: 'links' | 'contact'; readonly index: number }
+  | {
+      readonly list: 'cta';
+      readonly section: string;
+      readonly key: 'primaryAction' | 'secondaryAction';
+    };
+
 export interface FooterLink {
   /** Its label, else its platform, else its URL, as the shared renderers write it. */
   readonly text: string;
   readonly href: string;
   readonly platform?: string;
+  /** Where it was made from, in a preview render (`input.marks`) alone. */
+  readonly source?: FooterLinkSource;
 }
 
 /**
@@ -511,9 +527,19 @@ function closingCta(rendered: readonly Section[]): Section | undefined {
 
 function footerCta(section: Section, input: VariantRenderInput): FooterCta | undefined {
   if (section.kind !== 'cta') return undefined;
-  const primary = section.primaryAction ? footerLink(section.primaryAction, input) : undefined;
+  const primary = section.primaryAction
+    ? footerLink(section.primaryAction, input, {
+        list: 'cta',
+        section: section.id,
+        key: 'primaryAction',
+      })
+    : undefined;
   const secondary = section.secondaryAction
-    ? footerLink(section.secondaryAction, input)
+    ? footerLink(section.secondaryAction, input, {
+        list: 'cta',
+        section: section.id,
+        key: 'secondaryAction',
+      })
     : undefined;
   return {
     id: section.id,
@@ -560,19 +586,21 @@ function unreached(links: readonly FooterLink[], reached: readonly string[]): Fo
   });
 }
 
-function footerLink(link: Link, input: VariantRenderInput): FooterLink {
+function footerLink(link: Link, input: VariantRenderInput, source?: FooterLinkSource): FooterLink {
   return {
     text: linkText(link),
     href: hrefFor(link.url, input),
     ...(link.platform !== undefined ? { platform: link.platform } : {}),
+    ...(input.marks && source ? { source } : {}),
   };
 }
 
 /**
  * A footer link's marks for Studio's click to edit (contract 2.2): the field its text is, the
- * owner's label (else platform) of the Link it was made from, and that Link's item, found by its
- * address and text among the contact record's links, the owner's links and a call to action's
- * actions. Nothing in a public render, nor for a link no Link of the owner's made.
+ * owner's label (else platform) of the Link it was made from, and that Link's item. A link
+ * footerOutline() made says where it came from (`source`); one a composition made itself is found
+ * by its address and text among the contact record's links, the owner's links and a call to
+ * action's actions. Nothing in a public render, nor for a link no Link of the owner's made.
  */
 export function footerLinkMarks(
   input: VariantRenderInput,
@@ -590,6 +618,19 @@ export function footerLinkMarks(
       ...(item ? itemMark(input, ...at) : {}),
     };
   };
+  const from = link.source;
+  if (from?.list === 'cta') {
+    const section = input.portfolio.sections.find((each) => each.id === from.section);
+    const action = section?.kind === 'cta' ? section[from.key] : undefined;
+    return action && made(action) ? marks(action, ['sections', from.section, from.key], false) : {};
+  }
+  if (from) {
+    const at: readonly AddressSegment[] =
+      from.list === 'contact' ? ['contact', 'links'] : ['links'];
+    const list = from.list === 'contact' ? input.portfolio.contact?.links : input.portfolio.links;
+    const own = list?.[from.index];
+    return own && made(own) ? marks(own, [...at, from.index], true) : {};
+  }
   const lists: ReadonlyArray<readonly [readonly Link[] | undefined, readonly AddressSegment[]]> = [
     [input.portfolio.contact?.links, ['contact', 'links']],
     [input.portfolio.links, ['links']],
@@ -629,21 +670,21 @@ export function footerOutline(input: VariantRenderInput, composition?: Anchoring
   const reached = [closing?.primary, closing?.secondary, email].flatMap((link) =>
     link ? [link.href] : [],
   );
-  const listed = (each: readonly Link[]) =>
+  const listed = (each: readonly Link[], list: 'links' | 'contact') =>
     unreached(
-      each.map((link) => footerLink(link, input)),
+      each.map((link, index) => footerLink(link, input, { list, index })),
       reached,
     );
   return {
     name: identity.name,
     ...(present(identity.tagline) ? { tagline: identity.tagline } : {}),
     ...(email ? { email } : {}),
-    links: listed(links),
+    links: listed(links, 'links'),
     ...(contact
       ? {
           contact: {
             ...(present(contact.message) ? { message: contact.message } : {}),
-            links: listed(contact.links ?? []),
+            links: listed(contact.links ?? [], 'contact'),
           },
         }
       : {}),
