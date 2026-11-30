@@ -153,8 +153,9 @@ export const TIMEOUT_MARGIN = 1.5;
 /** The longest GitHub lets a job on a hosted runner run. */
 export const JOB_LIMIT_MINUTES = 360;
 /**
- * quality-full's timeout-minutes: the bound for a night, which the cycle length is sized to: 120,
- * as rc-quality's (row 151, (b1)); it was 90.
+ * quality-full's timeout-minutes: the bound for a night, which the cycle length is sized to: 120
+ * (row 151, (b1)); it was 90. It's the nightly's own: rc-quality's cap went to 180 on 2026-11-30
+ * (RELEASE_TIMEOUT_MINUTES), and a night, which can run again, keeps 120.
  */
 export const NIGHTLY_TIMEOUT_MINUTES = 120;
 /**

@@ -407,6 +407,8 @@ test("every cell test has the default row's budget, at least 1.25 times the slow
     return set.at(-1)!;
   };
   const defaultRow = await budget('default');
+  // The budget itself: 360 s, every cell test's (#302 for the walks, rc.3's shard 284 for the rest).
+  assert.equal(defaultRow, 360_000, "the default row's budget");
   assert.deepEqual(
     [
       ...(defaultRow >= 1.25 * SAMPLE_SLOWEST_DEFAULT_MS
