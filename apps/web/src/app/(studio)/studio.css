@@ -4401,13 +4401,13 @@ details[open] > summary .studio-info__chevron {
   text-align: center;
 }
 
+/* It wraps, whole: drawer.ts already keeps it short (three titles, SUMMARY_MAX), so an ellipsis
+   never cuts it again where the drawer is narrow (WCAG 1.4.10; Phase 4, B4a: the reflow cell). */
 .studio-drawer__entry-summary {
   grid-column: 1 / -1;
-  overflow: hidden;
   color: var(--st-ink-2);
   font-size: var(--st-t-s);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .studio-drawer__none {

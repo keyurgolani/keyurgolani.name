@@ -244,3 +244,21 @@ test(
     expect(hit, "the frame's centre is under the sheet").toBe(true);
   },
 );
+
+test(
+  "at 320 wide the Content drawer's summaries wrap whole, none cut short by an ellipsis or run past the drawer (Phase 4, B4a: the demo-studio surface's reflow cell, WCAG 1.4.10)",
+  { annotation: [DEMO, STUDIO] },
+  async ({ page }) => {
+    await open(page, { width: 320, height: 640 }, '#content');
+    const drawer = page.getByRole('complementary', { name: 'Content' });
+    await expect(drawer).toBeVisible();
+    const cut = await drawer
+      .locator('.studio-drawer__entry-summary')
+      .evaluateAll((summaries) =>
+        summaries
+          .filter((each) => each.scrollWidth > each.clientWidth + 1)
+          .map((each) => each.textContent),
+      );
+    expect(cut, 'summaries cut short').toEqual([]);
+  },
+);
