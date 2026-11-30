@@ -35,16 +35,19 @@ export function Link({
   input,
   className,
   children,
+  marks,
 }: {
   url: string;
   input: VariantRenderInput;
   className?: string;
   children: ReactNode;
+  /** Its text's marks, in a preview render (Studio's click to edit). */
+  marks?: Readonly<Record<string, string>>;
 }) {
   const out = external(url);
   const cls = [className, out ? 'sh-ext' : undefined].filter(Boolean).join(' ') || undefined;
   return (
-    <a className={cls} href={hrefFor(url, input)}>
+    <a className={cls} href={hrefFor(url, input)} {...marks}>
       {children}
     </a>
   );

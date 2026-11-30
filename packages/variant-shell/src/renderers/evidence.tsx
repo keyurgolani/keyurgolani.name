@@ -1,5 +1,7 @@
 import type { Evidence } from '@portfolio/schema';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   evidenceOf,
   formatFigure,
@@ -39,17 +41,28 @@ function MetricNote({ entry, input }: { entry: Evidence; input: Input }) {
     <span className="sh-faint">
       {' # '}
       {present(entry.description) ? (
-        <RichText source={entry.description} inline input={input} />
+        <RichText
+          source={entry.description}
+          inline
+          input={input}
+          field={fieldMark(input, 'evidence', entry.id, 'description')}
+        />
       ) : null}
       {source ? (
         <>
           {present(entry.description) ? ', ' : ''}
           {source.url ? (
-            <Link url={source.url} input={input}>
+            <Link
+              url={source.url}
+              input={input}
+              marks={fieldMark(input, 'evidence', entry.id, 'source', 'name')}
+            >
               {source.name}
             </Link>
           ) : (
-            source.name
+            <Mark input={input} at={['evidence', entry.id, 'source', 'name']}>
+              {source.name}
+            </Mark>
           )}
         </>
       ) : null}
@@ -72,6 +85,20 @@ export function recordNameOf(entry: Evidence): string | undefined {
     entry.venue,
     entry.organization,
   ].find(present);
+}
+
+/** recordNameOf()'s field, or none for a metric's key (no authored words). */
+export function recordNameAt(entry: Evidence): readonly AddressSegment[] | undefined {
+  const options: [string | undefined, readonly AddressSegment[] | undefined][] = [
+    [entry.title, ['title']],
+    [entry.type === 'metric' ? entry.metric?.key : undefined, undefined],
+    [entry.source?.name, ['source', 'name']],
+    [entry.author, ['author']],
+    [entry.publication, ['publication']],
+    [entry.venue, ['venue']],
+    [entry.organization, ['organization']],
+  ];
+  return options.find(([value]) => present(value))?.[1];
 }
 
 /** A record's own links, as the dated table lists them: its address, its slides, its video. */
@@ -98,20 +125,22 @@ function doiOf(raw: string): { url: string; text: string } | undefined {
 export function citedLinksOf(
   entry: Evidence,
   { named = false }: { named?: boolean } = {},
-): { url: string; text: string; words: boolean }[] {
+): { url: string; text: string; words: boolean; at?: readonly AddressSegment[] }[] {
   const doi = entry.doi !== undefined ? doiOf(entry.doi) : undefined;
-  const all = [
+  const all: { url: string; text: string; words: boolean; at?: readonly AddressSegment[] }[] = [
     ...recordLinksOf(entry)
       .filter((link) => !(named && link.url === entry.url))
       .map((link) => ({ ...link, words: true })),
     ...(entry.pdfUrl ? [{ url: entry.pdfUrl, text: 'PDF', words: true }] : []),
-    ...(doi ? [{ ...doi, words: false }] : []),
+    ...(doi ? [{ ...doi, words: false, at: ['doi'] }] : []),
     ...(entry.links ?? [])
-      .filter((link) => !(named && link.url === entry.url))
-      .map((link) => ({
+      .map((link, index) => ({ link, index }))
+      .filter(({ link }) => !(named && link.url === entry.url))
+      .map(({ link, index }) => ({
         url: link.url,
         text: link.label ?? link.platform ?? link.url,
         words: false,
+        ...(link.label !== undefined ? { at: ['links', index, 'label'] } : {}),
       })),
   ];
   return all.filter((link, i) => all.findIndex((each) => each.url === link.url) === i);
@@ -134,7 +163,23 @@ export function CitedLinks({
     <ul className="sh-kv__list">
       {links.map((link) => (
         <li key={link.url}>
-          <Link url={link.url} input={input}>
+          <Link
+            url={link.url}
+            input={input}
+            marks={{
+              ...(link.at
+                ? (link.at[0] === 'doi' && link.text !== entry.doi ? derivedMark : fieldMark)(
+                    input,
+                    'evidence',
+                    entry.id,
+                    ...link.at,
+                  )
+                : {}),
+              ...(link.at?.[0] === 'links'
+                ? itemMark(input, 'evidence', entry.id, 'links', link.at[1]!)
+                : {}),
+            }}
+          >
             {link.words ? <Words lang={uiLang}>{link.text}</Words> : link.text}
           </Link>
         </li>
@@ -186,8 +231,15 @@ export const dateOfRecord = (record: Evidence) =>
 /** What a cited record is called: its own name, else the composition's word for its type. */
 export function RecordName({ record, ctx }: { record: Evidence; ctx: RenderContext }) {
   const name = recordNameOf(record);
+  const at = recordNameAt(record);
   return name !== undefined ? (
-    <>{name}</>
+    at ? (
+      <Mark input={ctx.input} at={['evidence', record.id, ...at]}>
+        {name}
+      </Mark>
+    ) : (
+      <>{name}</>
+    )
   ) : (
     <Words lang={ctx.uiLang}>{RECORD_WORDS[record.type] ?? record.type}</Words>
   );
@@ -232,30 +284,66 @@ export function metaOf(record: Evidence, ctx: RenderContext): { text: string; no
   const name = recordNameOf(record);
   const words = (text: string) => <Words lang={ctx.uiLang}>{text}</Words>;
   const source = record.source;
+  const { input } = ctx;
+  // A field's text in its Mark: a preview render's marks, the very text in a public one.
+  const own = (text: string | undefined, ...at: AddressSegment[]) =>
+    text === undefined ? undefined : (
+      <Mark input={input} at={['evidence', record.id, ...at]}>
+        {text}
+      </Mark>
+    );
+  const names = (list: readonly string[], key: string) => (
+    <MarkedList
+      input={input}
+      ctx={ctx}
+      names={list.map((text, index) => ({ text, at: ['evidence', record.id, key, index] }))}
+    />
+  );
   const parts: { text: string | undefined; node?: ReactNode }[] = [
-    { text: record.venue ?? record.publication },
+    {
+      text: record.venue ?? record.publication,
+      node: own(
+        record.venue ?? record.publication,
+        record.venue !== undefined ? 'venue' : 'publication',
+      ),
+    },
     {
       text: source?.name,
       node:
         source?.url && present(source.name) ? (
-          <Link url={source.url} input={ctx.input}>
+          <Link
+            url={source.url}
+            input={ctx.input}
+            marks={fieldMark(input, 'evidence', record.id, 'source', 'name')}
+          >
             {source.name}
           </Link>
-        ) : undefined,
+        ) : (
+          own(source?.name, 'source', 'name')
+        ),
     },
-    { text: source?.role },
-    { text: source?.organization },
-    { text: record.author },
-    { text: record.authors?.length ? formatNames(record.authors, ctx) : undefined },
-    { text: record.inventors?.length ? formatNames(record.inventors, ctx) : undefined },
-    { text: record.assignee },
-    { text: record.type === 'award' ? undefined : record.organization },
+    { text: source?.role, node: own(source?.role, 'source', 'role') },
+    { text: source?.organization, node: own(source?.organization, 'source', 'organization') },
+    { text: record.author, node: own(record.author, 'author') },
+    {
+      text: record.authors?.length ? formatNames(record.authors, ctx) : undefined,
+      node: record.authors?.length ? names(record.authors, 'authors') : undefined,
+    },
+    {
+      text: record.inventors?.length ? formatNames(record.inventors, ctx) : undefined,
+      node: record.inventors?.length ? names(record.inventors, 'inventors') : undefined,
+    },
+    { text: record.assignee, node: own(record.assignee, 'assignee') },
+    {
+      text: record.type === 'award' ? undefined : record.organization,
+      node: record.type === 'award' ? undefined : own(record.organization, 'organization'),
+    },
     {
       text: record.format,
       node: record.format ? words(TALK_FORMATS[record.format] ?? record.format) : undefined,
     },
-    { text: record.location },
-    { text: record.number },
+    { text: record.location, node: own(record.location, 'location') },
+    { text: record.number, node: own(record.number, 'number') },
     {
       text: record.status,
       node: record.status ? words(PATENT_STATUSES[record.status] ?? record.status) : undefined,
@@ -292,7 +380,7 @@ export function CitedRecord({
   // The type's word leads the line, unless the name is already that word.
   const lead = words !== undefined && name !== undefined;
   return (
-    <div id={id} lang={record.lang}>
+    <div id={id} lang={record.lang} {...itemMark(input, 'evidence', record.id)}>
       <dt>
         <RecordTerm record={record} ctx={ctx} />
       </dt>
@@ -320,10 +408,25 @@ export function CitedRecord({
           </span>
         ) : null}
         {present(quote) ? (
-          <RichText source={quote} input={input} className="sh-prose sh-dim" />
+          <RichText
+            source={quote}
+            input={input}
+            className="sh-prose sh-dim"
+            field={fieldMark(
+              input,
+              'evidence',
+              record.id,
+              record.excerpt !== undefined ? 'excerpt' : 'statement',
+            )}
+          />
         ) : null}
         {present(record.description) ? (
-          <RichText source={record.description} input={input} className="sh-prose sh-dim" />
+          <RichText
+            source={record.description}
+            input={input}
+            className="sh-prose sh-dim"
+            field={fieldMark(input, 'evidence', record.id, 'description')}
+          />
         ) : null}
         <CitedLinks entry={record} input={input} named />
       </dd>
@@ -342,12 +445,27 @@ function Metrics({ entries, input }: { entries: readonly Evidence[]; input: Inpu
             ? [formatFigure(metric.value, ctx), metric.unit].filter(Boolean).join(' ')
             : undefined;
         return (
-          <div key={entry.id} lang={entry.lang}>
-            <dt>{metric?.key ?? nameOf(entry) ?? entry.id}</dt>
+          <div key={entry.id} lang={entry.lang} {...itemMark(input, 'evidence', entry.id)}>
+            <dt
+              {...(metric?.key === undefined && nameOf(entry) !== undefined
+                ? fieldMark(input, 'evidence', entry.id, 'title')
+                : {})}
+            >
+              {metric?.key ?? nameOf(entry) ?? entry.id}
+            </dt>
             <dd className="sh-lead__v">{figure ?? ''}</dd>
             <dd className="sh-lead__s">
               {entry.statement ? (
-                <RichText source={entry.statement} inline input={input} />
+                <RichText
+                  source={entry.statement}
+                  inline
+                  input={input}
+                  field={fieldMark(input, 'evidence', entry.id, 'statement')}
+                />
+              ) : nameOf(entry) !== undefined ? (
+                <Mark input={input} at={['evidence', entry.id, 'title']}>
+                  {nameOf(entry)}
+                </Mark>
               ) : (
                 nameOf(entry)
               )}
@@ -360,14 +478,81 @@ function Metrics({ entries, input }: { entries: readonly Evidence[]; input: Inpu
   );
 }
 
+/** A BibTeX field's marks: its record's field, derived where squashed. */
+function bibMarks(entry: Evidence, input: Input, key: 'title' | 'venue' | 'doi', value: string) {
+  return value === entry[key]
+    ? fieldMark(input, 'evidence', entry.id, key)
+    : derivedMark(input, 'evidence', entry.id, key);
+}
+
+/**
+ * A BibTeX field's value, in a preview render its fields' Marks: the venue and the DOI, each
+ * author joined by "and", each award by "; ". The year and anything else as written.
+ */
+function BibValue({
+  entry,
+  input,
+  name,
+  value,
+}: {
+  entry: Evidence;
+  input: Input;
+  name: string;
+  value: string;
+}): ReactNode {
+  if (!input.marks) return value;
+  if (name === 'journal' || name === 'booktitle' || name === 'doi') {
+    const key = name === 'doi' ? 'doi' : 'venue';
+    return (
+      <span {...bibMarks(entry, input, key, value)} {...{ 'data-studio-mark': '' }}>
+        {value}
+      </span>
+    );
+  }
+  const list =
+    name === 'author'
+      ? { items: entry.authors ?? [], key: 'authors', separator: ' and ' }
+      : name === 'note'
+        ? { items: entry.awards ?? [], key: 'awards', separator: '; ' }
+        : undefined;
+  if (!list) return value;
+  return list.items
+    .map((text, index) => ({ text, index }))
+    .filter(({ text }) => name !== 'note' || present(text))
+    .map(({ text, index }, shown) => (
+      <Fragment key={index}>
+        {shown > 0 ? list.separator : null}
+        <Mark input={input} at={['evidence', entry.id, list.key, index]}>
+          {text}
+        </Mark>
+      </Fragment>
+    ));
+}
+
 function Bibtex({ entries, input }: { entries: readonly Evidence[]; input: Input }) {
   return (
     <>
       {entries.map((entry) => {
         const bib = bibtexOf(entry);
         return (
-          <article className="sh-bib" key={entry.id} lang={entry.lang}>
-            {bib.comment ? <p className="sh-faint">% {bib.comment}</p> : null}
+          <article
+            className="sh-bib"
+            key={entry.id}
+            lang={entry.lang}
+            {...itemMark(input, 'evidence', entry.id)}
+          >
+            {bib.comment ? (
+              <p className="sh-faint">
+                {'% '}
+                <Mark
+                  input={input}
+                  at={['evidence', entry.id, 'citation']}
+                  derived={bib.comment !== entry.citation}
+                >
+                  {bib.comment}
+                </Mark>
+              </p>
+            ) : null}
             <p>
               <span className="sh-bib__at">@{bib.type}</span>
               {'{'}
@@ -382,21 +567,26 @@ function Bibtex({ entries, input }: { entries: readonly Evidence[]; input: Input
                       = {'{'}
                     </span>
                     {name === 'title' && entry.url ? (
-                      <cite>
+                      <cite {...bibMarks(entry, input, 'title', value)}>
                         <Link url={entry.url} input={input}>
                           {value}
                         </Link>
                       </cite>
                     ) : name === 'title' ? (
-                      <cite>{value}</cite>
+                      <cite {...bibMarks(entry, input, 'title', value)}>{value}</cite>
                     ) : name === 'abstract' && present(entry.abstract) ? (
-                      <RichText source={entry.abstract} inline input={input} />
+                      <RichText
+                        source={entry.abstract}
+                        inline
+                        input={input}
+                        field={fieldMark(input, 'evidence', entry.id, 'abstract')}
+                      />
                     ) : name === 'url' ? (
                       <Link url={value} input={input}>
                         {value}
                       </Link>
                     ) : (
-                      value
+                      <BibValue entry={entry} input={input} name={name} value={value} />
                     )}
                     <span className="sh-faint" aria-hidden="true">
                       {'},'}
@@ -424,15 +614,64 @@ function Mail({ entries, input }: { entries: readonly Evidence[]; input: Input }
           .join(', ');
         const words = entry.statement ?? entry.excerpt;
         return (
-          <figure className="sh-mail" key={entry.id} lang={entry.lang}>
+          <figure
+            className="sh-mail"
+            key={entry.id}
+            lang={entry.lang}
+            {...itemMark(input, 'evidence', entry.id)}
+          >
             <figcaption className="sh-mail__hdr">
               {from ? (
                 <span>
                   <span className="sh-mail__k">
                     <Words lang={uiLang}>From:</Words>
                   </span>{' '}
-                  <b>{from}</b>
-                  {role && role !== from ? `, ${role}` : ''}
+                  <b
+                    {...fieldMark(
+                      input,
+                      'evidence',
+                      entry.id,
+                      ...((entry.source?.name !== undefined
+                        ? ['source', 'name']
+                        : entry.author !== undefined
+                          ? ['author']
+                          : ['publication']) as AddressSegment[]),
+                    )}
+                  >
+                    {from}
+                  </b>
+                  {role && role !== from ? (
+                    input.marks ? (
+                      <>
+                        {', '}
+                        {[
+                          [entry.source?.role, ['source', 'role']],
+                          [
+                            entry.source?.organization ?? entry.publication,
+                            entry.source?.organization !== undefined
+                              ? ['source', 'organization']
+                              : ['publication'],
+                          ],
+                        ]
+                          .filter(([text]) => Boolean(text))
+                          .map(([text, at], index) => (
+                            <Fragment key={index}>
+                              {index > 0 ? ', ' : null}
+                              <Mark
+                                input={input}
+                                at={['evidence', entry.id, ...(at as AddressSegment[])]}
+                              >
+                                {text as string}
+                              </Mark>
+                            </Fragment>
+                          ))}
+                      </>
+                    ) : (
+                      `, ${role}`
+                    )
+                  ) : (
+                    ''
+                  )}
                   {entry.publishedAt ? (
                     <>
                       , <When raw={entry.publishedAt} />
@@ -446,18 +685,33 @@ function Mail({ entries, input }: { entries: readonly Evidence[]; input: Input }
                     <Words lang={uiLang}>Subject:</Words>
                   </span>{' '}
                   {entry.url ? (
-                    <Link url={entry.url} input={input}>
+                    <Link
+                      url={entry.url}
+                      input={input}
+                      marks={fieldMark(input, 'evidence', entry.id, 'title')}
+                    >
                       {entry.title}
                     </Link>
                   ) : (
-                    entry.title
+                    <Mark input={input} at={['evidence', entry.id, 'title']}>
+                      {entry.title}
+                    </Mark>
                   )}
                 </span>
               ) : null}
             </figcaption>
             {words ? (
               <blockquote className="sh-mail__q">
-                <RichText source={words} input={input} />
+                <RichText
+                  source={words}
+                  input={input}
+                  field={fieldMark(
+                    input,
+                    'evidence',
+                    entry.id,
+                    entry.statement !== undefined ? 'statement' : 'excerpt',
+                  )}
+                />
               </blockquote>
             ) : null}
           </figure>
@@ -481,9 +735,23 @@ function Patents({ entries, input }: { entries: readonly Evidence[]; input: Inpu
   return (
     <>
       {entries.map((entry) => (
-        <div className="sh-patent" key={entry.id} lang={entry.lang}>
+        <div
+          className="sh-patent"
+          key={entry.id}
+          lang={entry.lang}
+          {...itemMark(input, 'evidence', entry.id)}
+        >
           <p>
-            <b>{entry.number ?? entry.title}</b>
+            <b
+              {...fieldMark(
+                input,
+                'evidence',
+                entry.id,
+                entry.number !== undefined ? 'number' : 'title',
+              )}
+            >
+              {entry.number ?? entry.title}
+            </b>
             {entry.status ? <span className="sh-fig"> {entry.status}</span> : null}
           </p>
           <dl className="sh-kv">
@@ -491,22 +759,56 @@ function Patents({ entries, input }: { entries: readonly Evidence[]; input: Inpu
               'title',
               entry.title ? (
                 entry.url ? (
-                  <Link url={entry.url} input={input}>
+                  <Link
+                    url={entry.url}
+                    input={input}
+                    marks={fieldMark(input, 'evidence', entry.id, 'title')}
+                  >
                     {entry.title}
                   </Link>
                 ) : (
-                  entry.title
+                  <Mark input={input} at={['evidence', entry.id, 'title']}>
+                    {entry.title}
+                  </Mark>
                 )
               ) : null,
             )}
             {row('filed', entry.filedAt ? <When raw={entry.filedAt} /> : null)}
             {row('granted', entry.grantedAt ? <When raw={entry.grantedAt} /> : null)}
-            {row('inventors', entry.inventors?.join(', '))}
-            {row('assignee', entry.assignee)}
+            {row(
+              'inventors',
+              entry.inventors?.length
+                ? input.marks
+                  ? entry.inventors.map((name, index) => (
+                      <Fragment key={index}>
+                        {index > 0 ? ', ' : null}
+                        <Mark input={input} at={['evidence', entry.id, 'inventors', index]}>
+                          {name}
+                        </Mark>
+                      </Fragment>
+                    ))
+                  : entry.inventors.join(', ')
+                : entry.inventors?.join(', '),
+            )}
+            {row(
+              'assignee',
+              entry.assignee ? (
+                <Mark input={input} at={['evidence', entry.id, 'assignee']}>
+                  {entry.assignee}
+                </Mark>
+              ) : (
+                entry.assignee
+              ),
+            )}
             {row(
               'description',
               present(entry.description) ? (
-                <RichText source={entry.description} inline input={input} />
+                <RichText
+                  source={entry.description}
+                  inline
+                  input={input}
+                  field={fieldMark(input, 'evidence', entry.id, 'description')}
+                />
               ) : null,
             )}
           </dl>
@@ -534,13 +836,18 @@ function placeOf(entry: Evidence): string[] {
  * The links an entry carries in the owner's words, after the table's own: those the owner
  * listed, then an external work's call to visit, on its address, each address once.
  */
-function ownLinksOf(entry: Evidence): { url: string; text: string }[] {
-  const all = [
-    ...(entry.links ?? []).map((link) => ({
+function ownLinksOf(
+  entry: Evidence,
+): { url: string; text: string; at?: readonly AddressSegment[] }[] {
+  const all: { url: string; text: string; at?: readonly AddressSegment[] }[] = [
+    ...(entry.links ?? []).map((link, index) => ({
       url: link.url,
       text: link.label ?? link.platform ?? link.url,
+      ...(link.label !== undefined ? { at: ['links', index, 'label'] } : {}),
     })),
-    ...(entry.url && present(entry.buttonText) ? [{ url: entry.url, text: entry.buttonText }] : []),
+    ...(entry.url && present(entry.buttonText)
+      ? [{ url: entry.url, text: entry.buttonText, at: ['buttonText'] }]
+      : []),
   ];
   return all.filter((link, i) => all.findIndex((each) => each.url === link.url) === i);
 }
@@ -555,14 +862,28 @@ function recordParts(entry: Evidence, input: Input): MorePart[] {
     parts.push({
       key: 'statement',
       label: 'statement',
-      body: <RichText source={entry.statement} input={input} className="sh-prose" />,
+      body: (
+        <RichText
+          source={entry.statement}
+          input={input}
+          className="sh-prose"
+          field={fieldMark(input, 'evidence', entry.id, 'statement')}
+        />
+      ),
     });
   }
   if (present(entry.abstract)) {
     parts.push({
       key: 'abstract',
       label: 'abstract',
-      body: <RichText source={entry.abstract} input={input} className="sh-prose" />,
+      body: (
+        <RichText
+          source={entry.abstract}
+          input={input}
+          className="sh-prose"
+          field={fieldMark(input, 'evidence', entry.id, 'abstract')}
+        />
+      ),
     });
   }
   return parts;
@@ -571,6 +892,43 @@ function recordParts(entry: Evidence, input: Input): MorePart[] {
 /** When an entry happened, by its type's own date. */
 const dateOf = (entry: Evidence) =>
   entry.presentedAt ?? entry.receivedAt ?? entry.publishedAt ?? entry.grantedAt ?? entry.asOf;
+
+/** placeOf()'s line: the string in a public render, each part in its field's Mark in a preview one. */
+function PlaceLine({ entry, input }: { entry: Evidence; input: Input }): ReactNode {
+  const parts = placeOf(entry);
+  if (!input.marks) return parts.join(', ');
+  const first = entry.venue ?? entry.organization ?? entry.publication;
+  const atOf = (part: string): AddressSegment[] | undefined => {
+    if (part === first) {
+      return [
+        entry.venue !== undefined
+          ? 'venue'
+          : entry.organization !== undefined
+            ? 'organization'
+            : 'publication',
+      ];
+    }
+    if (part === entry.location) return ['location'];
+    if (part === entry.locationLabel) return ['locationLabel'];
+    const category = (entry.categories ?? []).indexOf(part);
+    return category >= 0 ? ['categories', category] : undefined;
+  };
+  return parts.map((part, index) => {
+    const at = atOf(part);
+    return (
+      <Fragment key={index}>
+        {index > 0 ? ', ' : null}
+        {at ? (
+          <Mark input={input} at={['evidence', entry.id, ...at]}>
+            {part}
+          </Mark>
+        ) : (
+          part
+        )}
+      </Fragment>
+    );
+  });
+}
 
 function Table({ entries, input }: { entries: readonly Evidence[]; input: Input }) {
   const uiLang = uiLangOf(input);
@@ -590,7 +948,7 @@ function Table({ entries, input }: { entries: readonly Evidence[]; input: Input 
         </thead>
         <tbody>
           {entries.map((entry) => (
-            <tr key={entry.id} lang={entry.lang}>
+            <tr key={entry.id} lang={entry.lang} {...itemMark(input, 'evidence', entry.id)}>
               <td className="sh-tab__d">
                 <When raw={dateOf(entry)} />
               </td>
@@ -598,35 +956,79 @@ function Table({ entries, input }: { entries: readonly Evidence[]; input: Input 
               <td className="sh-tab__wide">
                 {entry.type === 'external-work' && entry.url ? (
                   <>
-                    <span className="sh-tab__ttl sh-dir">{entry.title ?? entry.urlLabel}</span>
+                    <span
+                      className="sh-tab__ttl sh-dir"
+                      {...(entry.title !== undefined
+                        ? fieldMark(input, 'evidence', entry.id, 'title')
+                        : entry.urlLabel !== undefined
+                          ? fieldMark(input, 'evidence', entry.id, 'urlLabel')
+                          : {})}
+                    >
+                      {entry.title ?? entry.urlLabel}
+                    </span>
                     <span className="sh-faint" aria-hidden="true">
                       {' -> '}
                     </span>
-                    <Link url={entry.url} input={input}>
+                    <Link
+                      url={entry.url}
+                      input={input}
+                      marks={
+                        entry.urlLabel !== undefined
+                          ? fieldMark(input, 'evidence', entry.id, 'urlLabel')
+                          : {}
+                      }
+                    >
                       {entry.urlLabel ?? entry.url}
                     </Link>
                   </>
                 ) : (
-                  <span className="sh-tab__ttl">
+                  <span
+                    className="sh-tab__ttl"
+                    {...(nameOf(entry) !== undefined
+                      ? fieldMark(input, 'evidence', entry.id, 'title')
+                      : {})}
+                  >
                     {nameOf(entry) ??
                       (entry.statement ? (
-                        <RichText source={entry.statement} inline input={input} />
+                        <RichText
+                          source={entry.statement}
+                          inline
+                          input={input}
+                          field={fieldMark(input, 'evidence', entry.id, 'statement')}
+                        />
                       ) : null)}
                   </span>
                 )}{' '}
-                <span className="sh-dim">{placeOf(entry).join(', ')}</span>
+                <span className="sh-dim">
+                  <PlaceLine entry={entry} input={input} />
+                </span>
                 {entry.highlights?.length ? (
                   <ul className="sh-figs">
                     {entry.highlights.map((highlight, i) => (
-                      <li key={i}>
-                        {highlight.label} <span className="sh-figs__sub">{highlight.sub}</span>
+                      <li key={i} {...itemMark(input, 'evidence', entry.id, 'highlights', i)}>
+                        <Mark input={input} at={['evidence', entry.id, 'highlights', i, 'label']}>
+                          {highlight.label}
+                        </Mark>{' '}
+                        <span
+                          className="sh-figs__sub"
+                          {...(highlight.sub !== undefined
+                            ? fieldMark(input, 'evidence', entry.id, 'highlights', i, 'sub')
+                            : {})}
+                        >
+                          {highlight.sub}
+                        </span>
                       </li>
                     ))}
                   </ul>
                 ) : null}
                 {entry.description ? (
                   <span className="sh-tab__desc">
-                    <RichText source={entry.description} inline input={input} />
+                    <RichText
+                      source={entry.description}
+                      inline
+                      input={input}
+                      field={fieldMark(input, 'evidence', entry.id, 'description')}
+                    />
                   </span>
                 ) : null}
                 {links(entry).length > 0 || ownLinksOf(entry).length > 0 ? (
@@ -637,7 +1039,17 @@ function Table({ entries, input }: { entries: readonly Evidence[]; input: Input 
                       </Link>
                     ))}
                     {ownLinksOf(entry).map((link) => (
-                      <Link key={`own-${link.url}`} url={link.url} input={input}>
+                      <Link
+                        key={`own-${link.url}`}
+                        url={link.url}
+                        input={input}
+                        marks={{
+                          ...(link.at ? fieldMark(input, 'evidence', entry.id, ...link.at) : {}),
+                          ...(link.at?.[0] === 'links'
+                            ? itemMark(input, 'evidence', entry.id, 'links', link.at[1]!)
+                            : {}),
+                        }}
+                      >
                         {link.text}
                       </Link>
                     ))}
@@ -647,6 +1059,22 @@ function Table({ entries, input }: { entries: readonly Evidence[]; input: Input 
                   parts={recordParts(entry, input)}
                   uiLang={uiLang}
                   of={nameOf(entry) ?? entry.venue ?? entry.publication}
+                  ofNode={
+                    <Mark
+                      input={input}
+                      at={[
+                        'evidence',
+                        entry.id,
+                        nameOf(entry) !== undefined
+                          ? 'title'
+                          : entry.venue !== undefined
+                            ? 'venue'
+                            : 'publication',
+                      ]}
+                    >
+                      {nameOf(entry) ?? entry.venue ?? entry.publication}
+                    </Mark>
+                  }
                 />
               </td>
             </tr>

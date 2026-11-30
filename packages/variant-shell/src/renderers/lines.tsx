@@ -12,6 +12,8 @@ import {
   type SectionOf,
   type SectionRenderer,
 } from '@portfolio/kit/sections';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { footerLinkMarks } from '@portfolio/kit/sections';
 import { promptOf } from '../model';
 import { external, Link, outlineFor, Sr, uiLangOf, When, Words } from '../parts';
 import { CitedRecord, RecordTerm } from './evidence';
@@ -22,7 +24,12 @@ import { CitedRecord, RecordTerm } from './evidence';
 // double height (contact), and `gh repo list` from the publish snapshot.
 
 export const Lede: SectionRenderer<SectionOf<'lede'>> = ({ section, input }) => (
-  <RichText source={section.body} input={input} className="sh-prose" />
+  <RichText
+    source={section.body}
+    input={input}
+    className="sh-prose"
+    field={fieldMark(input, 'sections', section.id, 'body')}
+  />
 );
 
 export const Finger: SectionRenderer<SectionOf<'now'>> = ({ section, input }) => {
@@ -43,7 +50,9 @@ export const Finger: SectionRenderer<SectionOf<'now'>> = ({ section, input }) =>
           <span className="sh-faint">
             <Words lang={uiLang}>Name:</Words>
           </span>{' '}
-          {input.portfolio.identity.name}
+          <Mark input={input} at={['identity', 'name']}>
+            {input.portfolio.identity.name}
+          </Mark>
         </span>
       </p>
       <p>
@@ -58,7 +67,12 @@ export const Finger: SectionRenderer<SectionOf<'now'>> = ({ section, input }) =>
           :
         </span>
       </p>
-      <RichText source={section.body} input={input} className="sh-prose" />
+      <RichText
+        source={section.body}
+        input={input}
+        className="sh-prose"
+        field={fieldMark(input, 'sections', section.id, 'body')}
+      />
     </div>
   );
 };
@@ -76,17 +90,19 @@ export const Jobs: SectionRenderer<SectionOf<'focus'>> = ({ section, input }) =>
           <span className="sh-jobs__st" aria-hidden="true">
             <Words lang={uiLang}>Running</Words>
           </span>
-          <span>{item}</span>
+          <span {...fieldMark(input, 'sections', section.id, 'items', i)}>{item}</span>
         </li>
       ))}
     </ol>
   );
 };
 
-export const Facts: SectionRenderer<SectionOf<'fun-facts'>> = ({ section }) => (
+export const Facts: SectionRenderer<SectionOf<'fun-facts'>> = ({ section, input }) => (
   <ul className="sh-lines">
     {section.items.map((item, i) => (
-      <li key={i}>{item}</li>
+      <li key={i} {...fieldMark(input, 'sections', section.id, 'items', i)}>
+        {item}
+      </li>
     ))}
   </ul>
 );
@@ -94,20 +110,26 @@ export const Facts: SectionRenderer<SectionOf<'fun-facts'>> = ({ section }) => (
 export const Motd: SectionRenderer<SectionOf<'quote'>> = ({ section, input }) => (
   <figure className="sh-motd">
     <blockquote>
-      <p>{section.text}</p>
+      <p {...fieldMark(input, 'sections', section.id, 'text')}>{section.text}</p>
     </blockquote>
     {section.attribution || section.source ? (
       <figcaption>
         <span aria-hidden="true">— </span>
-        {section.attribution}
+        {section.attribution ? (
+          <Mark input={input} at={['sections', section.id, 'attribution']}>
+            {section.attribution}
+          </Mark>
+        ) : (
+          section.attribution
+        )}
         {section.attribution && section.source ? ', ' : ''}
         {section.source ? (
           section.sourceUrl ? (
             <Link url={section.sourceUrl} input={input}>
-              <cite>{section.source}</cite>
+              <cite {...fieldMark(input, 'sections', section.id, 'source')}>{section.source}</cite>
             </Link>
           ) : (
-            <cite>{section.source}</cite>
+            <cite {...fieldMark(input, 'sections', section.id, 'source')}>{section.source}</cite>
           )
         ) : null}
       </figcaption>
@@ -121,18 +143,23 @@ function Button({
   label,
   primary,
   input,
+  marks,
 }: {
   url: string;
   label: string;
   primary: boolean;
   input: Parameters<typeof hrefFor>[1];
+  /** The label's field marks, in a preview render. */
+  marks?: Readonly<Record<string, string>>;
 }) {
   return (
     <a className={primary ? 'sh-btn sh-btn--primary' : 'sh-btn'} href={hrefFor(url, input)}>
       <span className="sh-btn__ang" aria-hidden="true">
         &lt;
       </span>
-      <span className="sh-btn__label">{label}</span>
+      <span className="sh-btn__label" {...marks}>
+        {label}
+      </span>
       {external(url) ? <span aria-hidden="true">{' ↗'}</span> : null}
       <span className="sh-btn__ang" aria-hidden="true">
         &gt;
@@ -143,7 +170,11 @@ function Button({
 
 export const Whiptail: SectionRenderer<SectionOf<'cta'>> = ({ section, input }) => (
   <>
-    {section.description ? <p className="sh-prose">{section.description}</p> : null}
+    {section.description ? (
+      <p className="sh-prose" {...fieldMark(input, 'sections', section.id, 'description')}>
+        {section.description}
+      </p>
+    ) : null}
     {section.primaryAction || section.secondaryAction ? (
       <ul className="sh-btns">
         {section.primaryAction ? (
@@ -153,6 +184,7 @@ export const Whiptail: SectionRenderer<SectionOf<'cta'>> = ({ section, input }) 
               label={section.primaryAction.label}
               primary
               input={input}
+              marks={fieldMark(input, 'sections', section.id, 'primaryAction', 'label')}
             />
           </li>
         ) : null}
@@ -163,6 +195,7 @@ export const Whiptail: SectionRenderer<SectionOf<'cta'>> = ({ section, input }) 
               label={section.secondaryAction.label}
               primary={false}
               input={input}
+              marks={fieldMark(input, 'sections', section.id, 'secondaryAction', 'label')}
             />
           </li>
         ) : null}
@@ -178,7 +211,11 @@ export const MailTo: SectionRenderer<SectionOf<'contact'>> = ({ input }) => {
   const links = footer.contact?.links.length ? footer.contact.links : footer.links;
   return (
     <>
-      {message ? <p className="sh-prose">{message}</p> : null}
+      {message ? (
+        <p className="sh-prose" {...fieldMark(input, 'contact', 'message')}>
+          {message}
+        </p>
+      ) : null}
       <dl className="sh-mailto">
         {footer.email ? (
           <div>
@@ -186,7 +223,11 @@ export const MailTo: SectionRenderer<SectionOf<'contact'>> = ({ input }) => {
               <Words lang={uiLang}>To:</Words>
             </dt>
             <dd>
-              <a className="sh-mailto__big" href={footer.email.href}>
+              <a
+                className="sh-mailto__big"
+                href={footer.email.href}
+                {...fieldMark(input, 'identity', 'email')}
+              >
                 {footer.email.text}
               </a>
             </dd>
@@ -201,7 +242,11 @@ export const MailTo: SectionRenderer<SectionOf<'contact'>> = ({ input }) => {
               <ul className="sh-kv__list">
                 {links.map((link) => (
                   <li key={link.href}>
-                    <a className={external(link.href) ? 'sh-ext' : undefined} href={link.href}>
+                    <a
+                      className={external(link.href) ? 'sh-ext' : undefined}
+                      href={link.href}
+                      {...footerLinkMarks(input, link)}
+                    >
                       {link.text}
                     </a>
                   </li>
@@ -315,7 +360,14 @@ export const Cat: SectionRenderer<SectionOf<'custom'>> = ({ section, input, leve
   const Heading = `h${ctx.itemLevel}` as 'h3';
   return (
     <>
-      {section.body ? <RichText source={section.body} input={input} className="sh-prose" /> : null}
+      {section.body ? (
+        <RichText
+          source={section.body}
+          input={input}
+          className="sh-prose"
+          field={fieldMark(input, 'sections', section.id, 'body')}
+        />
+      ) : null}
       {(section.items ?? []).length > 0 ? (
         <ul className="sh-cat">
           {(section.items ?? []).map((item, i) => {
@@ -337,11 +389,14 @@ export const Cat: SectionRenderer<SectionOf<'custom'>> = ({ section, input, leve
                 each.href !== undefined,
             );
             const own = cited.filter(({ href }) => href === undefined).map(({ record }) => record);
+            const at = ['sections', section.id, 'items', i] as const;
             return (
-              <li key={i} className="sh-cat__item">
+              <li key={i} className="sh-cat__item" {...itemMark(input, ...at)}>
                 <Heading className="sh-cat__h">
                   <span aria-hidden="true">==&gt; </span>
-                  {item.title}
+                  <Mark input={input} at={[...at, 'title']}>
+                    {item.title}
+                  </Mark>
                   <span aria-hidden="true"> &lt;==</span>
                 </Heading>
                 {pictures.length > 0 ? (
@@ -354,12 +409,21 @@ export const Cat: SectionRenderer<SectionOf<'custom'>> = ({ section, input, leve
                   </ul>
                 ) : null}
                 {item.summary ? (
-                  <RichText source={item.summary} input={input} className="sh-prose" />
+                  <RichText
+                    source={item.summary}
+                    input={input}
+                    className="sh-prose"
+                    field={fieldMark(input, ...at, 'summary')}
+                  />
                 ) : null}
                 {listed.length > 0 ? (
                   <ul className="sh-kv__list">
                     {listed.map(({ record, href }, n) => (
-                      <li key={`${record.id}-${n}`} lang={record.lang}>
+                      <li
+                        key={`${record.id}-${n}`}
+                        lang={record.lang}
+                        {...itemMark(input, 'evidence', record.id)}
+                      >
                         <RecordTerm record={record} ctx={ctx} href={href} />
                       </li>
                     ))}
@@ -374,9 +438,17 @@ export const Cat: SectionRenderer<SectionOf<'custom'>> = ({ section, input, leve
                 ) : null}
                 {(item.links ?? []).length > 0 ? (
                   <ul className="sh-kv__list">
-                    {(item.links ?? []).map((link) => (
-                      <li key={link.url}>
-                        <Link url={link.url} input={input}>
+                    {(item.links ?? []).map((link, n) => (
+                      <li key={link.url} {...itemMark(input, ...at, 'links', n)}>
+                        <Link
+                          url={link.url}
+                          input={input}
+                          marks={
+                            link.label !== undefined
+                              ? fieldMark(input, ...at, 'links', n, 'label')
+                              : {}
+                          }
+                        >
                           {link.label ?? link.platform ?? link.url}
                         </Link>
                       </li>

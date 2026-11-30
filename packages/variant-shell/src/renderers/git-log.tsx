@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import {
   chronologyOf,
   RichText,
@@ -5,6 +6,7 @@ import {
   type SectionRenderer,
 } from '@portfolio/kit/sections';
 import { languageDirection } from '@portfolio/schema/direction';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { chronologyLanes, laneColour, stableDigest } from '../model';
 import { Link, Range, uiLangOf, Words, workHref } from '../parts';
 
@@ -64,13 +66,20 @@ export const GitLog: SectionRenderer<SectionOf<'chronology'>> = ({ section, inpu
         const { entry, lane } = row;
         const first = !shownThread.has(lane);
         shownThread.add(lane);
-        const bullets = [...(entry.highlights ?? []), ...(entry.achievements ?? [])];
+        const bullets = [
+          ...(entry.highlights ?? []).map((text, index) => ({ text, at: ['highlights', index] })),
+          ...(entry.achievements ?? []).map((text, index) => ({
+            text,
+            at: ['achievements', index],
+          })),
+        ] as const;
+        const own = (...at: (string | number)[]) => ['chronology', entry.id, ...at] as const;
         const made = (entry.works ?? []).flatMap((id) => {
           const work = works.get(id);
           return work ? [work] : [];
         });
         return (
-          <li key={entry.id} lang={entry.lang}>
+          <li key={entry.id} lang={entry.lang} {...itemMark(input, 'chronology', entry.id)}>
             {graph}
             <span className="sh-gl__hash" aria-hidden="true">
               {stableDigest(entry.id)}
@@ -79,24 +88,67 @@ export const GitLog: SectionRenderer<SectionOf<'chronology'>> = ({ section, inpu
               <Range period={entry.period} lang={uiLang} />
             </span>
             <p className="sh-gl__subj">
-              {entry.field ? `${entry.title}, ${entry.field}` : entry.title}
+              {!input.marks ? (
+                entry.field ? (
+                  `${entry.title}, ${entry.field}`
+                ) : (
+                  entry.title
+                )
+              ) : (
+                // The title and the field each in its Mark: the public render's one string.
+                <>
+                  <Mark input={input} at={own('title')}>
+                    {entry.title}
+                  </Mark>
+                  {entry.field ? (
+                    <>
+                      {', '}
+                      <Mark input={input} at={own('field')}>
+                        {entry.field}
+                      </Mark>
+                    </>
+                  ) : null}
+                </>
+              )}
               {entry.organization ? (
                 <span className="sh-gl__org">
                   {' '}
                   <span className="sh-faint">@</span>{' '}
                   {entry.organizationUrl ? (
-                    <Link url={entry.organizationUrl} input={input}>
+                    <Link
+                      url={entry.organizationUrl}
+                      input={input}
+                      marks={fieldMark(input, ...own('organization'))}
+                    >
                       {entry.organization}
                     </Link>
                   ) : (
-                    entry.organization
+                    <Mark input={input} at={own('organization')}>
+                      {entry.organization}
+                    </Mark>
                   )}
-                  {entry.location ? `, ${entry.location}` : ''}
+                  {entry.location ? (
+                    input.marks ? (
+                      <>
+                        {', '}
+                        <Mark input={input} at={own('location')}>
+                          {entry.location}
+                        </Mark>
+                      </>
+                    ) : (
+                      `, ${entry.location}`
+                    )
+                  ) : (
+                    ''
+                  )}
                 </span>
               ) : entry.location ? (
                 <span className="sh-gl__org">
                   {' '}
-                  <span className="sh-faint">@</span> {entry.location}
+                  <span className="sh-faint">@</span>{' '}
+                  <Mark input={input} at={own('location')}>
+                    {entry.location}
+                  </Mark>
                 </span>
               ) : null}
               {named && first && entry.thread ? (
@@ -109,11 +161,19 @@ export const GitLog: SectionRenderer<SectionOf<'chronology'>> = ({ section, inpu
             </p>
             {entry.description || bullets.length > 0 || made.length > 0 || entry.skills?.length ? (
               <div className="sh-gl__msg">
-                {entry.description ? <RichText source={entry.description} input={input} /> : null}
+                {entry.description ? (
+                  <RichText
+                    source={entry.description}
+                    input={input}
+                    field={fieldMark(input, ...own('description'))}
+                  />
+                ) : null}
                 {bullets.length > 0 ? (
                   <ul>
-                    {bullets.map((text, b) => (
-                      <li key={b}>{text}</li>
+                    {bullets.map(({ text, at }, b) => (
+                      <li key={b} {...fieldMark(input, ...own(...at))}>
+                        {text}
+                      </li>
                     ))}
                   </ul>
                 ) : null}
@@ -123,16 +183,35 @@ export const GitLog: SectionRenderer<SectionOf<'chronology'>> = ({ section, inpu
                     {made.map((work, w) => {
                       const href = workHref(input, work.id);
                       return (
-                        <span key={work.id}>
+                        <span key={work.id} {...itemMark(input, 'works', work.id)}>
                           {w > 0 ? ', ' : ''}
-                          {href ? <a href={href}>{work.title}</a> : work.title}
+                          {href ? (
+                            <a href={href} {...fieldMark(input, 'works', work.id, 'title')}>
+                              {work.title}
+                            </a>
+                          ) : (
+                            <Mark input={input} at={['works', work.id, 'title']}>
+                              {work.title}
+                            </Mark>
+                          )}
                         </span>
                       );
                     })}
                   </p>
                 ) : null}
                 {entry.skills?.length ? (
-                  <p className="sh-gl__tr">{entry.skills.join(', ')}</p>
+                  <p className="sh-gl__tr">
+                    {input.marks
+                      ? entry.skills.map((skill, s) => (
+                          <Fragment key={s}>
+                            {s > 0 ? ', ' : null}
+                            <Mark input={input} at={own('skills', s)}>
+                              {skill}
+                            </Mark>
+                          </Fragment>
+                        ))
+                      : entry.skills.join(', ')}
+                  </p>
                 ) : null}
               </div>
             ) : null}

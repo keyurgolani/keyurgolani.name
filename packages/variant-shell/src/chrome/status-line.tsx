@@ -1,6 +1,7 @@
 import type { NavigationModel } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { cwdOf, promptOf, slugOf } from '../model';
+import { Mark } from '@portfolio/kit';
 import { Sr, uiLangOf, Words } from '../parts';
 
 // The status line (brief §5.6, the signature): a tmux bar on the bottom
@@ -54,7 +55,15 @@ export function StatusLine({
     >
       <a className="sh-tmux__sess" href={model.name.href} lang={input.portfolio.locale}>
         <span aria-hidden="true">[{session}]</span>
-        <Sr>{model.name.label}</Sr>
+        <Sr>
+          {model.name.label === input.portfolio.identity.name ? (
+            <Mark input={input} at={['identity', 'name']}>
+              {model.name.label}
+            </Mark>
+          ) : (
+            model.name.label
+          )}
+        </Sr>
       </a>
       {model.primary.length > 0 ? (
         <ul className="sh-tmux__wins">

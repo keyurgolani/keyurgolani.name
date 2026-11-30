@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import type { SectionFrame } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import type { Section } from '@portfolio/schema';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { chronologyOf, evidenceOf, present } from '@portfolio/kit/sections';
 import {
   commandFor,
   controlsOf,
@@ -18,6 +22,60 @@ import { CommandLine, CommandText, Ps1, Sr, uiLangOf, Words } from './parts';
 // it is the transcript's rhythm in rows: 1 inside a directory, 2 at a
 // change. A section the kit renders (custom, an extension's) brings its
 // own heading, so its frame adds only the command.
+
+/**
+ * The marks of a fold's first line: the field it prints (derived where it's set plain) and its
+ * record's item, since the summary sits outside the section's frame. None for a handle.
+ */
+function foldFirstMarks(
+  section: Section,
+  input: VariantRenderInput,
+  first: string,
+): Readonly<Record<string, string>> {
+  const of = (
+    value: string | undefined,
+    at: readonly AddressSegment[],
+    item: readonly AddressSegment[],
+  ) => ({
+    ...(value === first ? fieldMark(input, ...at) : derivedMark(input, ...at)),
+    ...itemMark(input, ...item),
+  });
+  switch (section.kind) {
+    case 'evidence': {
+      const head = evidenceOf(section, input)[0];
+      if (!head) return {};
+      const options: [string | undefined, readonly AddressSegment[]][] = [
+        [head.title, ['title']],
+        [head.source?.name, ['source', 'name']],
+        [head.publication, ['publication']],
+        [head.organization, ['organization']],
+      ];
+      const found = options.find(([value]) => present(value));
+      return found ? of(found[0], ['evidence', head.id, ...found[1]], ['evidence', head.id]) : {};
+    }
+    case 'chronology': {
+      const head = chronologyOf(section, input)[0];
+      return head ? of(head.title, ['chronology', head.id, 'title'], ['chronology', head.id]) : {};
+    }
+    case 'fun-facts':
+      return of(section.items[0], ['sections', section.id, 'items', 0], ['sections', section.id]);
+    case 'practice': {
+      if (section.part === 'thesis') return {};
+      const groups = (input.portfolio.practice?.[section.part] ?? []) as readonly {
+        readonly items: readonly unknown[];
+      }[];
+      const g = groups.findIndex((group) => group.items.length > 0);
+      if (g < 0) return {};
+      const item = groups[g]!.items[0];
+      const at: AddressSegment[] = ['practice', section.part, g, 'items', 0];
+      return typeof item === 'string'
+        ? of(item, at, ['practice', section.part, g])
+        : of((item as { name?: string }).name, [...at, 'name'], at);
+    }
+    default:
+      return {};
+  }
+}
 
 export function shellFrame(
   input: VariantRenderInput,
@@ -55,7 +113,19 @@ export function shellFrame(
                 <span className="sh-cmt__hash" aria-hidden="true">
                   #{' '}
                 </span>
-                {title ?? <Words lang={uiLang}>{KIND_LABELS[section.kind] ?? section.kind}</Words>}
+                {title !== undefined ? (
+                  // The title, outside the section's frame: its section's item goes with it.
+                  <Mark
+                    input={input}
+                    at={['sections', section.id, 'title']}
+                    item={['sections', section.id]}
+                    derived={title !== section.title}
+                  >
+                    {title}
+                  </Mark>
+                ) : (
+                  <Words lang={uiLang}>{KIND_LABELS[section.kind] ?? section.kind}</Words>
+                )}
               </span>
               {commands === 'shown' ? (
                 <span className="sh-cmd sh-fold__cmd" aria-hidden="true">
@@ -75,7 +145,11 @@ export function shellFrame(
                     {fold.first ? ': ' : null}
                   </>
                 ) : null}
-                {fold.first ? <span lang={section.lang}>{fold.first}</span> : null}
+                {fold.first ? (
+                  <span lang={section.lang} {...foldFirstMarks(section, input, fold.first)}>
+                    {fold.first}
+                  </span>
+                ) : null}
               </span>
             </>
           }
@@ -89,7 +163,18 @@ export function shellFrame(
             aria-labelledby={headingId}
           >
             {/* The summary prints the title and the command; the heading names the section. */}
-            <Heading className="sh-sr" id={headingId}>
+            <Heading
+              className="sh-sr"
+              id={headingId}
+              {...(title !== undefined
+                ? (title === section.title ? fieldMark : derivedMark)(
+                    input,
+                    'sections',
+                    section.id,
+                    'title',
+                  )
+                : {})}
+            >
               {title ?? <Words lang={uiLang}>{KIND_LABELS[section.kind] ?? section.kind}</Words>}
             </Heading>
             {section.subtitle ? (
@@ -97,7 +182,9 @@ export function shellFrame(
                 <span className="sh-cmt__hash" aria-hidden="true">
                   #{' '}
                 </span>
-                {section.subtitle}
+                <Mark input={input} at={['sections', section.id, 'subtitle']}>
+                  {section.subtitle}
+                </Mark>
               </p>
             ) : null}
             <div className="sh-out">{children}</div>
@@ -125,7 +212,13 @@ export function shellFrame(
             <span className="sh-cmt__hash" aria-hidden="true">
               #{' '}
             </span>
-            {title}
+            <Mark
+              input={input}
+              at={['sections', section.id, 'title']}
+              derived={title !== section.title}
+            >
+              {title}
+            </Mark>
           </Heading>
         ) : (
           <Heading className="sh-sr" id={headingId}>
@@ -137,7 +230,9 @@ export function shellFrame(
             <span className="sh-cmt__hash" aria-hidden="true">
               #{' '}
             </span>
-            {section.subtitle}
+            <Mark input={input} at={['sections', section.id, 'subtitle']}>
+              {section.subtitle}
+            </Mark>
           </p>
         ) : null}
         {commands === 'shown' ? (
