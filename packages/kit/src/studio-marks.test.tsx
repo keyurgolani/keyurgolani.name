@@ -4,6 +4,7 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { formatNames, type RenderContext } from './sections/primitives';
 import { RichText } from './sections/rich-text';
+import { Heading } from './sections/primitives';
 import {
   addressFor,
   CONTROL_ATTRIBUTE,
@@ -210,4 +211,23 @@ test("a marker whose text the composition derives from its value says so, a cont
   assert.equal(COPY_ATTRIBUTE, 'data-studio-copy');
   assert.equal(DERIVED_ATTRIBUTE, 'data-studio-derived');
   assert.equal(CONTROL_ATTRIBUTE, 'data-studio-control');
+});
+
+test("the kit's Heading carries a field marker on its own element, as RichText does: in a preview render alone", () => {
+  assert.equal(
+    renderToStaticMarkup(
+      <Heading level={3} className="t" field={fieldMark(pre, 'sections', 'about', 'title')}>
+        About
+      </Heading>,
+    ),
+    '<h3 class="t" data-studio-field="sections[about].title">About</h3>',
+  );
+  assert.equal(
+    renderToStaticMarkup(
+      <Heading level={3} className="t" field={fieldMark(pub, 'sections', 'about', 'title')}>
+        About
+      </Heading>,
+    ),
+    '<h3 class="t">About</h3>',
+  );
 });

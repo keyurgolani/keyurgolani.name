@@ -181,6 +181,7 @@ export function Heading({
   className,
   lang,
   typeRole,
+  field,
   children,
 }: {
   level: HeadingLevel;
@@ -188,11 +189,16 @@ export function Heading({
   lang?: string;
   /** The type role it's set in, such as label for a quiet heading, when not its level's default. */
   typeRole?: string;
+  /**
+   * Its field's marker for Studio's click to edit, fieldMark()'s or derivedMark()'s, where its text
+   * is one field's: attributes in a preview render, nothing in a public one (contract 2.2).
+   */
+  field?: { readonly 'data-studio-field'?: string; readonly 'data-studio-derived'?: '' };
   children: ReactNode;
 }) {
   const Tag = `h${level}` as const;
   return (
-    <Tag className={className} lang={lang} data-type-role={typeRole}>
+    <Tag className={className} lang={lang} data-type-role={typeRole} {...field}>
       {children}
     </Tag>
   );

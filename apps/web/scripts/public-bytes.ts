@@ -50,7 +50,9 @@ async function main(): Promise<number> {
     return 0;
   }
   const before = JSON.parse(readFileSync(against, 'utf8')) as Record<string, string>;
-  const keys = [...new Set([...Object.keys(before), ...Object.keys(hashes)])].sort();
+  // A file of every composition's pages compares, under --only, that composition's alone.
+  const ours = (key: string) => ids.includes(key.split(' ')[1] ?? '');
+  const keys = [...new Set([...Object.keys(before).filter(ours), ...Object.keys(hashes)])].sort();
   const changed = keys.filter((key) => before[key] !== hashes[key]);
   if (changed.length > 0) {
     const named = changed.map(
