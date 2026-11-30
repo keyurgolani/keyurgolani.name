@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, markProps } from '@portfolio/kit/studio-marks';
 import { hrefFor } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { anchorOf, CHAPTERS } from './chapters';
@@ -91,6 +92,19 @@ export function SceneFrame({
   const closing = isClosing(scene, scenes);
   const matte = scene.kind === 'title' || scene.kind === 'intertitle' || closing;
   const credit = creditOf(scene, input);
+  // The signature work's credit is its role: its field's mark and its item, in a preview render.
+  const creditMarks =
+    scene.kind === 'lead' && credit
+      ? {
+          ...(credit === scene.work.role ? fieldMark : derivedMark)(
+            input,
+            'works',
+            scene.work.id,
+            'role',
+          ),
+          ...itemMark(input, 'works', scene.work.id),
+        }
+      : {};
   const fold = foldsOnPhone(scene, input);
   const anchor = anchorOfScene(scene, scenes);
   // The scene's name, from an element of its own, so its English words keep their language.
@@ -119,7 +133,10 @@ export function SceneFrame({
             {scene.kind === 'intertitle' ? `Chapter ${numeralOf(scene.chapter)}` : chapter.label}
           </Words>
           {scene.kind === 'sections' || scene.kind === 'lead' ? (
-            <span className="hc-bar__title">
+            <span
+              className="hc-bar__title"
+              {...(scene.kind === 'lead' ? {} : markProps(scene.field, scene.item))}
+            >
               {scene.kind === 'lead' ? 'The signature work' : scene.title}
             </span>
           ) : null}
@@ -134,7 +151,7 @@ export function SceneFrame({
           <summary className="hc-fold__summary" data-type-role="title">
             <SceneTitle mark={scene} lang={lang} />
             {credit ? (
-              <span className="hc-fold__credit" data-type-role="label">
+              <span className="hc-fold__credit" data-type-role="label" {...creditMarks}>
                 {credit}
               </span>
             ) : null}
@@ -157,7 +174,14 @@ export function SceneFrame({
         <div className="hc-pic">{children}</div>
       )}
       <div className="hc-bar hc-bar--bottom" data-type-role="label">
-        {note ?? (credit ? <span className="hc-bar__credit">{credit}</span> : <span />)}
+        {note ??
+          (credit ? (
+            <span className="hc-bar__credit" {...creditMarks}>
+              {credit}
+            </span>
+          ) : (
+            <span />
+          ))}
         <NextLink scene={scene} scenes={scenes} input={input} creditsId={creditsId} />
       </div>
     </div>

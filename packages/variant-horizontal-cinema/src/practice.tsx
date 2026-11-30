@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark, type MarkInput } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   deeper,
   Heading,
@@ -9,7 +11,7 @@ import {
   type SectionOf,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
-import { firstSentence } from './parts';
+import { firstSentence, Joined } from './parts';
 import { SectionHead } from './words';
 
 // The practice (redesign): the part a section names, set as the film sets
@@ -25,23 +27,34 @@ function Row({
   name,
   description,
   level,
+  input,
+  at,
   children,
 }: {
   name?: string;
   description?: string;
   level: Parameters<typeof Heading>[0]['level'];
+  input: MarkInput;
+  /** The group's address, for its item and fields' marks. */
+  at: readonly AddressSegment[];
   children: ReactNode;
 }) {
   return (
-    <li className="hc-practice__row">
+    <li className="hc-practice__row" {...itemMark(input, ...at)}>
       {present(name) ? (
         <Heading level={level} className="hc-practice__name">
-          <span data-type-role="label">{name}</span>
+          <span data-type-role="label" {...fieldMark(input, ...at, 'name')}>
+            {name}
+          </span>
         </Heading>
       ) : null}
       <div className="hc-practice__held">
         {present(description) ? (
-          <p className="hc-practice__description" data-type-role="body-compact">
+          <p
+            className="hc-practice__description"
+            data-type-role="body-compact"
+            {...fieldMark(input, ...at, 'description')}
+          >
             {description}
           </p>
         ) : null}
@@ -57,6 +70,7 @@ export function PracticeSection({ section, input, level }: SectionRendererProps<
   const inner = deeper(ctx.itemLevel);
   const head = (
     <SectionHead
+      input={input}
       section={section}
       level={level}
       role={section.part === 'thesis' ? 'label' : 'headline'}
@@ -69,8 +83,17 @@ export function PracticeSection({ section, input, level }: SectionRendererProps<
       return (
         <>
           {head}
+          {/* The first sentence carries the thesis, derived unless it's the whole; the rest stays unmarked. */}
           <div className="hc-practice__thesis" data-type-role="display">
-            <RichText source={lead} input={input} />
+            <RichText
+              source={lead}
+              input={input}
+              field={
+                lead === practice.thesis
+                  ? fieldMark(input, 'practice', 'thesis')
+                  : derivedMark(input, 'practice', 'thesis')
+              }
+            />
           </div>
           {rest ? <RichText source={rest} className="hc-practice__rest" input={input} /> : null}
         </>
@@ -87,8 +110,19 @@ export function PracticeSection({ section, input, level }: SectionRendererProps<
                 name={group.name}
                 description={group.description}
                 level={ctx.itemLevel}
+                input={input}
+                at={['practice', 'skills', index]}
               >
-                <p data-type-role="body">{group.items.join(', ')}</p>
+                <p data-type-role="body">
+                  <Joined
+                    blanks
+                    input={input}
+                    parts={group.items.map((item, item_) => [
+                      item,
+                      ['practice', 'skills', index, 'items', item_],
+                    ])}
+                  />
+                </p>
               </Row>
             ))}
           </ul>
@@ -105,17 +139,35 @@ export function PracticeSection({ section, input, level }: SectionRendererProps<
                 name={group.name}
                 description={group.description}
                 level={ctx.itemLevel}
+                input={input}
+                at={['practice', 'tools', index]}
               >
                 <p data-type-role="body">
-                  {group.items.map((item, itemIndex) => (
-                    <span key={itemIndex}>
-                      {itemIndex > 0 ? ', ' : null}
-                      <MaybeLink url={present(item.url) ? item.url : undefined} ctx={ctx}>
-                        {item.name}
-                      </MaybeLink>
-                      {present(item.version) ? ` ${item.version}` : null}
-                    </span>
-                  ))}
+                  {group.items.map((item, itemIndex) => {
+                    const at = ['practice', 'tools', index, 'items', itemIndex] as const;
+                    return (
+                      <span key={itemIndex} {...itemMark(input, ...at)}>
+                        {itemIndex > 0 ? ', ' : null}
+                        <Mark input={input} at={[...at, 'name']}>
+                          <MaybeLink url={present(item.url) ? item.url : undefined} ctx={ctx}>
+                            {item.name}
+                          </MaybeLink>
+                        </Mark>
+                        {present(item.version) ? (
+                          input.marks ? (
+                            <>
+                              {' '}
+                              <Mark input={input} at={[...at, 'version']}>
+                                {item.version}
+                              </Mark>
+                            </>
+                          ) : (
+                            ` ${item.version}`
+                          )
+                        ) : null}
+                      </span>
+                    );
+                  })}
                 </p>
               </Row>
             ))}
@@ -133,39 +185,56 @@ export function PracticeSection({ section, input, level }: SectionRendererProps<
                 name={group.name}
                 description={group.description}
                 level={ctx.itemLevel}
+                input={input}
+                at={['practice', 'services', index]}
               >
                 <ul className="hc-practice__services" role="list">
-                  {group.items.map((item, itemIndex) => (
-                    <li key={itemIndex}>
-                      <Heading
-                        level={present(group.name) ? inner : ctx.itemLevel}
-                        className="hc-practice__service"
-                      >
-                        <span data-type-role="title">
-                          <MaybeLink url={present(item.url) ? item.url : undefined} ctx={ctx}>
-                            {item.name}
-                          </MaybeLink>
-                        </span>
-                      </Heading>
-                      {present(item.pricing) ? (
-                        <p className="hc-practice__pricing" data-type-role="label">
-                          {item.pricing}
-                        </p>
-                      ) : null}
-                      {present(item.description) ? (
-                        <RichText
-                          source={item.description}
-                          className="hc-practice__rest"
-                          input={input}
-                        />
-                      ) : null}
-                      {item.highlights?.length ? (
-                        <p className="hc-practice__description" data-type-role="body-compact">
-                          {item.highlights.join(', ')}
-                        </p>
-                      ) : null}
-                    </li>
-                  ))}
+                  {group.items.map((item, itemIndex) => {
+                    const at = ['practice', 'services', index, 'items', itemIndex] as const;
+                    return (
+                      <li key={itemIndex} {...itemMark(input, ...at)}>
+                        <Heading
+                          level={present(group.name) ? inner : ctx.itemLevel}
+                          className="hc-practice__service"
+                        >
+                          <span data-type-role="title" {...fieldMark(input, ...at, 'name')}>
+                            <MaybeLink url={present(item.url) ? item.url : undefined} ctx={ctx}>
+                              {item.name}
+                            </MaybeLink>
+                          </span>
+                        </Heading>
+                        {present(item.pricing) ? (
+                          <p
+                            className="hc-practice__pricing"
+                            data-type-role="label"
+                            {...fieldMark(input, ...at, 'pricing')}
+                          >
+                            {item.pricing}
+                          </p>
+                        ) : null}
+                        {present(item.description) ? (
+                          <RichText
+                            source={item.description}
+                            className="hc-practice__rest"
+                            input={input}
+                            field={fieldMark(input, ...at, 'description')}
+                          />
+                        ) : null}
+                        {item.highlights?.length ? (
+                          <p className="hc-practice__description" data-type-role="body-compact">
+                            <Joined
+                              blanks
+                              input={input}
+                              parts={item.highlights.map((text, which) => [
+                                text,
+                                [...at, 'highlights', which],
+                              ])}
+                            />
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ul>
               </Row>
             ))}

@@ -6,10 +6,12 @@ import {
   VisitorControlSlot,
   type HomePageProps,
 } from '@portfolio/kit/sections';
+import { fieldMark, itemMark } from '@portfolio/kit';
+import { addressFor } from '@portfolio/kit/studio-marks';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { CHAPTERS } from './chapters';
 import { CaseStudyPage } from './board';
-import { currentRole } from './title-card';
+import { currentRole, CurrentRole } from './title-card';
 import { Timeline } from './timeline';
 import { Stage, type ChapterMark, type SceneMark } from './controller';
 import { Credits, type CreditLink } from './credits';
@@ -71,7 +73,17 @@ function FullRecord({
             <li key={section.id}>
               <details className="hc-record__item" data-record="">
                 <summary className="hc-record__summary">
-                  <span className="hc-record__name" data-type-role="title">
+                  <span
+                    className="hc-record__name"
+                    data-type-role="title"
+                    // Its title, outside the section's own frame: the section's item goes with it.
+                    {...(section.title?.trim()
+                      ? {
+                          ...fieldMark(input, 'sections', section.id, 'title'),
+                          ...itemMark(input, 'sections', section.id),
+                        }
+                      : {})}
+                  >
                     {section.title?.trim() || section.id}
                   </span>
                   {credit ? (
@@ -125,6 +137,8 @@ function HomePage({ input }: HomePageProps) {
     base: scene.base,
     own: scene.own,
     continued: scene.continued,
+    field: scene.field,
+    item: scene.item,
     matte: scene.kind === 'title' || scene.kind === 'intertitle' || isClosing(scene, scenes),
   }));
   const chapters: ChapterMark[] = CHAPTERS.map(({ label }, position) => {
@@ -141,6 +155,8 @@ function HomePage({ input }: HomePageProps) {
         base: scene.base,
         own: scene.own,
         continued: scene.continued,
+        field: scene.field,
+        item: scene.item,
         href: hrefOf(scene),
       }));
     return { label, years: yearsOf(scenes, position, input), href: hrefOf(first), contents };
@@ -150,7 +166,17 @@ function HomePage({ input }: HomePageProps) {
   // The full record's sections, for the chapter sheet: each one's own link, which opens it in place.
   const recordMarks = record.flatMap((section) => {
     const found = anchored.get(section.id);
-    return found?.href ? [{ title: found.title ?? section.id, href: found.href }] : [];
+    const titled = found?.title !== undefined;
+    return found?.href
+      ? [
+          {
+            title: found.title ?? section.id,
+            href: found.href,
+            field: titled ? addressFor(input, 'sections', section.id, 'title') : null,
+            item: titled ? addressFor(input, 'sections', section.id) : null,
+          },
+        ]
+      : [];
   });
   // The five chapters, for the credits: each one link, to its card.
   const film: CreditLink[] = chapters.map((chapter) => ({
@@ -167,7 +193,11 @@ function HomePage({ input }: HomePageProps) {
       <header className="hc-chrome">
         {/* Home is the page the reader is on only on the strip; in the List view the name links away. */}
         <a className="hc-chrome__name" href={home} aria-current={listing ? undefined : 'page'}>
-          <span className="hc-chrome__title" data-type-role="body">
+          <span
+            className="hc-chrome__title"
+            data-type-role="body"
+            {...fieldMark(input, 'identity', 'name')}
+          >
             {portfolio.identity.name}
           </span>
           <span className="hc-chrome__running" data-type-role="body">
@@ -241,7 +271,9 @@ function HomePage({ input }: HomePageProps) {
                     // No hero: the name still sits in the title card, the container its size and
                     // the controller's fit are read against (HC family 1).
                     <div className="hc-card">
-                      <h1 className="hc-card__name">{portfolio.identity.name}</h1>
+                      <h1 className="hc-card__name" {...fieldMark(input, 'identity', 'name')}>
+                        {portfolio.identity.name}
+                      </h1>
                     </div>
                   )
                 ) : scene.kind === 'lead' ? (
@@ -270,13 +302,14 @@ function HomePage({ input }: HomePageProps) {
       <Credits
         id={creditsId}
         footer={footer}
-        role={currentRole(input)}
+        role={currentRole(input) ? <CurrentRole input={input} /> : undefined}
         film={film}
         listHref={listing ? undefined : list}
         recordHref={record.length > 0 ? `#${recordId}` : undefined}
         contactInFilm={contact !== undefined ? contactHrefs(input) : []}
         contactHref={contact}
         locale={portfolio.locale}
+        input={input}
       />
     </div>
   );

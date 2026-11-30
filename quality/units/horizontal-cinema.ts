@@ -35,3 +35,120 @@ export const contentRuled = [
       "The opening leads with the thesis (F5), and the craft dossier's template smell 4, the small-name hero that opens on a greeting, rules the greeting out of it.",
   },
 ];
+
+// The mark sweep's rulings (apps/web/src/server/mark-sweep-run.test.tsx): a short value the
+// composition's own words, a platform's name, an address or the media repeat, unmarked, each on
+// its page. Every page of the strip is ruled on its List view too, which sets the same scenes.
+const repeats = (on: string, field: string, reason: string) => ({
+  field,
+  kind: 'unmarked',
+  on,
+  reason,
+});
+/** One coincidence, ruled on each page it happens on. */
+const repeatsOn = (pages: readonly string[], field: string, reason: string) =>
+  pages.map((on) => repeats(on, field, reason));
+/** A pair's home and its List view. */
+const strip = (pair: string) => [`${pair} /`, `${pair} /list`];
+const PLATFORMS =
+  "The end credits and the Get in touch scene name a link by its platform (GitHub, LinkedIn, Orcid, Website), the composition's own words, which this label repeats.";
+const CREDIT_WORDS =
+  "The end credits' Contact, the top line's and the chapter sheet's Get in touch, the scene list's Timeline, and The signature work in a bar are the composition's own words, which this value repeats.";
+const COUNTS =
+  'A scene\'s credit counts what it holds by its noun ("2 papers", "3 essays"), the composition\'s own words, which this title repeats.';
+export const marksRuled = [
+  ...['academic', 'consulting', 'hidden-canary', 'music', 'photography', 'sample'].flatMap((pair) =>
+    repeatsOn(strip(pair), 'links.label', PLATFORMS),
+  ),
+  ...repeatsOn(
+    [
+      'academic /work/canopy-drought-memory',
+      'consulting /work/lumen-health-migration',
+      'photography /work/harbors',
+      'sample /work/postmortem-template-kit',
+    ],
+    'links.label',
+    PLATFORMS,
+  ),
+  ...repeatsOn(
+    [...strip('sample'), 'sample /work/postmortem-template-kit'],
+    'work(software).links.label',
+    PLATFORMS,
+  ),
+  ...repeatsOn(
+    strip('mixed'),
+    'links.label',
+    "The signature work's own address reads as its host, which spells a link's label of the owner's.",
+  ),
+  ...['consulting', 'design', 'engineering', 'writing'].flatMap((pair) =>
+    repeatsOn(strip(pair), 'section(contact).title', CREDIT_WORDS),
+  ),
+  ...repeatsOn(
+    [
+      ...strip('long-text'),
+      ...strip('sample'),
+      'consulting /work/lumen-health-migration',
+      'design /work/the-water-beneath-the-dashboard',
+      'engineering /work/shipyard',
+      'writing /work/the-lending-library',
+      'sample /work/postmortem-template-kit',
+    ],
+    'section(contact).title',
+    CREDIT_WORDS,
+  ),
+  ...repeatsOn(
+    [
+      ...strip('engineering'),
+      'engineering /work/shipyard',
+      ...strip('sample'),
+      'sample /work/postmortem-template-kit',
+    ],
+    'section(hero).ctas.label',
+    CREDIT_WORDS,
+  ),
+  ...repeatsOn(strip('photography'), 'section(chronology).title', CREDIT_WORDS),
+  ...repeatsOn(strip('engineering'), 'section(works).title', CREDIT_WORDS),
+  ...['academic', 'photography', 'sample', 'writing'].flatMap((pair) =>
+    repeatsOn(strip(pair), 'section(evidence).title', COUNTS),
+  ),
+  ...['long-text', 'missing-media'].flatMap((pair) =>
+    repeatsOn(strip(pair), 'section(works).title', COUNTS),
+  ),
+  ...repeatsOn(
+    [...strip('academic'), 'academic /work/canopy-drought-memory'],
+    'section(practice).title',
+    "A work's medium, Research, the composition's own word in its facts and its case's slate, repeats this title.",
+  ),
+  ...repeatsOn(
+    strip('sample'),
+    'evidence(external-work).buttonText',
+    "A work's Listen, the composition's own word for its audio, repeats this button's text.",
+  ),
+  ...repeatsOn(
+    strip('sample'),
+    'evidence(external-work).highlights.label',
+    "A scene's number in a chapter's contents, 8, repeats a figure of a record's.",
+  ),
+  ...repeatsOn(
+    strip('academic'),
+    'evidence(publication).authors',
+    "The Get in touch scene prints a link's address, which spells an author's name.",
+  ),
+  ...['complete', 'hidden-canary'].flatMap((pair) =>
+    repeatsOn(
+      strip(pair),
+      'identity.name',
+      "The GitHub scene prints the account's handle, which spells the owner's name, shown and marked on the title card.",
+    ),
+  ),
+  ...repeatsOn(
+    [...strip('photography'), 'photography /work/harbors'],
+    'identity.name',
+    "A photograph's credit, the media's own, names the owner, shown and marked on the title card.",
+  ),
+  repeats(
+    'photography /work/harbors',
+    'evidence(exhibition).location',
+    "A photograph's caption line, the media's own, names where it was taken, which this value repeats.",
+  ),
+];

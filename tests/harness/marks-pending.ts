@@ -9,7 +9,6 @@ export const MARKS_PENDING: ReadonlySet<string> = new Set([
   'aurora-glass',
   'chapters',
   'flux',
-  'horizontal-cinema',
   'mission-control',
   'pull-request',
   'raw-grid',

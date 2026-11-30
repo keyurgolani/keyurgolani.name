@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { ChronologyEntry } from '@portfolio/schema';
 import { anchorSection, chronologyOf, PeriodText, renderContext } from '@portfolio/kit/sections';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { ownId, uiLang, Words } from './parts';
 import { chapterSpan, homeScenes, isReservedAnchor, type PlacedScene } from './scenes';
@@ -192,7 +193,12 @@ export function Timeline({ scene, input }: { scene: TimelineScene; input: Varian
                 {lane.map((bar) => {
                   const label = (
                     <span className="hc-timeline-figure__label">
-                      <span className="hc-timeline-figure__title">{bar.entry.title}</span>
+                      <span
+                        className="hc-timeline-figure__title"
+                        {...fieldMark(input, 'chronology', bar.entry.id, 'title')}
+                      >
+                        {bar.entry.title}
+                      </span>
                       <span className="hc-visually-hidden">{', '}</span>
                       <span className="hc-timeline-figure__years">
                         <PeriodText period={bar.entry.period} ctx={ctx} />
@@ -207,6 +213,7 @@ export function Timeline({ scene, input }: { scene: TimelineScene; input: Varian
                       data-later={bar.later ? '' : undefined}
                       data-short={short(bar) ? '' : undefined}
                       data-label-before={flips(bar) ? '' : undefined}
+                      {...itemMark(input, 'chronology', bar.entry.id)}
                       style={
                         (bar.later
                           ? { '--layout-row': bar.row + 1 }
