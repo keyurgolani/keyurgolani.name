@@ -35,9 +35,9 @@
 //
 // The release plan. Before a release, every group of the scope's plan runs, in the fewest
 // shards that keep each within RELEASE_CEILING (releaseFor), RELEASE_PARALLEL
-// at a time, so in waves; that ceiling is fitted to rc-quality's 120-minute
-// timeout at the job's measured pace (fitReleaseCeiling, RELEASE_PACE), and
-// the timeout stays. release.yml's rc-quality-plan works the count out
+// at a time, so in waves; that ceiling is fitted to 120 minutes at the job's
+// measured pace (fitReleaseCeiling, RELEASE_PACE, RELEASE_FIT_MINUTES), and
+// rc-quality's timeout is 180, so a slow runner still finishes. release.yml's rc-quality-plan works the count out
 // (full-plan.ts) and hands it to the matrix. Release shards are dealt
 // heaviest first, not by a hash, so the count needs no steps: unlike the
 // nightly cycle, nothing nests across counts. A GitHub matrix makes at most
@@ -153,18 +153,28 @@ export const TIMEOUT_MARGIN = 1.5;
 /** The longest GitHub lets a job on a hosted runner run. */
 export const JOB_LIMIT_MINUTES = 360;
 /**
- * quality-full's timeout-minutes: the bound for a night, which the cycle length is sized to: 120,
- * as rc-quality's (row 151, (b1)); it was 90.
+ * quality-full's timeout-minutes: the bound for a night, which the cycle length is sized to: 120
+ * (row 151, (b1)); it was 90. It's the nightly's own: rc-quality's cap went to 180 on 2026-11-30
+ * (RELEASE_TIMEOUT_MINUTES), and a night, which can run again, keeps 120.
  */
 export const NIGHTLY_TIMEOUT_MINUTES = 120;
 /**
- * rc-quality's and rc-preflight's preflight-quality's timeout-minutes, the release shard's cap. It
- * stays at 120 (the coordinator's release-path ruling, 2026-11-07): the shard target,
- * RELEASE_CEILING, is fitted to this cap, never the cap to the target. RELEASE_PARALLEL went from
- * 10 to 16 with the split into three jobs (the sizing ruling, 2026-11-11), to 18 with each job
- * at 6, and to 19 with the first at 7 (c496dda5), so 1 of the account's 20 job slots stays free.
+ * The minutes the release shard's target, RELEASE_CEILING, is fitted to over TIMEOUT_MARGIN: 120,
+ * the cap the coordinator's release-path ruling set (2026-11-07), and never moved to fit a target.
+ * RELEASE_PARALLEL went from 10 to 16 with the split into three jobs (the sizing ruling,
+ * 2026-11-11), to 18 with each job at 6, and to 19 with the first at 7 (c496dda5), so 1 of the
+ * account's 20 job slots stays free.
  */
-export const RELEASE_TIMEOUT_MINUTES = 120;
+export const RELEASE_FIT_MINUTES = 120;
+/**
+ * rc-quality's timeout-minutes, the release shard's cap, and rc-preflight's preflight-quality's
+ * and the inventory's, which run the same shards: 180 (the coordinator's ruling, 2026-11-30), over
+ * the 120 its target is fitted to. v1.0.1-rc.3's shard 284 ran on a runner at about 1.8 times the
+ * run's median pace, where a shard at the target takes about 146 minutes, and a candidate can't
+ * re-run a failed shard, since a re-run's timing never counts. At 180, a runner at up to 2.25 times
+ * the median pace finishes a shard at the target, and the plan keeps its shard count.
+ */
+export const RELEASE_TIMEOUT_MINUTES = 180;
 
 /** A release shard job's measured pace, which RELEASE_CEILING is fitted to the cap at. */
 export interface ReleasePace {
@@ -196,11 +206,11 @@ export const RELEASE_PACE: ReleasePace = {
  * The per-shard target a pace fits to `minutes`: the slowest a release shard may be estimated at,
  * in seconds, FULL_FIXED included. It's set so that the measured fixed part plus the shard's test
  * time at that pace stays within `minutes` over `margin`: at TIMEOUT_MARGIN's 1.5x, within 80 of
- * the 120 minutes, so 40 are to spare. It throws when the fixed part alone leaves no time.
+ * RELEASE_FIT_MINUTES's 120, so 40 are to spare, and 100 within rc-quality's 180. It throws when the fixed part alone leaves no time.
  */
 export function fitReleaseCeiling(
   { overheadSeconds, pace }: Pick<ReleasePace, 'overheadSeconds' | 'pace'>,
-  minutes: number = RELEASE_TIMEOUT_MINUTES,
+  minutes: number = RELEASE_FIT_MINUTES,
   margin: number = TIMEOUT_MARGIN,
 ): number {
   if (!(pace > 0)) throw new Error(`A release pace of ${pace} can't fit a shard.`);
@@ -216,7 +226,7 @@ export function fitReleaseCeiling(
 /**
  * The slowest a release shard may be estimated at, in seconds, its fixed part included: the release
  * plan's per-shard target, which rc-quality-plan counts its shards by (releaseFor). It's
- * fitReleaseCeiling(RELEASE_PACE), the 120-minute cap (RELEASE_TIMEOUT_MINUTES) over
+ * fitReleaseCeiling(RELEASE_PACE), the 120 minutes it's fitted to (RELEASE_FIT_MINUTES) over
  * TIMEOUT_MARGIN at the pace measured on CI Linux: 5,041 s at the inventory's median.
  */
 export const RELEASE_CEILING = fitReleaseCeiling(RELEASE_PACE);

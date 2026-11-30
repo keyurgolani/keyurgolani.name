@@ -8,7 +8,7 @@
 // - the run's wall-clock at max-parallel RELEASE_PARALLEL, each shard starting in matrix order as a
 //   slot frees, as GitHub starts a matrix's jobs, and its runner-minutes;
 // - when the file gives each test's estimate too, the measured pace (seconds measured per second
-//   estimated), and the per-shard target, fitReleaseCeiling(), that pace fits to the 120-minute cap.
+//   estimated), and the per-shard target, fitReleaseCeiling(), that pace fits to 120 minutes (RELEASE_FIT_MINUTES).
 //
 // A times file is JSON:
 //
@@ -26,6 +26,7 @@ import {
   FULL_FIXED,
   fitReleaseCeiling,
   RELEASE_PARALLEL,
+  RELEASE_FIT_MINUTES,
   RELEASE_TIMEOUT_MINUTES,
   releaseFor,
   TIMEOUT_MARGIN,
@@ -138,13 +139,13 @@ export interface MeasuredRelease {
 
 /**
  * The release plan at `times`: the fewest shards whose measured fixed part plus workers' time stays
- * within the cap over the margin, by the planner rc-quality-plan runs, with its run's wall-clock at
+ * within the 120 minutes it's fitted to over the margin, by the planner rc-quality-plan runs, with its run's wall-clock at
  * `parallel` at once.
  */
 export function measuredRelease(
   times: ReleaseTimes,
   parallel: number = RELEASE_PARALLEL,
-  minutes: number = RELEASE_TIMEOUT_MINUTES,
+  minutes: number = RELEASE_FIT_MINUTES,
 ): MeasuredRelease {
   // In measured seconds the pace is 1: a shard's estimate, FULL_FIXED plus its workers' time, is
   // within this ceiling exactly when its measured fixed part plus that time is within `usable`.
@@ -172,7 +173,7 @@ export function measuredLines(times: ReleaseTimes, release: MeasuredRelease): st
   const hours = (seconds: number) => `${(seconds / 3600).toFixed(1)} h`;
   return [
     `[release-fit] ${times.source}`,
-    `[release-fit] ${times.tests.length} tests, a ${Math.round(times.overheadSeconds)}s fixed part a shard: ${release.count} shards, the slowest ${Math.round(release.slowest)}s of ${release.usable}s (${RELEASE_TIMEOUT_MINUTES} minutes over ${TIMEOUT_MARGIN}x), ${Math.round(RELEASE_TIMEOUT_MINUTES * 60 - release.slowest)}s under the cap`,
+    `[release-fit] ${times.tests.length} tests, a ${Math.round(times.overheadSeconds)}s fixed part a shard: ${release.count} shards, the slowest ${Math.round(release.slowest)}s of ${release.usable}s (${RELEASE_FIT_MINUTES} minutes over ${TIMEOUT_MARGIN}x), ${Math.round(RELEASE_TIMEOUT_MINUTES * 60 - release.slowest)}s under the ${RELEASE_TIMEOUT_MINUTES}-minute cap`,
     `[release-fit] at ${RELEASE_PARALLEL} at a time: about ${hours(release.wall)} of wall-clock, ${Math.round(release.runner / 60)} runner-minutes`,
     release.pace === null
       ? '[release-fit] no estimates in the file, so no pace or fitted ceiling'

@@ -1568,7 +1568,7 @@ test("full-plan.ts writes the plan's own release count, matrix, and cycle to GIT
   );
   assert.equal(
     releaseSummary(85),
-    'rc-quality: 85 shards (rc-quality-1 32 at 7, rc-quality-2 27 at 6, rc-quality-3 26 at 6), 19 at a time, at most 10200 runner-minutes at the 120-minute timeout',
+    'rc-quality: 85 shards (rc-quality-1 32 at 7, rc-quality-2 27 at 6, rc-quality-3 26 at 6), 19 at a time, at most 15300 runner-minutes at the 180-minute timeout',
   );
   // Each release shard's sum of per-key p90 weights, to read the run's real times against.
   for (const shard of shards) {
