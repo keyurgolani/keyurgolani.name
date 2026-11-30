@@ -55,8 +55,23 @@ const FOCUSABLE =
 const CONTROL_STOP = `a[href],area[href],button,summary,input,select,textarea,[popovertarget],[role="button"],[role="tab"],[role="switch"],[${CONTROL_ATTRIBUTE}]`;
 /** The page's own controls a click reaches: a label's too, which works its control. */
 const CONTROL = `${CONTROL_STOP},label`;
-/** Controls whose arrows are their own: a text field's caret, a list box's options. */
-const TYPING = 'input,select,textarea';
+/** Single-line fields whose Left, Right, Home and End move a caret: Up and Down rove from them. */
+const CARET = new Set(['text', 'search', 'email', 'url', 'tel', 'password']);
+/** Fields that move no caret and step no value: the arrows rove from them. */
+const PLAIN = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'color', 'file']);
+
+/**
+ * Which keys a control of the page's keeps for itself (the fix-pass check's N5): a text area's
+ * and a list box's every arrow, Home and End; a single-line field's Left, Right, Home and End; a
+ * number's, a date's or a range's every arrow, which step its value; a checkbox's, a radio's or
+ * a button's none.
+ */
+function ownKeys(element: Element): 'all' | 'caret' | null {
+  if (element.matches('textarea') || element.matches('select')) return 'all';
+  if (!element.matches('input')) return null;
+  const type = (element.getAttribute('type') ?? 'text').toLowerCase();
+  return CARET.has(type) ? 'caret' : PLAIN.has(type) ? null : 'all';
+}
 /** What edit mode's stops are, in document order. */
 const STOPS = `${FIELD},${ITEM},${SECTION},${CONTROL_STOP}`;
 const OUTLINE = '2px dashed currentColor';
@@ -277,8 +292,10 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
       pick(found, 'keyboard');
       return;
     }
-    // A text field's arrows, Home and End move its caret.
-    if (control && active.matches(TYPING)) return;
+    // A field's own keys move its caret or step its value.
+    const own = control ? ownKeys(active) : null;
+    if (own === 'all' || (own === 'caret' && event.key !== 'ArrowUp' && event.key !== 'ArrowDown'))
+      return;
     // The arrows reach the stops the page shows now: a details opened since counts, a closed
     // popover's don't.
     const live = stops.filter((stop) => stop === active || shown(stop));
@@ -356,8 +373,7 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
     // Studio tracks, it moves nothing there (the fix-pass check's N1).
     const own = locate(element)?.target;
     const named =
-      !own ||
-      (own.field === target.field && own.item === target.item && own.nth === target.nth);
+      !own || (own.field === target.field && own.item === target.item && own.nth === target.nth);
     send('box', { target: named ? target : own, rect: rectOf(element) });
   };
 

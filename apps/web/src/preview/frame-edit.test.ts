@@ -542,7 +542,7 @@ test("the page's own controls outside every marker are the page's: a click on on
   assert.deepEqual(last(sent).payload.target, { section: 'skills' });
 });
 
-test("by key, the page's controls are stops in the roving order: Enter on one is its own, a text field keeps its arrows, and a fold's pieces join once it opens (the review's I2)", (t) => {
+test("by key, the page's controls are stops in the roving order: Enter on one is its own, a text field keeps its caret's keys, and a fold's pieces join once it opens (the review's I2)", (t) => {
   const dom = controls();
   const { mode, sent, key } = setupOn(t, dom.document);
   dom.skill.shown = false;
@@ -558,7 +558,7 @@ test("by key, the page's controls are stops in the roving order: Enter on one is
   key('ArrowDown');
   assert.equal(dom.document.activeElement, dom.skill, 'opened, its piece is a stop');
   dom.input.focus();
-  assert.equal(key('ArrowDown').defaultPrevented, false, "a text field's own arrows");
+  assert.equal(key('ArrowLeft').defaultPrevented, false, "a text field's caret keys are its own");
   assert.equal(dom.document.activeElement, dom.input);
   dom.tab.focus();
   key('ArrowDown');
@@ -641,4 +641,54 @@ test("a pick and a focus say which copy of their address the piece is; after a r
     target: { field: 'sections[contact].title' },
     rect: { x: 0, y: 20, width: 50, height: 10 },
   });
+});
+
+test("the arrows leave the page's form controls but where they type: a checkbox or a radio roves, a single-line field gives Up and Down to the roving and keeps Left, Right, Home and End, a text area or a list box keeps them all (the fix-pass check's N5)", (t) => {
+  const viewed = el('input', { type: 'checkbox' });
+  const choice = el('input', { type: 'radio' });
+  const search = el('input', { type: 'search' });
+  const plain = el('input', {});
+  const notes = el('textarea', {});
+  const pick = el('select', {});
+  const count = el('input', { type: 'number' });
+  const title = el('span', { 'data-studio-field': 'identity.name' }, 'Rowan');
+  const root = el(
+    'main',
+    {},
+    el(
+      'section',
+      { 'data-section-id': 'top' },
+      viewed,
+      choice,
+      search,
+      plain,
+      notes,
+      pick,
+      count,
+      title,
+    ),
+  );
+  const document = new FakeDocument(root);
+  const { mode, key } = setupOn(t, document);
+  mode.set(true);
+  viewed.focus();
+  assert.equal(key('ArrowDown').defaultPrevented, true, 'a checkbox roves');
+  assert.equal(document.activeElement, choice);
+  assert.equal(key('ArrowDown').defaultPrevented, true, 'a radio roves');
+  assert.equal(document.activeElement, search);
+  for (const caret of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+    assert.equal(key(caret).defaultPrevented, false, `a search field keeps ${caret}`);
+    assert.equal(document.activeElement, search);
+  }
+  assert.equal(key('ArrowDown').defaultPrevented, true, 'Down leaves a single-line field');
+  assert.equal(document.activeElement, plain, 'a field with no type is text');
+  key('ArrowDown');
+  assert.equal(document.activeElement, notes);
+  for (const own of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
+    assert.equal(key(own).defaultPrevented, false, `a text area keeps ${own}`);
+  }
+  pick.focus();
+  assert.equal(key('ArrowDown').defaultPrevented, false, 'a list box keeps its arrows');
+  count.focus();
+  assert.equal(key('ArrowUp').defaultPrevented, false, 'a number field steps its number');
 });
