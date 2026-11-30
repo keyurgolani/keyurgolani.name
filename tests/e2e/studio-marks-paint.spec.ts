@@ -89,7 +89,10 @@ for (const id of MARKED) {
         await openDockStudio(page, app, secret.password);
         await grantFrame(page);
         await expect(stage(page)).toHaveAttribute('data-phase', 'ready');
-        if (id !== SELECTED) {
+        // A worker's app keeps the draft an earlier test picked, so the selected one is picked too
+        // when the frame shows another.
+        await expect.poll(() => inFrame(page, 'data-variant')).not.toBeNull();
+        if ((await inFrame(page, 'data-variant')) !== id) {
           const layout = await openTray(page, 'Layout');
           await pickInTray(layout, id);
           await page.keyboard.press('Escape');
