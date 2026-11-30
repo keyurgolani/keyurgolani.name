@@ -3,6 +3,7 @@ import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
+import { axeFor } from '../quality/lib/axe';
 import {
   contrastOn,
   currentSection,
@@ -111,6 +112,8 @@ test(
       /It becomes (?:revision \d+|a new revision) and replaces revision/,
     );
     await expect(asked.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+    // The dialog itself, which no quality state's query opens, under axe (Phase 4, B2).
+    expect((await axeFor(page).include('dialog[open]').analyze()).violations).toEqual([]);
     await asked.getByRole('button', { name: /^Publish (?:revision|draft) \d+$/ }).click();
     await expect(status(page)).toHaveText(
       /^Published: the store made revision rev_[0-9a-f]{12} live\./,

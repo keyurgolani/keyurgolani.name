@@ -58,7 +58,7 @@ test('the PR plan: each sentinel at every viewport in the default row, and every
     'shell complete / system',
     'singular complete / system',
     'spatial-bento complete / system',
-    'studio appearance /studio system',
+    'studio look /studio system',
     'swiss-signal complete / system',
     'terra-field complete / system',
   ]);

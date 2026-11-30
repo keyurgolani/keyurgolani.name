@@ -1,11 +1,15 @@
 // #8's Owner Studio, as a quality surface (#11, Slice 1, item 4; #8, Slice
-// 8): every primary task, signed in, under the owner profile. Each task is a
-// state, which the shell opens from the `task` query as it does from a
-// task link's fragment, so every cell is the one Studio page in the task
-// the owner would be working in, at every viewport, 320px included, in
-// every preference row that applies. With the quality server's data
-// directory as its first start leaves it, the live revision imported and
-// no working draft, each task shows what it shows before a draft starts.
+// 8; Studio v1.1, Phase 4's B2): its states, signed in, under the owner
+// profile. The shell opens each from the `task` query as it does from the
+// URL's fragment (use-hash-route's currentFragment), so every cell is the one
+// Studio page in the place the owner would be working: Look, where it lands;
+// Content's list; a Content entry open; Edit as file; Look with Checks open;
+// and History. At every viewport, 320px included, in every preference row
+// that applies. With the quality server's data directory as its first start
+// leaves it, the live revision imported and no working draft, each shows what
+// it shows before a draft starts. The in-place editor and the Publish dialog
+// open from a click, which no state's query gives: their browser specs run
+// axe on them (studio-dock-click-edit.spec.ts, studio-dock-publish.spec.ts).
 import type {
   AuthMode,
   Interaction,
@@ -35,25 +39,21 @@ export const sources: readonly string[] = [
   'apps/web/src/lib/studio/**',
 ];
 
-/** Studio's primary tasks, in the order its navigation lists them. */
-const TASKS = [
-  'content',
-  'case-studies',
-  'media',
-  'appearance',
-  'site',
-  'validation',
-  'history',
+/** Studio v1.1's states: an id, and the `task` query that opens it. */
+const STATES = [
+  // Look, where the shell lands with no task named (OWN-3): the PR plan's cell and the perf cell's.
+  ['look', null],
+  ['content', 'content'],
+  ['content-entry', 'content/you'],
+  ['content-file', 'content/file'],
+  // Validation's from before: Look with Checks open.
+  ['checks', 'validation'],
+  ['history', 'history'],
 ] as const;
 
-// Appearance is where the shell lands with no task named (OWN-3), so its cell comes first and
-// loads /studio as it is, the PR plan's and the perf cell's; every other task names itself.
-export const stateFixtures: readonly SurfaceState[] = [
-  'appearance' as const,
-  ...TASKS.filter((task) => task !== 'appearance'),
-].map((task): SurfaceState => ({
-  id: task,
-  query: task === 'appearance' ? {} : { task },
+export const stateFixtures: readonly SurfaceState[] = STATES.map(([id, task]): SurfaceState => ({
+  id,
+  query: task === null ? {} : { task },
   status: 200,
 }));
 
@@ -76,15 +76,9 @@ export const auth: AuthMode = 'session';
 export const interactions: readonly Interaction[] = [
   {
     kind: 'status',
-    name: 'Save draft',
+    name: 'Roll',
     route: '/studio',
-    announces: 'The status line says the version the draft was saved as, or why it was not saved.',
-  },
-  {
-    kind: 'status',
-    name: 'Apply to the draft',
-    route: '/studio',
-    announces: 'The status line says the version the appearance was applied as, or why not.',
+    announces: 'The status line says the look it rolled: its layout, colors and fonts.',
   },
   {
     kind: 'status',
@@ -102,7 +96,7 @@ export const interactions: readonly Interaction[] = [
   },
 ];
 
-export const primaryActions: readonly string[] = ['Sign out', 'Start a draft', 'Publish'];
+export const primaryActions: readonly string[] = ['Publish', 'Roll', 'Looks', 'Sign out'];
 
 export const notApplicable: readonly NotApplicable[] = [
   {

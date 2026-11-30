@@ -16,6 +16,7 @@ import {
   workingPortfolio,
 } from '../harness/studio-dock';
 import { grantFrame, stage } from '../harness/studio-preview';
+import { axeFor } from '../quality/lib/axe';
 
 // Click to edit in Content (Studio v1.1, §5.4.2): a click on a marked piece of the preview opens
 // its editor beside it (a sheet on a phone), Done saves the draft as one Undo step and the frame
@@ -138,6 +139,8 @@ test(
     const field = editor.getByRole('textbox', { name: 'Tagline' });
     await expect(field).toHaveValue('Draws calm maps.');
     await expect(field).toBeFocused();
+    // The editor, which no quality state's query opens, under axe (Phase 4, B2).
+    expect((await axeFor(page).include('.studio-inplace').analyze()).violations).toEqual([]);
     await field.fill('Draws calm charts.');
     await editor.getByRole('button', { name: 'Done' }).click();
     await expect(editor).toHaveCount(0);
@@ -517,6 +520,10 @@ for (const [width, scale] of [
       await pickInFrame(page, 'identity.name');
       const sheet = page.locator('dialog.studio-inplace--sheet');
       await expect(sheet).toBeVisible();
+      // The sheet, under axe (Phase 4, B2).
+      expect(
+        (await axeFor(page).include('dialog.studio-inplace--sheet').analyze()).violations,
+      ).toEqual([]);
       await page.setViewportSize({ width, height: 740 });
       await page.evaluate(
         (at) =>

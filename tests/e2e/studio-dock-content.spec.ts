@@ -363,3 +363,16 @@ test(
     await expect(cue).toHaveCount(0, { timeout: 15_000 });
   },
 );
+
+test(
+  'a task query stands in for the fragment: ?task=content/you opens Content on the You entry, and ?task=content/file on Edit as file, as #11’s quality states load them (Phase 4, B2)',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Query', SITE, portfolio('Rowan Query'));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDockStudio(page, app, secret.password, '?task=content/you');
+    await expect(drawer(page).getByRole('heading', { name: 'You', exact: true })).toBeVisible();
+    await page.goto('/studio?task=content/file');
+    await expect(page.getByRole('textbox', { name: /portfolio/i }).first()).toBeVisible();
+  },
+);
