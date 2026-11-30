@@ -296,7 +296,8 @@ export function DemoDockView({ demo }: { demo: DemoStudioState }) {
     { id: 'about', label: 'About this setup', content: about },
     {
       id: 'motion',
-      label: systemReduces ? 'Reduced motion (your system asks for it)' : 'Reduced motion',
+      label: 'Reduced motion',
+      ...(systemReduces ? { note: 'Your system asks for it.' } : {}),
       pressed: systemReduces || motion === 'reduce',
       onSelect: toggleMotion,
     },

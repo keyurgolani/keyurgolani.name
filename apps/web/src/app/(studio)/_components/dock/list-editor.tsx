@@ -469,7 +469,7 @@ export function ListEditor({
                     type="button"
                     className="studio-iconbutton studio-list__button"
                     aria-label={`Move ${name} up`}
-                    title="Move up"
+                    title={`Move ${name} up`}
                     data-control="up"
                     aria-disabled={readOnly || index === 0 ? true : undefined}
                     onClick={() => step(index, -1, 'up')}
@@ -480,7 +480,7 @@ export function ListEditor({
                     type="button"
                     className="studio-iconbutton studio-list__button"
                     aria-label={`Move ${name} down`}
-                    title="Move down"
+                    title={`Move ${name} down`}
                     data-control="down"
                     aria-disabled={readOnly || index === items.length - 1 ? true : undefined}
                     onClick={() => step(index, 1, 'down')}
@@ -491,7 +491,7 @@ export function ListEditor({
                     type="button"
                     className="studio-iconbutton studio-list__button"
                     aria-label={`Remove ${name}`}
-                    title="Remove"
+                    title={`Remove ${name}`}
                     data-control="remove"
                     aria-disabled={readOnly ? true : undefined}
                     onClick={() => remove(index)}

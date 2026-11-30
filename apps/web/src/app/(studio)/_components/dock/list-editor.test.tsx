@@ -237,3 +237,20 @@ proof: [prize]
   assert.ok(rows[1]!.includes('Not on the page'), rows[1]);
   assert.ok(rows[2]!.includes('Not on the page'), rows[2]);
 });
+
+test("each row's buttons say in their tooltip what their name says, never less (Phase 4, B4a: the hover title-only cell)", () => {
+  const html = renderToStaticMarkup(
+    <ListEditor
+      document={document}
+      data={data}
+      pointer="/sections/0/items"
+      label="Items"
+      shape={{ kind: 'list', of: { kind: 'text', long: false } }}
+      readOnly={false}
+      onEdit={() => {}}
+    />,
+  );
+  const pairs = [...html.matchAll(/aria-label="([^"]+)" title="([^"]+)"/g)];
+  assert.ok(pairs.length >= 6, `${pairs.length} titled buttons`);
+  for (const [, name, title] of pairs) assert.equal(title, name);
+});

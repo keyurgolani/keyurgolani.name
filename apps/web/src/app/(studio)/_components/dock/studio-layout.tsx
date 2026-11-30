@@ -35,6 +35,13 @@ export interface StudioLayoutProps {
   readonly anchors?: readonly string[];
 }
 
+/** What a page without script needs: no waiting line, the notice in flow, the bar's name shown. */
+const NO_SCRIPT_STYLE = [
+  '.studio-state__waiting { display: none; }',
+  '.studio-dock-shell__noscript { position: static; grid-column: 1 / -1; inline-size: auto; block-size: auto; overflow: visible; padding: 1rem; }',
+  '.studio-topbar__mark .studio-mark__name { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }',
+].join(' ');
+
 export function StudioLayout({
   topBar,
   stage,
@@ -64,14 +71,25 @@ export function StudioLayout({
       <main className="studio-dock-shell__main" id="studio-main" tabIndex={-1}>
         {/* Each section link's fragment names an element, with or without the shell's script. */}
         <span className="studio-dock-shell__anchors">
-          {anchors.map((id) => (
-            <span key={id} id={id} tabIndex={-1} />
-          ))}
+          {anchors
+            .filter((id) => id !== 'content')
+            .map((id) => (
+              <span key={id} id={id} tabIndex={-1} />
+            ))}
         </span>
-        <noscript>
-          <style>{'.studio-state__waiting { display: none; }'}</style>
-          {noScript}
-        </noscript>
+        {/* Content's own anchor holds the notice a page without script shows, where #11's
+            no-JavaScript cells read it (NO_JAVASCRIPT_NOTICE): an empty box with script on, the
+            notice in the page's flow without it, the name in the bar shown too, as the page's h1
+            (Phase 4, B4a). */}
+        <div
+          className="studio-dock-shell__noscript"
+          {...(anchors.includes('content') ? { id: 'content', tabIndex: -1 } : {})}
+        >
+          <noscript>
+            <style>{NO_SCRIPT_STYLE}</style>
+            {noScript}
+          </noscript>
+        </div>
         {notices ? <div className="studio-dock-shell__notices">{notices}</div> : null}
         {panel ? <div className="studio-dock-shell__panel">{panel}</div> : null}
         <div className="studio-dock-shell__stage" hidden={stageHidden}>

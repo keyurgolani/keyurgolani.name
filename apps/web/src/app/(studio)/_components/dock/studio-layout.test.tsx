@@ -98,3 +98,25 @@ test("an open tray follows the dock in the page's order, so the dock's buttons k
   // The dock is the area's first child with or without a tray, so its path never moves.
   assert.match(html, /<div class="studio-dock-area"><nav class="studio-dock"/);
 });
+
+test("without script the notice stands in Content's own anchor, #content, where #11's no-JavaScript cells read it, and the bar's name shows as the page's h1 (Phase 4, B4a)", () => {
+  const html = renderToStaticMarkup(
+    <StudioLayout
+      topBar={<header />}
+      stage={<p>frame</p>}
+      dock={<button type="button">Roll</button>}
+      status={{ polite: '', assertive: '' }}
+      noScript={<p className="studio-alert">Portfolio Studio needs JavaScript</p>}
+    />,
+  );
+  assert.match(
+    html,
+    /<div class="studio-dock-shell__noscript" id="content" tabindex="-1"><noscript>[\s\S]*needs JavaScript[\s\S]*<\/noscript><\/div>/,
+  );
+  // One element holds the id, and the look and history anchors stay.
+  assert.equal(html.match(/id="content"/g)?.length, 1);
+  assert.match(html, /<span id="look" tabindex="-1"><\/span>/);
+  // The page's own style for no script shows the notice and the name.
+  assert.match(html, /\.studio-dock-shell__noscript \{ position: static;/);
+  assert.match(html, /\.studio-topbar__mark \.studio-mark__name \{ position: static;/);
+});

@@ -22,6 +22,11 @@ export interface MoreItem {
   readonly pressed?: boolean;
   /** Whether it can't act now, as Undo with nothing to undo. */
   readonly disabled?: boolean;
+  /**
+   * A line under it that says why it is as it is, its label left the same in every condition
+   * (Phase 4, B4a: the inventory cell), as Reduced motion's "Your system asks for it."
+   */
+  readonly note?: string;
 }
 
 export function MoreMenu({
@@ -69,19 +74,27 @@ export function MoreMenu({
                     {item.label}
                   </a>
                 ) : (
-                  <button
-                    type="button"
-                    className="studio-menu__item"
-                    aria-pressed={item.pressed}
-                    aria-disabled={item.disabled ? true : undefined}
-                    onClick={() => {
-                      if (item.disabled) return;
-                      close();
-                      item.onSelect?.();
-                    }}
-                  >
-                    {item.label}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="studio-menu__item"
+                      aria-pressed={item.pressed}
+                      aria-disabled={item.disabled ? true : undefined}
+                      {...(item.note ? { 'aria-describedby': `studio-more-note-${item.id}` } : {})}
+                      onClick={() => {
+                        if (item.disabled) return;
+                        close();
+                        item.onSelect?.();
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                    {item.note ? (
+                      <span id={`studio-more-note-${item.id}`} className="studio-more__note">
+                        {item.note}
+                      </span>
+                    ) : null}
+                  </>
                 ))}
             </li>
           ))}

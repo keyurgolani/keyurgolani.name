@@ -1024,9 +1024,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     ? [
         {
           id: 'motion',
-          label: shown.systemReduces
-            ? 'Reduced motion (your system asks for it)'
-            : 'Reduced motion',
+          label: 'Reduced motion',
+          ...(shown.systemReduces ? { note: 'Your system asks for it.' } : {}),
           pressed: shown.systemReduces || shown.motion === 'reduce',
           onSelect: () => {
             if (!shown.systemReduces)

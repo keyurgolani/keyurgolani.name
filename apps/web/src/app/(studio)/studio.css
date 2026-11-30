@@ -3616,6 +3616,7 @@ details[open] > summary .studio-info__chevron {
 @media (prefers-contrast: more) {
   .studio,
   .studio-shell--workspace {
+    --studio-muted: #333333;
     --st-ink-2: #333333;
     --st-ink-3: #3d3d3d;
     --st-edge: #767676;
@@ -3629,6 +3630,7 @@ details[open] > summary .studio-info__chevron {
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
   .studio,
   .studio-shell--workspace {
+    --studio-muted: #dedede;
     --st-ink-2: #dedede;
     --st-ink-3: #d4d4d4;
     --st-edge: #9a9a9a;
@@ -4568,11 +4570,15 @@ details[open] > summary .studio-info__chevron {
   height: 2rem;
 }
 
-/* Disabled in name, still focusable, so focus that followed an item to the end stays on it. */
+/* Disabled in name, still focusable, so focus that followed an item to the end stays on it. Its
+   icon fades, never its focus ring (Phase 4, B4a: the focus contrast cell). */
 .studio-iconbutton.studio-list__button[aria-disabled='true'] {
-  opacity: 0.38;
   background: transparent;
   cursor: not-allowed;
+}
+
+.studio-iconbutton.studio-list__button[aria-disabled='true'] > .studio-icon {
+  opacity: 0.38;
 }
 
 .studio-list__empty {
@@ -4930,7 +4936,16 @@ select.studio-list__add {
   }
 }
 
-.studio-dock-shell__anchors {
+/* A More item's note: why it is as it is, under its label. */
+.studio-more__note {
+  display: block;
+  padding: 0 0.75rem 0.375rem;
+  color: var(--st-ink-2);
+  font-size: var(--st-t-s);
+}
+
+.studio-dock-shell__anchors,
+.studio-dock-shell__noscript {
   position: absolute;
   inset: 0 auto auto 0;
   inline-size: 0;
