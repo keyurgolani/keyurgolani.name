@@ -7,8 +7,9 @@ import {
   type SectionOf,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { linkText, nestedCtasOf, present, squash } from '../model';
-import { Phrase, Prose, urlHref } from '../parts';
+import { Fields, Phrase, Prose, urlHref } from '../parts';
 import { Entries, Entry } from './entry';
 
 // The record's own words (brief §5.7, step 5): the lede and Now as prose,
@@ -19,31 +20,55 @@ import { Entries, Entry } from './entry';
 const deeper = (level: number) => Math.min(6, level + 1) as 3 | 4 | 5 | 6;
 
 export function LedeRenderer({ section, input }: SectionRendererProps<SectionOf<'lede'>>) {
-  return <Prose source={section.body} input={input} className="sg-rec__prose" />;
+  return (
+    <Prose
+      source={section.body}
+      input={input}
+      className="sg-rec__prose"
+      field={fieldMark(input, 'sections', section.id, 'body')}
+    />
+  );
 }
 
 export function NowRenderer({ section, input }: SectionRendererProps<SectionOf<'now'>>) {
-  return <Prose source={section.body} input={input} className="sg-rec__prose" />;
+  return (
+    <Prose
+      source={section.body}
+      input={input}
+      className="sg-rec__prose"
+      field={fieldMark(input, 'sections', section.id, 'body')}
+    />
+  );
 }
 
-export function FocusRenderer({ section }: SectionRendererProps<SectionOf<'focus'>>) {
+/** A list section's present items, each squashed in its field. */
+function Lines({
+  section,
+  input,
+}: {
+  section: SectionOf<'focus'> | SectionOf<'fun-facts'>;
+  input: SectionRendererProps<SectionOf<'focus'>>['input'];
+}) {
   return (
     <ul className="sg-rec__lines" role="list">
-      {section.items.filter(present).map((item, i) => (
-        <li key={`${i}-${item}`}>{squash(item)}</li>
-      ))}
+      {section.items
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => present(item))
+        .map(({ item, index }, i) => (
+          <li key={`${i}-${item}`} {...fieldMark(input, 'sections', section.id, 'items', index)}>
+            {squash(item)}
+          </li>
+        ))}
     </ul>
   );
 }
 
-export function FunFactsRenderer({ section }: SectionRendererProps<SectionOf<'fun-facts'>>) {
-  return (
-    <ul className="sg-rec__lines" role="list">
-      {section.items.filter(present).map((item, i) => (
-        <li key={`${i}-${item}`}>{squash(item)}</li>
-      ))}
-    </ul>
-  );
+export function FocusRenderer({ section, input }: SectionRendererProps<SectionOf<'focus'>>) {
+  return <Lines section={section} input={input} />;
+}
+
+export function FunFactsRenderer({ section, input }: SectionRendererProps<SectionOf<'fun-facts'>>) {
+  return <Lines section={section} input={input} />;
 }
 
 export function QuoteRenderer({ section, input }: SectionRendererProps<SectionOf<'quote'>>) {
@@ -51,14 +76,24 @@ export function QuoteRenderer({ section, input }: SectionRendererProps<SectionOf
   return (
     <figure className="sg-rec__quote">
       <blockquote className="sg-rec__said" data-type-role="quote">
-        <p>“{squash(section.text)}”</p>
+        <p>
+          “
+          <Mark input={input} at={['sections', section.id, 'text']}>
+            {squash(section.text)}
+          </Mark>
+          ”
+        </p>
       </blockquote>
       {present(section.attribution) || source ? (
         <figcaption className="sg-rec__muted">
-          {present(section.attribution) ? squash(section.attribution) : null}
+          {present(section.attribution) ? (
+            <Mark input={input} at={['sections', section.id, 'attribution']}>
+              {squash(section.attribution)}
+            </Mark>
+          ) : null}
           {present(section.attribution) && source ? ', ' : null}
           {source ? (
-            <cite>
+            <cite {...fieldMark(input, 'sections', section.id, 'source')}>
               {section.sourceUrl ? (
                 <a href={urlHref(section.sourceUrl, input)}>{source}</a>
               ) : (
@@ -81,13 +116,26 @@ export function CtaRenderer({ section, input }: SectionRendererProps<SectionOf<'
   return (
     <>
       {present(section.description) ? (
-        <p className="sg-rec__line">{squash(section.description)}</p>
+        <p className="sg-rec__line" {...fieldMark(input, 'sections', section.id, 'description')}>
+          {squash(section.description)}
+        </p>
       ) : null}
       {actions.length > 0 ? (
         <ul className="sg-rec__links" role="list">
           {actions.map((action) => (
             <li key={action.url}>
-              <a href={hrefFor(action.url.trim(), input)}>{squash(action.label)}</a>
+              <a
+                href={hrefFor(action.url.trim(), input)}
+                {...fieldMark(
+                  input,
+                  'sections',
+                  section.id,
+                  action === section.primaryAction ? 'primaryAction' : 'secondaryAction',
+                  'label',
+                )}
+              >
+                {squash(action.label)}
+              </a>
             </li>
           ))}
         </ul>
@@ -105,7 +153,12 @@ export function CustomRenderer({
   return (
     <>
       {present(section.body) ? (
-        <Prose source={section.body} input={input} className="sg-rec__prose" />
+        <Prose
+          source={section.body}
+          input={input}
+          className="sg-rec__prose"
+          field={fieldMark(input, 'sections', section.id, 'body')}
+        />
       ) : null}
       {items.length > 0 ? (
         <Entries>
@@ -113,11 +166,23 @@ export function CustomRenderer({
             const ctx = renderContext(input, { id: section.id, title: item.title }, deeper(level));
             const image = placedImage(item.media?.[0], input, item.media?.[0]?.caption);
             const cited = evidenceByIds(item.evidence, input);
+            const at = ['sections', section.id, 'items', i] as const;
+            const titled = cited.filter((entry) => present(entry.title));
             return (
-              <Entry key={`${i}-${item.title}`} title={squash(item.title)} level={deeper(level)}>
+              <Entry
+                key={`${i}-${item.title}`}
+                title={squash(item.title)}
+                level={deeper(level)}
+                marks={itemMark(input, ...at)}
+                titleMarks={fieldMark(input, ...at, 'title')}
+              >
                 {present(item.summary) ? (
                   <p className="sg-rec__muted">
-                    <Phrase source={item.summary} input={input} />
+                    <Phrase
+                      source={item.summary}
+                      input={input}
+                      field={fieldMark(input, ...at, 'summary')}
+                    />
                   </p>
                 ) : null}
                 {image ? (
@@ -127,17 +192,28 @@ export function CustomRenderer({
                 ) : null}
                 {cited.length > 0 ? (
                   <p className="sg-rec__muted">
-                    {cited
-                      .map((entry) => (present(entry.title) ? squash(entry.title) : undefined))
-                      .filter(present)
-                      .join(', ')}
+                    <Fields
+                      input={input}
+                      parts={titled.map((entry) => [
+                        squash(entry.title!),
+                        ['evidence', entry.id, 'title'],
+                        ['evidence', entry.id],
+                      ])}
+                    />
                   </p>
                 ) : null}
                 {item.links?.length ? (
                   <ul className="sg-rec__links" role="list">
-                    {item.links.map((link) => (
-                      <li key={link.url}>
-                        <a href={hrefFor(link.url.trim(), input)}>{linkText(link)}</a>
+                    {item.links.map((link, j) => (
+                      <li key={link.url} {...itemMark(input, ...at, 'links', j)}>
+                        <a
+                          href={hrefFor(link.url.trim(), input)}
+                          {...(present(link.label)
+                            ? fieldMark(input, ...at, 'links', j, 'label')
+                            : {})}
+                        >
+                          {linkText(link)}
+                        </a>
                       </li>
                     ))}
                   </ul>

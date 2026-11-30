@@ -6,8 +6,9 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { formatNumber, listAnd, present, squash } from '../model';
-import { Phrase, Prose, Span, uiLang, urlHref, Words } from '../parts';
+import { AndList, Fields, listParts, Phrase, Prose, Span, uiLang, urlHref, Words } from '../parts';
 import { Entries, Entry, Facts } from './entry';
 
 // The record's history and practice (brief §5.7, step 5): the chronology as
@@ -26,32 +27,60 @@ export function ChronologyRenderer({
   return (
     <Entries>
       {chronologyOf(section, input).map((entry) => {
-        const lines = (
-          entry.highlights?.length ? entry.highlights : (entry.achievements ?? [])
-        ).filter(present);
-        const title =
-          entry.kind === 'study' && present(entry.field)
-            ? `${squash(entry.title)}, ${squash(entry.field)}`
-            : squash(entry.title);
+        const linesKey = entry.highlights?.length ? 'highlights' : 'achievements';
+        const lines = (entry[linesKey] ?? [])
+          .map((line, index) => ({ line, index }))
+          .filter(({ line }) => present(line));
+        const at = (...rest: (string | number)[]) => ['chronology', entry.id, ...rest] as const;
+        const studied = entry.kind === 'study' && present(entry.field);
+        const title = studied ? (
+          input.marks ? (
+            <Fields
+              input={input}
+              parts={[
+                [squash(entry.title), at('title')],
+                [squash(entry.field!), at('field')],
+              ]}
+            />
+          ) : (
+            `${squash(entry.title)}, ${squash(entry.field!)}`
+          )
+        ) : (
+          squash(entry.title)
+        );
         return (
           <Entry
             key={entry.id}
             title={title}
             level={deeper(level)}
             lang={entry.lang}
+            marks={itemMark(input, ...at())}
+            titleMarks={studied ? {} : fieldMark(input, ...at('title'))}
             meta={
               <Facts
                 parts={[
                   <Span key="p" period={entry.period} input={input} />,
-                  present(entry.location) ? squash(entry.location) : null,
+                  present(entry.location) ? (
+                    <Mark key="l" input={input} at={at('location')}>
+                      {squash(entry.location)}
+                    </Mark>
+                  ) : null,
                 ]}
               />
             }
           >
             {present(entry.organization) ? (
-              <p className="sg-rec__muted">
+              <p
+                className="sg-rec__muted"
+                {...(entry.organizationUrl ? {} : fieldMark(input, ...at('organization')))}
+              >
                 {entry.organizationUrl ? (
-                  <a href={urlHref(entry.organizationUrl, input)}>{squash(entry.organization)}</a>
+                  <a
+                    href={urlHref(entry.organizationUrl, input)}
+                    {...fieldMark(input, ...at('organization'))}
+                  >
+                    {squash(entry.organization)}
+                  </a>
                 ) : (
                   squash(entry.organization)
                 )}
@@ -59,18 +88,26 @@ export function ChronologyRenderer({
             ) : null}
             {present(entry.description) ? (
               <p className="sg-rec__muted">
-                <Phrase source={entry.description} input={input} />
+                <Phrase
+                  source={entry.description}
+                  input={input}
+                  field={fieldMark(input, ...at('description'))}
+                />
               </p>
             ) : null}
             {lines.length > 0 ? (
               <ul className="sg-rec__list" role="list">
-                {lines.map((line) => (
-                  <li key={line}>{squash(line)}</li>
+                {lines.map(({ line, index }) => (
+                  <li key={line} {...fieldMark(input, ...at(linesKey, index))}>
+                    {squash(line)}
+                  </li>
                 ))}
               </ul>
             ) : null}
             {entry.skills?.some(present) ? (
-              <p className="sg-rec__muted">{listAnd(entry.skills.filter(present).map(squash))}</p>
+              <p className="sg-rec__muted">
+                <AndList input={input} parts={listParts(entry.skills, at('skills'))} />
+              </p>
             ) : null}
           </Entry>
         );
@@ -89,7 +126,12 @@ export function PracticeRenderer({
   switch (section.part) {
     case 'thesis':
       return present(practice.thesis) ? (
-        <Prose source={practice.thesis} input={input} className="sg-rec__prose" />
+        <Prose
+          source={practice.thesis}
+          input={input}
+          className="sg-rec__prose"
+          field={fieldMark(input, 'practice', 'thesis')}
+        />
       ) : null;
     case 'skills':
       return (
@@ -100,8 +142,16 @@ export function PracticeRenderer({
               title={present(group.name) ? squash(group.name) : undefined}
               level={deeper(level)}
               meta={present(group.description) ? squash(group.description) : undefined}
+              marks={itemMark(input, 'practice', 'skills', i)}
+              titleMarks={fieldMark(input, 'practice', 'skills', i, 'name')}
+              metaMarks={fieldMark(input, 'practice', 'skills', i, 'description')}
             >
-              <p className="sg-rec__muted">{group.items.filter(present).map(squash).join(', ')}</p>
+              <p className="sg-rec__muted">
+                <Fields
+                  input={input}
+                  parts={listParts(group.items, ['practice', 'skills', i, 'items'])}
+                />
+              </p>
             </Entry>
           ))}
         </Entries>
@@ -115,19 +165,40 @@ export function PracticeRenderer({
               title={present(group.name) ? squash(group.name) : undefined}
               level={deeper(level)}
               meta={present(group.description) ? squash(group.description) : undefined}
+              marks={itemMark(input, 'practice', 'tools', i)}
+              titleMarks={fieldMark(input, 'practice', 'tools', i, 'name')}
+              metaMarks={fieldMark(input, 'practice', 'tools', i, 'description')}
             >
               <p className="sg-rec__muted">
-                {group.items.map((tool, j) => (
-                  <span key={`${j}-${tool.name}`}>
-                    {j > 0 ? ', ' : null}
-                    {tool.url ? (
-                      <a href={urlHref(tool.url, input)}>{squash(tool.name)}</a>
-                    ) : (
-                      squash(tool.name)
-                    )}
-                    {present(tool.version) ? ` ${squash(tool.version)}` : null}
-                  </span>
-                ))}
+                {group.items.map((tool, j) => {
+                  const at = ['practice', 'tools', i, 'items', j] as const;
+                  return (
+                    <span key={`${j}-${tool.name}`} {...itemMark(input, ...at)}>
+                      {j > 0 ? ', ' : null}
+                      {tool.url ? (
+                        <a href={urlHref(tool.url, input)} {...fieldMark(input, ...at, 'name')}>
+                          {squash(tool.name)}
+                        </a>
+                      ) : (
+                        <Mark input={input} at={[...at, 'name']}>
+                          {squash(tool.name)}
+                        </Mark>
+                      )}
+                      {present(tool.version) ? (
+                        input.marks ? (
+                          <>
+                            {' '}
+                            <Mark input={input} at={[...at, 'version']}>
+                              {squash(tool.version)}
+                            </Mark>
+                          </>
+                        ) : (
+                          ` ${squash(tool.version)}`
+                        )
+                      ) : null}
+                    </span>
+                  );
+                })}
               </p>
             </Entry>
           ))}
@@ -137,37 +208,64 @@ export function PracticeRenderer({
       return (
         <Entries>
           {(practice.services ?? []).flatMap((group, i) =>
-            group.items.map((service, j) => (
-              <Entry
-                key={`${i}-${j}-${service.name}`}
-                title={squash(service.name)}
-                href={service.url ? urlHref(service.url, input) : undefined}
-                level={deeper(level)}
-                meta={
-                  present(service.pricing) || present(group.name) ? (
-                    <Facts
-                      parts={[
-                        present(group.name) ? squash(group.name) : null,
-                        present(service.pricing) ? squash(service.pricing) : null,
-                      ]}
-                    />
-                  ) : undefined
-                }
-              >
-                {present(service.description) ? (
-                  <p className="sg-rec__muted">
-                    <Phrase source={service.description} input={input} />
-                  </p>
-                ) : null}
-                {service.highlights?.length ? (
-                  <ul className="sg-rec__list" role="list">
-                    {service.highlights.filter(present).map((line) => (
-                      <li key={line}>{squash(line)}</li>
-                    ))}
-                  </ul>
-                ) : null}
-              </Entry>
-            )),
+            group.items.map((service, j) => {
+              const at = ['practice', 'services', i, 'items', j] as const;
+              return (
+                <Entry
+                  key={`${i}-${j}-${service.name}`}
+                  title={squash(service.name)}
+                  href={service.url ? urlHref(service.url, input) : undefined}
+                  level={deeper(level)}
+                  marks={itemMark(input, ...at)}
+                  titleMarks={fieldMark(input, ...at, 'name')}
+                  meta={
+                    present(service.pricing) || present(group.name) ? (
+                      <Facts
+                        parts={[
+                          present(group.name) ? (
+                            <Mark
+                              key="g"
+                              input={input}
+                              at={['practice', 'services', i, 'name']}
+                              item={['practice', 'services', i]}
+                            >
+                              {squash(group.name)}
+                            </Mark>
+                          ) : null,
+                          present(service.pricing) ? (
+                            <Mark key="p" input={input} at={[...at, 'pricing']}>
+                              {squash(service.pricing)}
+                            </Mark>
+                          ) : null,
+                        ]}
+                      />
+                    ) : undefined
+                  }
+                >
+                  {present(service.description) ? (
+                    <p className="sg-rec__muted">
+                      <Phrase
+                        source={service.description}
+                        input={input}
+                        field={fieldMark(input, ...at, 'description')}
+                      />
+                    </p>
+                  ) : null}
+                  {service.highlights?.length ? (
+                    <ul className="sg-rec__list" role="list">
+                      {service.highlights
+                        .map((line, index) => ({ line, index }))
+                        .filter(({ line }) => present(line))
+                        .map(({ line, index }) => (
+                          <li key={line} {...fieldMark(input, ...at, 'highlights', index)}>
+                            {squash(line)}
+                          </li>
+                        ))}
+                    </ul>
+                  ) : null}
+                </Entry>
+              );
+            }),
           )}
         </Entries>
       );

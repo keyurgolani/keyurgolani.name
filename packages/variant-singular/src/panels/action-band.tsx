@@ -1,16 +1,51 @@
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import { actionOf, outbound, pad2, planOf, type Panel, type PanelAction } from '../model';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import {
+  actionOf,
+  outbound,
+  pad2,
+  planOf,
+  present,
+  squash,
+  type Panel,
+  type PanelAction,
+} from '../model';
 import { Arrow, Hidden, hrefOf, uiLang, Words } from '../parts';
+import { labelSource, type Place } from '../link-marks';
 
-// The action band (brief §5.7; SG-M2, SG-M3): the bottom of every panel is
-// one full-width band on the other of paper and ink, so the alternation
-// shows at 240 px. It holds the counter, the one action, and where the
-// action leads. The action is a real link whose box covers the whole band
-// (the report's 64 px Fitts bar), so the counter sits inside the target
-// without being read as part of the link's name; on a phone the counter
-// takes its own line and the action stacks full width at 44 px or more.
-// It's the panel's footer: inside the section it's no landmark, only the
-// end of that panel, with its place in the sequence and the way on.
+/**
+ * Where an action's words are written: the owner's label for a link, the work or the name or the
+ * address after it, and a section's title or the address it leads to.
+ */
+function actionPlaces(
+  input: VariantRenderInput,
+  action: PanelAction,
+): { readonly label?: Place; readonly object?: Place; readonly dest?: Place } {
+  const { identity, sections, works } = input.portfolio;
+  const email = present(identity.email) ? identity.email.trim() : undefined;
+  const textPlace = (text: string | undefined): Place | undefined => {
+    if (text === undefined) return undefined;
+    if (text === squash(identity.name)) return { at: ['identity', 'name'] };
+    if (text === email) return { at: ['identity', 'email'] };
+    const work = works.find((each) => squash(each.title) === text);
+    if (work) return { at: ['works', work.id, 'title'], item: ['works', work.id] };
+    const section = sections.find((each) => present(each.title) && squash(each.title) === text);
+    return section
+      ? { at: ['sections', section.id, 'title'], item: ['sections', section.id] }
+      : undefined;
+  };
+  return {
+    label: action.own ? labelSource(input, action.label) : undefined,
+    object: textPlace(action.object),
+    dest: action.dest?.own ? textPlace(action.dest.text) : undefined,
+  };
+}
+
+/** A place's marks on an element that shows its text alone. */
+const placeMarks = (input: VariantRenderInput, place: Place | undefined) =>
+  place
+    ? { ...fieldMark(input, ...place.at), ...(place.item ? itemMark(input, ...place.item) : {}) }
+    : {};
 
 export function ActionBand({ input, panel }: { input: VariantRenderInput; panel: Panel }) {
   return (
@@ -43,6 +78,7 @@ export function Band({
 }) {
   const lang = uiLang(input.portfolio.locale);
   const href = action ? hrefOf(action.target, input) : undefined;
+  const places = action && input.marks ? actionPlaces(input, action) : undefined;
   return (
     <footer
       className="sg-band"
@@ -60,13 +96,38 @@ export function Band({
         </p>
         {action ? (
           <a className="sg-band__go" href={href} data-dir={action.dir} data-sg-go="">
-            <span className="sg-band__label" data-type-role="title">
-              {action.own ? action.label : <Words lang={lang}>{action.label}</Words>}
-              {action.object ? <> {action.object}</> : null}
+            <span
+              className="sg-band__label"
+              data-type-role="title"
+              {...(places?.label?.section ? itemMark(input, ...places.label.section) : {})}
+            >
+              {action.own ? (
+                places?.label ? (
+                  <Mark input={input} at={places.label.at} item={places.label.item}>
+                    {action.label}
+                  </Mark>
+                ) : (
+                  action.label
+                )
+              ) : (
+                <Words lang={lang}>{action.label}</Words>
+              )}
+              {action.object ? (
+                <>
+                  {' '}
+                  {places?.object ? (
+                    <Mark input={input} at={places.object.at} item={places.object.item}>
+                      {action.object}
+                    </Mark>
+                  ) : (
+                    action.object
+                  )}
+                </>
+              ) : null}
             </span>
             <span className="sg-band__dest" data-type-role="body">
               {action.dest ? (
-                <span className="sg-band__where">
+                <span className="sg-band__where" {...placeMarks(input, places?.dest)}>
                   {action.dest.own ? (
                     action.dest.text
                   ) : (

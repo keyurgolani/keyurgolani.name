@@ -1,7 +1,9 @@
+import { fieldMark } from '@portfolio/kit';
 import { hrefFor, type SectionOf, type SectionRendererProps } from '@portfolio/kit/sections';
+import { contactLinkMarks } from '../link-marks';
 import { contactLinksOf, linkText, planOf, present, squash } from '../model';
 import { Hidden, Phrase, uiLang } from '../parts';
-import { headingId, PanelLabel } from './panel';
+import { headingId, labelMarks, PanelLabel } from './panel';
 
 // Panel 6, Contact (brief §5.7): the one panel drenched in the accent, its
 // title at the hero step, the owner's note on how to write, the calls to
@@ -24,27 +26,38 @@ export function ContactRenderer({ section, input }: SectionRendererProps<Section
           data-sg-heading=""
           data-type-role="display"
           data-sg-rise="lead"
+          {...labelMarks(input, panel)}
         >
           <PanelLabel input={input} panel={panel} />
         </h2>
       ) : null}
       {present(section.subtitle) ? (
         <p className="sg-panel__sub sg-contact__sub" data-type-role="body" data-sg-rise="meta">
-          <Phrase source={section.subtitle} input={input} />
+          <Phrase
+            source={section.subtitle}
+            input={input}
+            field={fieldMark(input, 'sections', section.id, 'subtitle')}
+          />
         </p>
       ) : null}
       {present(message) ? (
-        <p className="sg-contact__msg" data-type-role="headline" data-sg-rise="support">
+        <p
+          className="sg-contact__msg"
+          data-type-role="headline"
+          data-sg-rise="support"
+          {...fieldMark(input, 'contact', 'message')}
+        >
           {squash(message)}
         </p>
       ) : null}
       {links.length > 0 ? (
         <ul className="sg-contact__links" role="list" data-type-role="title" data-sg-rise="meta">
           {links.map((link) => (
-            <li key={link.url}>
+            <li key={link.url} {...contactLinkMarks(input, link).row}>
               <a
                 href={hrefFor(link.url.trim(), input)}
                 data-out={/^https?:/i.test(link.url) ? '' : undefined}
+                {...contactLinkMarks(input, link).link}
               >
                 {linkText(link)}
                 {/^https?:/i.test(link.url) ? (

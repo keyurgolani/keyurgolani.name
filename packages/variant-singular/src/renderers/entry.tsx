@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { Marks } from '../parts';
 
 // The record's one entry form (brief §5.7, the record's three tracks): the
 // section's head in the first track, then each entry as its main text on
@@ -20,6 +21,9 @@ export function Entry({
   lang,
   children,
   meta,
+  marks,
+  titleMarks,
+  metaMarks,
 }: {
   title?: ReactNode;
   href?: string;
@@ -28,17 +32,33 @@ export function Entry({
   lang?: string;
   children?: ReactNode;
   meta?: ReactNode;
+  /** The entry's item, the title's field and the meta line's, in a preview render. */
+  marks?: Marks;
+  titleMarks?: Marks;
+  metaMarks?: Marks;
 }) {
   const Heading = `h${level}` as 'h4';
   return (
-    <li className="sg-entry" lang={lang}>
+    <li className="sg-entry" lang={lang} {...marks}>
       <div className="sg-entry__main">
         {title !== undefined ? (
-          <Heading className="sg-entry__title">{href ? <a href={href}>{title}</a> : title}</Heading>
+          <Heading className="sg-entry__title" {...(href ? {} : titleMarks)}>
+            {href ? (
+              <a href={href} {...titleMarks}>
+                {title}
+              </a>
+            ) : (
+              title
+            )}
+          </Heading>
         ) : null}
         {children}
       </div>
-      {meta ? <p className="sg-entry__meta">{meta}</p> : null}
+      {meta ? (
+        <p className="sg-entry__meta" {...metaMarks}>
+          {meta}
+        </p>
+      ) : null}
     </li>
   );
 }

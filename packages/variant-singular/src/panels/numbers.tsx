@@ -1,7 +1,8 @@
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { figureRow, planOf, present, type Panel } from '../model';
-import { Phrase, uiLang, Words } from '../parts';
-import { headingId, PanelShell } from './panel';
+import { MarkedText, Phrase, textMarks, uiLang, Words } from '../parts';
+import { headingId, labelMarks, PanelShell } from './panel';
 
 // Panel 3, Numbers (brief §5.7; SG-S2): a ledger of the owner's figures
 // inside the report's 880 px measure, each statement beside its numeral on
@@ -24,25 +25,57 @@ export function NumbersLedger({ input, panel }: { input: VariantRenderInput; pan
         data-sg-heading=""
         data-type-role="title"
         data-sg-rise="meta"
+        {...labelMarks(input, panel)}
       >
         {panel.label.own ? panel.label.text : <Words lang={lang}>{panel.label.text}</Words>}
       </h2>
       {present(subtitle) ? (
         <p className="sg-panel__sub" data-type-role="body" data-sg-rise="meta">
-          <Phrase source={subtitle} input={input} />
+          <Phrase
+            source={subtitle}
+            input={input}
+            field={fieldMark(input, 'sections', panel.section!.id, 'subtitle')}
+          />
         </p>
       ) : null}
       <dl className="sg-nums__list" data-sg-rise="lead">
         {numbers.figures.map((entry) => {
           const row = figureRow(entry, locale);
+          const statementKey = present(entry.statement) ? 'statement' : 'title';
           return (
-            <div key={entry.id} className="sg-nums__row" lang={entry.lang}>
+            <div
+              key={entry.id}
+              className="sg-nums__row"
+              lang={entry.lang}
+              {...itemMark(input, 'evidence', entry.id)}
+            >
               <dt data-type-role="title">
-                {row.statement}
+                {row.statement ? (
+                  <MarkedText
+                    input={input}
+                    text={row.statement}
+                    value={entry[statementKey]}
+                    at={['evidence', entry.id, statementKey]}
+                  />
+                ) : (
+                  row.statement
+                )}
                 {row.description ? (
                   <>
                     {' '}
-                    <span className="sg-nums__more">{row.description}</span>
+                    <span
+                      className="sg-nums__more"
+                      {...textMarks(
+                        input,
+                        row.description,
+                        entry.description,
+                        'evidence',
+                        entry.id,
+                        'description',
+                      )}
+                    >
+                      {row.description}
+                    </span>
                   </>
                 ) : null}
               </dt>
