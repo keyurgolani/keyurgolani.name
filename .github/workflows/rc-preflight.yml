@@ -149,7 +149,7 @@ jobs:
     needs: [preflight-verify, preflight-plan]
     if: ${{ needs.preflight-plan.outputs.shards1 != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 7
@@ -228,7 +228,7 @@ jobs:
     needs: [preflight-verify, preflight-plan]
     if: ${{ needs.preflight-plan.outputs.shards2 != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -300,7 +300,7 @@ jobs:
     needs: [preflight-verify, preflight-plan]
     if: ${{ needs.preflight-plan.outputs.shards3 != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 6

@@ -399,8 +399,9 @@ jobs:
   # handed shards in proportion, so in waves that end together, and 1 of
   # the account's 20 job slots stays free for other work. The three are one job but for their id, list and
   # max-parallel (ci/release/release-workflow.test.mjs). The timeout is
-  # releaseTimeoutMinutes(), the release
-  # ceiling with its margin, and each shard fails before any test when the
+  # releaseTimeoutMinutes(), 180 minutes, over the 120 the release ceiling
+  # is fitted to with its margin (RELEASE_FIT_MINUTES), so a slow runner
+  # still finishes, and each shard fails before any test when the
   # plan leaves a shard over that ceiling, naming its heaviest group. It
   # installs fresh, with no cache, in the pinned Playwright image, and holds
   # contents: read and no secret. Each shard's reports are scrubbed however
@@ -411,7 +412,7 @@ jobs:
     needs: [classify, rc-quality-plan]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-plan.outputs.shards1 != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 7
@@ -489,7 +490,7 @@ jobs:
     needs: [classify, rc-quality-plan]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-plan.outputs.shards2 != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -560,7 +561,7 @@ jobs:
     needs: [classify, rc-quality-plan]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-plan.outputs.shards3 != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 6
