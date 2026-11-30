@@ -346,13 +346,24 @@ export function LinkText({
   link,
   ctx,
   className,
+  marks,
 }: {
   link: Link;
   ctx: RenderContext;
   className?: string;
+  /**
+   * Its marks for Studio's click to edit, fieldMark()'s and itemMark()'s, where its text is the
+   * link's label: attributes in a preview render, nothing in a public one (contract 2.2).
+   */
+  marks?: Readonly<Record<string, string>>;
 }) {
   return (
-    <a className={className} href={hrefFor(link.url, ctx.input)} data-platform={link.platform}>
+    <a
+      className={className}
+      href={hrefFor(link.url, ctx.input)}
+      data-platform={link.platform}
+      {...marks}
+    >
       {linkLabel(link)}
     </a>
   );

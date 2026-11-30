@@ -4,7 +4,7 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { formatNames, type RenderContext } from './sections/primitives';
 import { RichText } from './sections/rich-text';
-import { Heading } from './sections/primitives';
+import { Heading, LinkText } from './sections/primitives';
 import {
   addressFor,
   CONTROL_ATTRIBUTE,
@@ -229,5 +229,38 @@ test("the kit's Heading carries a field marker on its own element, as RichText d
       </Heading>,
     ),
     '<h3 class="t">About</h3>',
+  );
+});
+
+test("the kit's LinkText carries a link's marks on its own element: in a preview render alone", () => {
+  const link = { url: 'https://code.example.test/tide', label: 'Source', platform: 'github' };
+  const ctx = (input: object) => ({ input }) as unknown as RenderContext;
+  assert.equal(
+    renderToStaticMarkup(
+      <LinkText
+        link={link}
+        ctx={ctx(pre)}
+        className="l"
+        marks={{
+          ...fieldMark(pre, 'works', 'tide', 'links', 0, 'label'),
+          ...itemMark(pre, 'works', 'tide', 'links', 0),
+        }}
+      />,
+    ),
+    '<a class="l" href="https://code.example.test/tide" data-platform="github" data-studio-field="works[tide].links[0].label" data-studio-item="works[tide].links[0]">Source</a>',
+  );
+  assert.equal(
+    renderToStaticMarkup(
+      <LinkText
+        link={link}
+        ctx={ctx(pub)}
+        className="l"
+        marks={{
+          ...fieldMark(pub, 'works', 'tide', 'links', 0, 'label'),
+          ...itemMark(pub, 'works', 'tide', 'links', 0),
+        }}
+      />,
+    ),
+    '<a class="l" href="https://code.example.test/tide" data-platform="github">Source</a>',
   );
 });
