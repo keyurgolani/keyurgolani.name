@@ -16,7 +16,13 @@ import {
   type CatalogAxis,
 } from '~/lib/studio/appearance';
 import type { RevisionDetail } from '~/lib/studio/backend';
-import { caseStudySlug, pageOfRoute, pageRoute, type FramePage } from '~/lib/studio/pages';
+import {
+  caseStudySlug,
+  followRoute,
+  frameRoute,
+  type FramePage,
+  type PageState,
+} from '~/lib/studio/pages';
 import type { StudioDraft } from '~/lib/studio/documents';
 import { commit, historyOf, redo, undo, undoShortcut, type History } from '~/lib/studio/history';
 import type { CompareMode, CompareSelection, VaryAxis } from '~/lib/studio/compare';
@@ -201,8 +207,11 @@ export function useLookState({
   // The portfolio section of the Content field that has focus, which the frame outlines.
   const [fieldSection, setFieldSection] = useState<string | null>(null);
   // The page the frame shows (the Studio mockup's page switch): Home, its Work section, or
-  // the portfolio's case study, over the same selection.
-  const [pageKind, setPageKind] = useState<FramePage['kind']>('home');
+  // the portfolio's case study, over the same selection; or a page of the frame's own it followed
+  // a link to, a composition's path view, kept across a reload until a page is picked.
+  const [page, setPage] = useState<PageState>({ kind: 'home', path: null });
+  const pageKind = page.kind;
+  const setPageKind = (kind: FramePage['kind']) => setPage({ kind, path: null });
   const shortcut = undoShortcut(usePlatform());
   // The bar over the frame: the device width, motion, and the frame's scale.
   const phone = useMatchesMedia(PHONE_STUDIO);
@@ -399,11 +408,16 @@ export function useLookState({
     say(`Swapped A and B. You're editing what was A. ${undoHint}`);
   };
   // The frame's page, focus, and motion, the single frame's and every compared frame's alike.
-  const route = pageKind === 'case' && caseSlug ? pageRoute({ kind: 'case', slug: caseSlug }) : '/';
-  const onRoute = (to: string) =>
-    setPageKind((now) => (pageOfRoute(to) === 'case' ? 'case' : now === 'case' ? 'home' : now));
+  const route = frameRoute(page, caseSlug);
+  const onRoute = (to: string) => setPage((now) => followRoute(now, to, caseSlug));
   const focusAnchor =
-    pageKind === 'work' ? 'work' : inContent ? fieldSection : section === '' ? null : section;
+    pageKind === 'work' && page.path === null
+      ? 'work'
+      : inContent
+        ? fieldSection
+        : section === ''
+          ? null
+          : section;
   const frameMotion = systemReduces ? 'reduce' : motion;
 
   return {
@@ -417,6 +431,8 @@ export function useLookState({
     setFieldSection,
     pageKind,
     setPageKind,
+    /** The frame's own page, when it shows one the switch doesn't name: none of the switch's is pressed. */
+    framePath: page.path,
     shortcut,
     phone,
     systemReduces,

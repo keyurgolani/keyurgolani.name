@@ -11,8 +11,8 @@ import { grantFrame, stage } from '../harness/studio-preview';
 // the role "Design" and a tool "Design", the line says "Design" once, for both. A Done renaming the
 // role there writes the role alone, so the tool still says "Design" and the reload decides what the
 // line shows: the frame shows the "Updating the preview…" cue, never the new words at once.
-// Chapters' index terms follow the same rule (index-marks.test.tsx), but Studio's frame keeps to
-// home, a work and a case study, so its back matter isn't reached here.
+// Chapters' index terms follow the same rule (index-marks.test.tsx); its back matter is a path
+// view, which studio-dock-path-views.spec.ts reaches.
 
 const STUDIO = { type: 'route', description: '/studio' };
 const secret = ownerSecret();

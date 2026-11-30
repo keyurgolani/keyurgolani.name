@@ -457,7 +457,8 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       label="Page"
       caption="Page"
       className="studio-dock-shell__page"
-      value={shown.pageKind}
+      // On a page of the frame's own (a path view), none of the three is pressed.
+      value={shown.framePath === null ? shown.pageKind : ''}
       options={[
         { id: 'home', label: 'Home' },
         { id: 'work', label: 'Work' },
