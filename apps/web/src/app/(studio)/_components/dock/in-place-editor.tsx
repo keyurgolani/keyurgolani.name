@@ -19,16 +19,23 @@ export interface InPlaceEditorProps {
   readonly error: string | null;
   onDone(value: string): void;
   onCancel(): void;
+  /** Each change to the text, so a second pick can commit what's typed first (the review's M3). */
+  onChange?(value: string): void;
 }
 
 /** How many rows a long field's box shows at least. */
 export const LONG_ROWS = 8;
 
-/** What a key does in the editor: Done, Cancel, or nothing of the editor's. */
+/**
+ * What a key does in the editor: Done, Cancel, or nothing of the editor's. A key that ends an
+ * input method's composition (Gujarati, Hindi) is the composition's, as the list editor has it.
+ */
 export function editorKey(
   event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>,
   long: boolean,
+  composing = false,
 ): 'done' | 'cancel' | null {
+  if (composing) return null;
   if (event.key === 'Escape') return 'cancel';
   if (event.key !== 'Enter' || event.altKey || event.shiftKey) return null;
   if (!long) return 'done';
@@ -64,6 +71,7 @@ export function InPlaceEditor({
   error,
   onDone,
   onCancel,
+  onChange,
 }: InPlaceEditorProps) {
   const ids = useId();
   const [text, setText] = useState(value);
@@ -94,7 +102,7 @@ export function InPlaceEditor({
   }, [box, phone, long]);
 
   const keys = (event: KeyboardEvent<HTMLElement>) => {
-    const action = editorKey(event, long);
+    const action = editorKey(event, long, event.nativeEvent.isComposing);
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
@@ -124,7 +132,10 @@ export function InPlaceEditor({
           value={text}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${ids}-error` : undefined}
-          onChange={(event) => setText(event.currentTarget.value)}
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+            onChange?.(event.currentTarget.value);
+          }}
         />
       ) : (
         <input
@@ -136,7 +147,10 @@ export function InPlaceEditor({
           value={text}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${ids}-error` : undefined}
-          onChange={(event) => setText(event.currentTarget.value)}
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+            onChange?.(event.currentTarget.value);
+          }}
         />
       )}
       {error ? (

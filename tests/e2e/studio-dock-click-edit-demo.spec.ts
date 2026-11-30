@@ -33,5 +33,8 @@ test(
     await piece.click();
     await expect(page.locator('.studio-inplace')).toHaveCount(0);
     await expect(page.getByTestId('preview-edit-outline')).toHaveCount(0);
+    // The frame never took edit mode: no piece roves, no hover outline (the review's M6).
+    await expect(piece).not.toHaveAttribute('tabindex', /.*/);
+    expect(await piece.evaluate((element) => (element as HTMLElement).style.outline)).toBe('');
   },
 );

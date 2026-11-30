@@ -22,7 +22,14 @@ import { readLocks, writeLocks } from '~/lib/studio/locks';
 import { rollLook, rolledLine } from '~/lib/studio/roll';
 import { contentFragment, contentRoute, drawerEntries } from '~/lib/studio/drawer';
 import { fieldGroups, readDocument, valueAt } from '~/lib/studio/fields';
-import { addressPointer, commitInPlace, fieldLabel, pickAction } from '~/lib/studio/in-place';
+import {
+  addressPointer,
+  commitInPlace,
+  donePointer,
+  fieldLabel,
+  focusWords,
+  pickAction,
+} from '~/lib/studio/in-place';
 import { shownChange } from '~/lib/studio/show-at-once';
 import type { EditTarget } from '~/preview/protocol';
 import { sectionFor } from '~/lib/studio/sections';
@@ -218,9 +225,12 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         const words = saveStateWords(next);
         if (next.kind === 'failed')
           setAlert({ text: words.announce ?? '', version: latestVersion.current });
-        // A conflict, or a save the store refused, puts the saved text back where the frame shows
-        // text at once; a save that didn't reach the store keeps it, the bar saying Not saved.
-        if (next.kind === 'failed' && next.code !== undefined && next.code !== 'network')
+        // A conflict, or a save the findings refused, puts the saved text back where the frame
+        // shows text at once; any other failed save keeps it, the bar saying Not saved (§5.4.2).
+        if (
+          next.kind === 'failed' &&
+          (next.code === 'conflict' || next.code === 'validation_failed')
+        )
           restoreShown.current();
         if (next.kind === 'saved') {
           setAlert({ text: '', version: null });
@@ -485,21 +495,36 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     readonly long: boolean;
     readonly value: string;
     readonly target: EditTarget;
+    /** The working text as data when the editor opened, for Done to read its address again. */
+    readonly opened: unknown;
     /** The piece's box, in the room's coordinates. */
     readonly box: StageBox;
     readonly via: FramePick['via'];
   } | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
+  /** What the open editor holds now, typed or not. */
+  const typed = useRef<string | null>(null);
+  type Working = {
+    readonly document: SourceDocument;
+    readonly data: unknown;
+    readonly entries: ReturnType<typeof drawerEntries>;
+  };
+  /** The last working text read, kept while its text is the same (each arrow key reads it). */
+  const workingRead = useRef<Working | null>(null);
   /** The working text as data, and the drawer's entries over it, for a pick to read. */
-  const readWorking = () => {
-    if (!session.local) return null;
-    const read = readDocument(session.local.portfolio);
+  const readWorking = (document: SourceDocument | null = session.local?.portfolio ?? null) => {
+    if (!document) return null;
+    const kept = workingRead.current;
+    if (kept && kept.document.sourceText === document.sourceText) return kept;
+    const read = readDocument(document);
     if (!read.ok) return null;
-    return {
-      document: session.local.portfolio,
+    const next: Working = {
+      document,
       data: read.data,
       entries: drawerEntries(fieldGroups(read.data), [], read.data),
     };
+    workingRead.current = next;
+    return next;
   };
   /** A box in the stage's coordinates, in the room's, where the editor is drawn. */
   const inRoom = (box: StageBox): StageBox => {
@@ -510,10 +535,16 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     const inner = stageElement.getBoundingClientRect();
     return { ...box, x: box.x + inner.left - outer.left, y: box.y + inner.top - outer.top };
   };
-  const closeEditor = (was: { readonly target: EditTarget; readonly via: FramePick['via'] }) => {
+  /** Closes the editor; focus goes back to the frame, and a keyboard pick's to its piece, unless another pick is taking over. */
+  const closeEditor = (
+    was: { readonly target: EditTarget; readonly via: FramePick['via'] },
+    { focus = true } = {},
+  ) => {
     setEditing(null);
     setEditError(null);
+    typed.current = null;
     editControls.current?.track(null);
+    if (!focus) return;
     room.current?.querySelector<HTMLIFrameElement>('iframe.preview-surface__frame')?.focus();
     if (was.via === 'keyboard') editControls.current?.focusTarget(was.target);
   };
@@ -521,32 +552,45 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     // The drawer's text first: a pick reads the newest, typed or not.
     timeline.left();
     void autosave.current?.flush();
-    const working = readWorking();
+    // What the open editor holds is committed first, as Done would; refused, it stays open with
+    // its text, and the new pick waits (the review's M3).
+    let document = session.local?.portfolio ?? null;
+    if (editing && typed.current !== null && typed.current !== editing.value) {
+      const after = commitEditing(typed.current, { next: true });
+      if (!after) return;
+      document = after;
+    }
+    const working = readWorking(document);
     if (!working) return;
-    const saved = session.draft ? readDocument(session.draft.documents.portfolio) : null;
+    // The saved text the frame rendered at its last load, else the draft's: a pick in the moments
+    // between a save and the frame's reload agrees with what the frame shows.
+    const draft = session.draft ? readDocument(session.draft.documents.portfolio) : null;
     const action = pickAction({
       target: pick.target,
       text: pick.text,
       working: working.data,
-      saved: saved?.ok ? saved.data : null,
+      saved: renderedText.current ?? (draft?.ok ? draft.data : null),
       shape: content,
       entries: working.entries,
     });
     switch (action.kind) {
       case 'edit':
         setEditError(null);
+        typed.current = null;
         setEditing({
           pointer: action.pointer,
           label: action.label,
           long: action.long,
           value: action.value,
           target: pick.target,
+          opened: working.data,
           box: inRoom(pick.box),
           via: pick.via,
         });
         editControls.current?.track(pick.target);
         return;
       case 'drawer':
+        if (editing) closeEditor(editing, { focus: false });
         drawerHandle.current?.openAt(action.route, action.focus, action.rows);
         if (action.why === 'not-text' && action.focus !== null) {
           setNotice(
@@ -555,6 +599,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
         }
         return;
       case 'stale':
+        if (editing) closeEditor(editing, { focus: false });
         setNotice('The preview is catching up. Try again in a moment.');
         drawerHandle.current?.openAt(action.route, null, []);
         return;
@@ -564,20 +609,40 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
   };
   const onFocused = (pick: FramePick) => {
     const working = readWorking();
-    const pointer =
-      working && pick.target.field !== undefined
-        ? addressPointer(pick.target.field, working.data)
-        : null;
-    if (!working || pointer === null) return;
-    setNotice(
-      `${fieldLabel(pointer, working.data, content, working.entries)}. Press Enter to edit.`,
-    );
+    const words = working ? focusWords(pick.target, working.data, content, working.entries) : null;
+    if (words) setNotice(words);
   };
-  const doneEditing = (value: string) => {
+  /**
+   * Done's commit, its address read again into the working text (the review's C1): a drawer
+   * move, an Undo or a Redo while the editor was open can put another item at its index, so
+   * Done writes only while the value there is still the one the editor opened on. Refused, the
+   * editor stays open with its text and says why. The working text after, or null. With
+   * `next`, another pick is taking over: focus stays where that pick puts it.
+   */
+  const commitEditing = (value: string, { next = false } = {}): SourceDocument | null => {
     const working = readWorking();
-    if (!editing || !working) return;
+    if (!editing || !working) return null;
+    if (value === editing.value) {
+      closeEditor(editing, { focus: !next });
+      return working.document;
+    }
+    const pointer =
+      editing.target.field === undefined
+        ? null
+        : donePointer({
+            field: editing.target.field,
+            value: editing.value,
+            opened: editing.opened,
+            working: working.data,
+          });
+    if (pointer === null) {
+      setEditError(
+        'This changed while you were editing, so it isn\u2019t saved. Copy your text, then pick it again.',
+      );
+      return null;
+    }
     const result = commitInPlace(working.document, {
-      pointer: editing.pointer,
+      pointer,
       value,
       data: working.data,
       groups: fieldGroups(working.data),
@@ -585,15 +650,22 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     });
     if (!result.ok) {
       setEditError(result.message);
-      return;
+      return null;
     }
     if (result.sourceText !== working.document.sourceText) {
       editText('portfolio', result.sourceText, true);
       void autosave.current?.flush();
       // A keyboard pick's focus comes back once the frame shows the change.
-      if (editing.via === 'keyboard') refocus.current = editing.target;
+      if (editing.via === 'keyboard' && !next) refocus.current = editing.target;
     }
-    closeEditor(editing);
+    closeEditor(editing, { focus: !next });
+    return { ...working.document, sourceText: result.sourceText };
+  };
+  const doneEditing = (value: string) => void commitEditing(value);
+  /** The tracked piece moved (the frame scrolled): a desktop editor goes with it. */
+  const onBox = (box: StageBox | null) => {
+    if (!box || phone) return;
+    setEditing((now) => (now ? { ...now, box: inRoom(box) } : now));
   };
   // Leaving Content, or Edit as file, closes the editor: adjusted as edit mode changes, while
   // rendering, as React adjusts state to a changed value.
@@ -665,6 +737,7 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
     label: editing?.label ?? null,
     onPick,
     onFocused,
+    onBox,
     controls: editControls,
   };
 
@@ -725,6 +798,9 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
               error={editError}
               onDone={doneEditing}
               onCancel={() => closeEditor(editing)}
+              onChange={(value) => {
+                typed.current = value;
+              }}
             />
           ) : null}
         </div>

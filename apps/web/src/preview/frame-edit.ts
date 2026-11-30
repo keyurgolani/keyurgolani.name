@@ -1,5 +1,8 @@
 import {
   BOXES_PER_SECOND,
+  CONTROL_ATTRIBUTE,
+  COPY_ATTRIBUTE,
+  DERIVED_ATTRIBUTE,
   editTargetOf,
   FIELD_ATTRIBUTE,
   ITEM_ATTRIBUTE,
@@ -12,13 +15,17 @@ import {
 
 // The frame's edit mode (Studio v1.1, §5.4.2): in Studio's Content, a grant frame's agent turns
 // a click, a tap, or Enter on a marked piece into `picked`, with what the piece is, its box and
-// its text, and never follows it. The frame never edits text itself. While edit mode is on, the
-// marked pieces are the frame's one Tab stop, with the arrows, Home and End between them, and
-// every other stop in the page steps out of the order, its own tabindex kept to give back. A
-// link outside every marker still goes to the link guard, so the page moves by its own links
-// (decision 7). Under `(hover: hover)` a hovered piece shows a dashed outline. While Studio
-// tracks a piece, its box follows it at most BOXES_PER_SECOND a second. The channel
-// (frame-channel.ts) starts it in a grant's frame alone: Demo has no click to edit (§5.7).
+// its text, and never follows it. The frame never edits text itself, but shows a committed text
+// where every marker of its field reads one plain text node, none derived. While edit mode is
+// on, the frame is one Tab stop, with the arrows, Home and End between its stops in document
+// order: the field markers, the item markers, the sections, and the page's own controls outside
+// every marker; every other stop steps out of the order, its own tabindex kept to give back. A
+// click or a key on one of the page's controls outside every marker is the page's (a fold opens,
+// a link goes to the link guard: decision 7, the review's I2); a click on a section's bare space
+// opens the section. A copy the page makes at runtime (data-studio-copy) is no stop and no
+// lookup. Under `(hover: hover)` a hovered piece shows a dashed outline. While Studio tracks a
+// piece, the one picked or focused, its box follows it at most BOXES_PER_SECOND a second. The
+// channel (frame-channel.ts) starts it in a grant's frame alone: Demo has no click to edit (§5.7).
 
 /** How the agent sends Studio a message: the channel's own send. */
 export type Send = <K extends ToStudioType>(type: K, payload: ToStudioPayload<K>) => boolean;
@@ -43,6 +50,14 @@ const SECTION = '[data-section-id]';
 /** What Tab stops at, which edit mode takes out of the order while it's on. */
 const FOCUSABLE =
   'a[href],area[href],button,input,select,textarea,summary,iframe,[tabindex],[contenteditable]';
+/** The page's own controls a key reaches: native ones, and one the composition flags. */
+const CONTROL_STOP = `a[href],area[href],button,summary,input,select,textarea,[popovertarget],[role="button"],[role="tab"],[role="switch"],[${CONTROL_ATTRIBUTE}]`;
+/** The page's own controls a click reaches: a label's too, which works its control. */
+const CONTROL = `${CONTROL_STOP},label`;
+/** Controls whose arrows are their own: a text field's caret, a list box's options. */
+const TYPING = 'input,select,textarea';
+/** What edit mode's stops are, in document order. */
+const STOPS = `${FIELD},${ITEM},${SECTION},${CONTROL_STOP}`;
 const OUTLINE = '2px dashed currentColor';
 
 /** A piece's target, and the element that shows it: its field's marker, else its item's, else its section. */
@@ -58,6 +73,20 @@ function locate(element: Element): { readonly target: EditTarget; readonly shown
   if (!target) return null;
   const shown = target.field !== undefined ? field : target.item !== undefined ? item : section;
   return shown ? { target, shown } : null;
+}
+
+/** A copy the page made at runtime: its text is shown, but it's no stop and no lookup. */
+const isCopy = (element: Element) => element.hasAttribute(COPY_ATTRIBUTE);
+
+/** Inside a field or an item marker, the element itself counted. */
+const inMarker = (element: Element) =>
+  element.closest(FIELD) !== null || element.closest(ITEM) !== null;
+
+/** What a stop is: a piece Studio edits or opens, a control of the page's own, or no stop. */
+function stopKind(element: Element): 'piece' | 'control' | null {
+  if (element.matches(FIELD)) return isCopy(element) ? null : 'piece';
+  if (element.matches(ITEM) || element.matches(SECTION)) return 'piece';
+  return element.matches(CONTROL_STOP) && !inMarker(element) ? 'control' : null;
 }
 
 /** What `element` is for click to edit: the nearest field marker, its nearest item marker, and its section. */
@@ -134,19 +163,21 @@ function elementOf(event: Event): Element | null {
  */
 export function startEditMode(win: Window, send: Send, options: EditModeOptions = {}): EditMode {
   let on = false;
-  /** The marked pieces in document order, while edit mode is on. */
-  let pieces: Element[] = [];
+  /** Edit mode's stops in document order, while it's on: pieces and the page's controls. */
+  let stops: Element[] = [];
   /** Each element's own tabindex, or null for none, to give back when edit mode goes off. */
   const saved = new Map<Element, string | null>();
   let hovered: { element: HTMLElement; outline: string; offset: string } | null = null;
   let tracked: { target: EditTarget; element: Element | null } | null = null;
+  /** The piece last picked or focused: tracking and focus go back to it while it's there. */
+  let last: Element | null = null;
   let boxedAt = Number.NEGATIVE_INFINITY;
   let trailing: ReturnType<typeof setTimeout> | undefined;
   let observer: ResizeObserver | null = null;
   const now = () => win.performance.now();
 
-  const rove = (piece: Element) => {
-    for (const each of pieces) each.setAttribute('tabindex', each === piece ? '0' : '-1');
+  const rove = (stop: Element) => {
+    for (const each of stops) each.setAttribute('tabindex', each === stop ? '0' : '-1');
   };
 
   const unhover = () => {
@@ -160,13 +191,15 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
     if (next === on) return;
     on = next;
     if (on) {
-      pieces = [...win.document.querySelectorAll(FIELD)];
-      const stops = [...win.document.querySelectorAll(FOCUSABLE)];
-      for (const element of new Set([...pieces, ...stops])) {
+      stops = [...win.document.querySelectorAll(STOPS)].filter((each) => stopKind(each) !== null);
+      const others = [...win.document.querySelectorAll(FOCUSABLE)];
+      for (const element of new Set([...stops, ...others])) {
         saved.set(element, element.getAttribute('tabindex'));
       }
-      for (const stop of stops) stop.setAttribute('tabindex', '-1');
-      const first = pieces.find(shown) ?? pieces[0];
+      for (const other of others) other.setAttribute('tabindex', '-1');
+      // The frame's stop is its first field the page shows: what a Tab into the frame is for.
+      const first =
+        stops.find((each) => each.matches(FIELD) && shown(each)) ?? stops.find(shown) ?? stops[0];
       if (first) rove(first);
       return;
     }
@@ -175,60 +208,69 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
       else element.setAttribute('tabindex', value);
     }
     saved.clear();
-    pieces = [];
+    stops = [];
+    last = null;
     unhover();
+  };
+
+  const pick = (found: { target: EditTarget; shown: Element }, via: 'pointer' | 'keyboard') => {
+    last = found.shown;
+    send('picked', {
+      target: found.target,
+      rect: rectOf(found.shown),
+      text: textOf(found.shown),
+      via,
+    });
   };
 
   const onClick = (event: MouseEvent) => {
     if (!on || event.defaultPrevented || event.button !== 0 || modified(event)) return;
     const element = elementOf(event);
     const found = element ? locate(element) : null;
-    if (!found) return;
-    // A link outside every marker moves the page, as it does in Look.
+    if (!element || !found) return;
+    // A link or another control of the page's outside every marker is the page's: a link moves
+    // the page, as it does in Look, a fold opens.
     const marked = found.target.field !== undefined || found.target.item !== undefined;
-    if (!marked && options.isLink?.(event)) return;
+    if (!marked && (options.isLink?.(event) || element.closest(CONTROL) !== null)) return;
     event.preventDefault();
     event.stopPropagation();
-    send('picked', {
-      target: found.target,
-      rect: rectOf(found.shown),
-      text: textOf(found.shown),
-      via: 'pointer',
-    });
+    pick(found, 'pointer');
   };
 
   const onKey = (event: KeyboardEvent) => {
     if (!on || modified(event)) return;
     const active = win.document.activeElement;
-    if (!active || !pieces.includes(active)) return;
+    if (!active || !stops.includes(active)) return;
+    const control = stopKind(active) === 'control';
     if (event.key === 'Enter') {
-      const found = locate(active!);
+      // Enter on a control of the page's is its own: a summary opens its fold.
+      if (control) return;
+      const found = locate(active);
       if (!found) return;
       event.preventDefault();
-      send('picked', {
-        target: found.target,
-        rect: rectOf(found.shown),
-        text: textOf(found.shown),
-        via: 'keyboard',
-      });
+      pick(found, 'keyboard');
       return;
     }
-    // The arrows reach the pieces the page shows now: a details opened since counts, a closed
+    // A text field's arrows, Home and End move its caret.
+    if (control && active.matches(TYPING)) return;
+    // The arrows reach the stops the page shows now: a details opened since counts, a closed
     // popover's don't.
-    const live = pieces.filter((piece) => piece === active || shown(piece));
+    const live = stops.filter((stop) => stop === active || shown(stop));
     const next = nextPiece(live.length, live.indexOf(active), event.key);
     if (next === null) return;
     event.preventDefault();
-    const piece = live[next]!;
-    rove(piece);
-    (piece as HTMLElement).focus();
+    const stop = live[next]!;
+    rove(stop);
+    (stop as HTMLElement).focus();
   };
 
   const onFocus = (event: FocusEvent) => {
     if (!on) return;
     const element = event.target as Element | null;
-    if (!element || !pieces.includes(element)) return;
+    if (!element || !stops.includes(element)) return;
     rove(element);
+    if (stopKind(element) !== 'piece') return;
+    last = element;
     const found = locate(element);
     if (found) send('focused', { target: found.target, rect: rectOf(found.shown) });
   };
@@ -251,7 +293,10 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
     unhover();
   };
 
-  /** The first element showing `target`: its field's marker, else its item's, else its section. */
+  /**
+   * The element showing `target`: the piece last picked or focused while it's there and shows it,
+   * else the first shown copy that the page didn't make at runtime, else the first such copy.
+   */
   const find = (target: EditTarget): Element | null => {
     const [name, value] =
       target.field !== undefined
@@ -259,8 +304,12 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
         : target.item !== undefined
           ? [ITEM_ATTRIBUTE, target.item]
           : ['data-section-id', target.section!];
+    if (last?.isConnected && last.getAttribute(name) === value) return last;
     // An address or a section id holds no quote or backslash (the protocol read it).
-    return win.document.querySelectorAll(`[${name}="${value}"]`)[0] ?? null;
+    const copies = [...win.document.querySelectorAll(`[${name}="${value}"]`)].filter(
+      (each) => !isCopy(each),
+    );
+    return copies.find(shown) ?? copies[0] ?? null;
   };
 
   const untrack = () => {
@@ -305,9 +354,9 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
   };
 
   const focus = (target: EditTarget) => {
-    if (!on || target.field === undefined) return;
-    const piece = pieces.find((each) => each.getAttribute(FIELD_ATTRIBUTE) === target.field);
-    if (!piece) return;
+    if (!on) return;
+    const piece = find(target);
+    if (!piece || !stops.includes(piece)) return;
     rove(piece);
     (piece as HTMLElement).focus();
   };
@@ -321,8 +370,10 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
   win.addEventListener('resize', onMove);
 
   const show = (field: string, was: string, text: string) => {
-    // A field's address holds no quote or backslash (the protocol read it).
+    // A field's address holds no quote or backslash (the protocol read it). A runtime copy shows
+    // the text too; a marker whose text the composition derives waits for the reload.
     const marked = [...win.document.querySelectorAll(`[${FIELD_ATTRIBUTE}="${field}"]`)];
+    if (marked.some((each) => each.hasAttribute(DERIVED_ATTRIBUTE))) return false;
     const nodes = marked.map(textNodeFor);
     if (nodes.length === 0 || nodes.some((node) => node === null || node.data !== was))
       return false;

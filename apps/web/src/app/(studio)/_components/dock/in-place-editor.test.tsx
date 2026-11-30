@@ -72,6 +72,13 @@ test('Enter is Done on a line; on a long field Enter is a newline and Ctrl or Cm
   assert.equal(editorKey(key('a'), false), null);
 });
 
+test("a key that ends an input method's composition is the composition's, never Done or Cancel (the review's M2)", () => {
+  assert.equal(editorKey(key('Enter'), false, true), null);
+  assert.equal(editorKey(key('Enter', { ctrlKey: true }), true, true), null);
+  assert.equal(editorKey(key('Escape'), false, true), null);
+  assert.equal(editorKey(key('Enter'), false, false), 'done');
+});
+
 test('an edit the text refused shows beside the field as an alert, and the field says it', () => {
   const out = html({ error: 'This list is written in a way the list editor can’t change.' });
   assert.match(out, /<p id="([^"]+)-error" class="studio-inplace__error" role="alert">This list/);

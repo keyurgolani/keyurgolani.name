@@ -190,7 +190,6 @@ export function createSwitchGate(
 export const sendableAppearance = (payload: ToFramePayload<'appearance'>) =>
   readMessage(envelope('appearance', payload, 1), TO_FRAME).ok;
 
-/** How long a focused section's outline shows. */
 /** A box in the surface's own coordinates: the frame's box scaled, plus the frame's offset in the stage. */
 export interface StageBox {
   readonly x: number;
@@ -238,6 +237,8 @@ export interface EditBridge {
   readonly label: string | null;
   onPick(pick: FramePick): void;
   onFocused(pick: FramePick): void;
+  /** The tracked piece's box as it moves, or null once it's gone. */
+  onBox?(box: StageBox | null): void;
   readonly controls?: Ref<EditControls>;
 }
 
@@ -308,7 +309,9 @@ export function createEditLink(options: {
     },
     box({ target, rect }: ToStudioPayload<'box'>) {
       if (!sameTarget(target, tracked)) return;
-      outline(rect ? toStage(rect) : null);
+      const box = rect ? toStage(rect) : null;
+      outline(box);
+      bridge()?.onBox?.(box);
       if (!rect) tracked = null;
     },
     track(target: EditTarget | null): boolean {
@@ -363,6 +366,7 @@ export function EditOutline({ box, label }: { box: StageBox; label: string | nul
   );
 }
 
+/** How long a focused section's outline shows. */
 const FOCUS_OUTLINE_MS = 2500;
 
 export type Phase = 'loading' | 'ready' | 'failed' | 'blocked' | 'outdated' | 'expired';

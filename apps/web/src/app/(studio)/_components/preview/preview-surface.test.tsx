@@ -86,11 +86,13 @@ function linked(on = true) {
   const picks: FramePick[] = [];
   const focuses: FramePick[] = [];
   const outlines: Array<StageBox | null> = [];
+  const boxes: Array<StageBox | null> = [];
   let edit: EditBridge | undefined = {
     on,
     label: 'Label · Mail',
     onPick: (pick) => picks.push(pick),
     onFocused: (pick) => focuses.push(pick),
+    onBox: (box) => boxes.push(box),
   };
   const link = createEditLink({
     send: (type, payload) => {
@@ -107,6 +109,7 @@ function linked(on = true) {
     picks,
     focuses,
     outlines,
+    boxes,
     set: (next: EditBridge | undefined) => {
       edit = next;
     },
@@ -166,6 +169,15 @@ test("track follows the tracked piece's box with the outline, rect null drops it
   assert.deepEqual(sent.at(-1), ['track', { target: null }]);
   assert.equal(link.focus(TARGET), true);
   assert.deepEqual(sent.at(-1), ['focus', { target: TARGET }]);
+});
+
+test("the tracked piece's box reaches the bridge too, so a desktop editor goes with its piece (the review's M3)", () => {
+  const { link, boxes } = linked();
+  link.track(TARGET);
+  link.box({ target: TARGET, rect: RECT });
+  link.box({ target: { field: 'identity.name' }, rect: RECT });
+  link.box({ target: TARGET, rect: null });
+  assert.deepEqual(boxes, [{ x: 60, y: 120, width: 20, height: 5 }, null]);
 });
 
 test("the tracked piece's outline carries its label as its tag, in the stage's coordinates", () => {

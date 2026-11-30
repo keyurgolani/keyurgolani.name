@@ -6,7 +6,14 @@ import type { SourceDocument } from './documents';
 import { drawerEntries } from './drawer';
 import { fieldGroups } from './fields';
 import { UNSAFE_LIST } from './list-edits';
-import { addressPointer, commitInPlace, pickAction, type PickAction } from './in-place';
+import {
+  addressPointer,
+  commitInPlace,
+  donePointer,
+  focusWords,
+  pickAction,
+  type PickAction,
+} from './in-place';
 
 // Click to edit's resolution and commit (Studio v1.1, §5.4.2; decisions 1, 4 and 5): a pick's
 // address read into the working text, checked against what the frame showed, and opened in
@@ -285,4 +292,96 @@ test('commitInPlace says what the text refuses, with nothing applied: a line ano
     ok: false,
     message: UNSAFE_LIST,
   });
+});
+
+test("donePointer reads Done's address again: a record's field follows its record, a line that moved, changed or went refuses", () => {
+  const opened = (field: string, value: string) => ({ field, value, opened: DATA });
+  const moved = parse(
+    SOURCE.replace(
+      '  - label: Mail\n    url: mailto:rowan@example.test\n  - label: GitHub\n    url: https://github.com/rowan\n',
+      '  - label: GitHub\n    url: https://github.com/rowan\n  - label: Mail\n    url: mailto:rowan@example.test\n',
+    ),
+  ) as unknown;
+  // Nothing moved: the pointer the pick read.
+  assert.equal(
+    donePointer({ ...opened('links[0].label', 'Mail'), working: DATA }),
+    '/links/0/label',
+  );
+  // A move under an open editor: the index names another link now.
+  assert.equal(donePointer({ ...opened('links[0].label', 'Mail'), working: moved }), null);
+  // Two links with one label, swapped: the value agrees, the list doesn't.
+  const twins = parse(SOURCE.replace('label: GitHub', 'label: Mail')) as unknown;
+  const swapped = parse(
+    SOURCE.replace('label: GitHub', 'label: Mail').replace(
+      '  - label: Mail\n    url: mailto:rowan@example.test\n  - label: Mail\n    url: https://github.com/rowan\n',
+      '  - label: Mail\n    url: https://github.com/rowan\n  - label: Mail\n    url: mailto:rowan@example.test\n',
+    ),
+  ) as unknown;
+  assert.equal(
+    donePointer({ field: 'links[0].label', value: 'Mail', opened: twins, working: swapped }),
+    null,
+  );
+  // A record's field follows its record through a reorder.
+  const reordered = parse(
+    SOURCE.replace(/  - id: atlas\n[\s\S]*?(?=  - id: beacon)/, '').replace(
+      'sections:',
+      `  - id: atlas\n    title: Atlas\n    medium: software\n    summary: A long summary of the atlas project, kept for the card.\n    highlights: [Shipped it, Kept it up]\nsections:`,
+    ),
+  ) as unknown;
+  assert.equal(
+    donePointer({ ...opened('works[atlas].title', 'Atlas'), working: reordered }),
+    '/works/1/title',
+  );
+  // Undo or a drawer edit changed the value under the editor: refused.
+  const retitled = parse(SOURCE.replace('title: Atlas', 'title: Atlas Two')) as unknown;
+  assert.equal(donePointer({ ...opened('works[atlas].title', 'Atlas'), working: retitled }), null);
+  // The record went, or the line ran past its list's end.
+  const gone = parse(
+    SOURCE.replace('  - label: GitHub\n    url: https://github.com/rowan\n', ''),
+  ) as unknown;
+  assert.equal(donePointer({ ...opened('links[1].label', 'GitHub'), working: gone }), null);
+  // A line of a record's list: its own list holds still, or it refuses.
+  const lines = parse(
+    SOURCE.replace('[Shipped it, Kept it up]', '[Kept it up, Shipped it]'),
+  ) as unknown;
+  assert.equal(
+    donePointer({ ...opened('works[atlas].highlights[1]', 'Kept it up'), working: DATA }),
+    '/works/0/highlights/1',
+  );
+  assert.equal(
+    donePointer({ ...opened('works[atlas].highlights[1]', 'Kept it up'), working: lines }),
+    null,
+  );
+  // An empty optional field the editor opened on as '' still agrees while it's absent.
+  assert.equal(
+    donePointer({ ...opened('works[beacon].summary', ''), working: DATA }),
+    '/works/1/summary',
+  );
+});
+
+test("focusWords says what a focused piece is: a field's label and Enter to edit, an item's or a section's name and Enter to open it (the review's M11)", () => {
+  const { entries } = setting();
+  const words = (target: Parameters<typeof focusWords>[0]) =>
+    focusWords(target, DATA, shape, entries);
+  assert.equal(words({ field: 'identity.tagline' }), 'Tagline. Press Enter to edit.');
+  assert.equal(
+    words({ item: 'works[beacon]', section: 'selected' }),
+    'Beacon. Press Enter to open it.',
+  );
+  assert.equal(words({ item: 'links[1]' }), 'GitHub. Press Enter to open it.');
+  assert.equal(words({ section: 'about' }), 'About. Press Enter to open it.');
+  assert.equal(words({ section: 'gone' }), null);
+  assert.equal(words({ field: 'links[9].label' }), null);
+});
+
+test("a field address into a list of record ids the public view filters edits nothing in place: the pick falls back to its item or its section (the review's M10)", () => {
+  const listed = parse(SOURCE.replace('works:', 'featured: [beacon, atlas]\nworks:')) as unknown;
+  const action = pick({ field: 'featured[0]', section: 'selected' }, 'beacon', {
+    working: listed,
+    saved: listed,
+  });
+  assert.equal(action.kind, 'drawer');
+  assert.equal(action.kind === 'drawer' ? action.why : null, 'section');
+  const inSection = pick({ field: 'sections[selected].items[1]', section: 'selected' }, 'beacon');
+  assert.equal(inSection.kind === 'drawer' ? inSection.why : inSection.kind, 'section');
 });

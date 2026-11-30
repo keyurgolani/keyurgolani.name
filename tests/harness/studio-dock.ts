@@ -276,10 +276,23 @@ export const framePiece = (page: Page, address: string): Locator =>
     .filter({ visible: true })
     .first();
 
-/** Clicks the frame's first piece marked with `address`, as the owner does to edit it in place. */
-export async function pickInFrame(page: Page, address: string): Promise<void> {
-  const piece = framePiece(page, address);
+/**
+ * Clicks the frame's first piece marked with `address` (or the frame's element `piece`), as the
+ * owner does to edit it in place. The frame must be what's at the piece's centre: Playwright's
+ * own check looks inside the frame alone, so a click Studio's drawer covers would land on the
+ * drawer unremarked (the review's M12).
+ */
+export async function pickInFrame(page: Page, address: string | Locator): Promise<void> {
+  const piece = typeof address === 'string' ? framePiece(page, address) : address;
   await piece.scrollIntoViewIfNeeded();
+  const box = await piece.boundingBox();
+  expect(box, 'the piece has a box').not.toBeNull();
+  const top = await page.evaluate(
+    ({ x, y }) =>
+      document.elementFromPoint(x, y)?.matches('iframe.preview-surface__frame') ?? false,
+    { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 },
+  );
+  expect(top, "the frame, not Studio, is at the piece's centre").toBe(true);
   await piece.click();
 }
 

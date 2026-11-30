@@ -281,7 +281,7 @@ test(
     await expect.poll(focusedIn).toBe('identity.name');
     // The arrows move to the next piece, which says its label.
     let at = 'identity.name';
-    for (let step = 0; step < 60 && at !== 'identity.tagline'; step += 1) {
+    for (let step = 0; step < 120 && at !== 'identity.tagline'; step += 1) {
       await page.keyboard.press('ArrowDown');
       await expect.poll(focusedIn).not.toBe(at);
       at = (await focusedIn()) ?? '';
@@ -302,6 +302,128 @@ test(
     await holds(page, '  tagline: Draws calm maps. by keyboard\n');
     await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws calm maps. by keyboard');
     await expect.poll(focusedIn).toBe('identity.tagline');
+  },
+);
+
+// ------------------------------------------- the piece picked, and the page's own controls (I1, I2, M11)
+
+test(
+  "a click on a field the page shows more than once outlines the copy clicked, and the editor sits beside it (the review's I1)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Copies');
+    const frame = page.frameLocator('iframe.preview-surface__frame');
+    const copies = frame.locator('[data-studio-field="sections[contact].title"]');
+    expect(await copies.count()).toBeGreaterThan(1);
+    const head = frame.locator('.ee-band__head [data-studio-field="sections[contact].title"]');
+    await head.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await pickInFrame(page, head);
+    const editor = page.locator('.studio-inplace');
+    await expect(editor).toBeVisible();
+    // The outline sits on the copy clicked: never the first copy, near the frame's top.
+    await expect
+      .poll(async () => {
+        const [box, piece] = [await outline(page).boundingBox(), await head.boundingBox()];
+        return box && piece ? Math.abs(box.y - piece.y) + Math.abs(box.x - piece.x) : 1e9;
+      })
+      .toBeLessThan(12);
+    const [box, piece] = [(await editor.boundingBox())!, (await head.boundingBox())!];
+    expect(Math.abs(box.y - (piece.y + piece.height))).toBeLessThan(piece.height + 24);
+  },
+);
+
+test(
+  "by keyboard, Escape on a later copy brings focus back to that copy; the running head the page copies at runtime is no stop (the review's I1)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Copy Keys');
+    const frame = await grantFrame(page);
+    const head = frame.locator('.ee-band__head [data-studio-field="sections[contact].title"]');
+    await head.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    // The running head names the band now, as a copy made at runtime: no stop of the frame's.
+    const running = frame.locator('[data-studio-copy]');
+    await expect(running).toHaveAttribute('data-studio-field', 'sections[contact].title');
+    await expect(running).not.toHaveAttribute('tabindex', /.*/);
+    await head.focus();
+    await expect(status(page)).toContainText(/Title\. Press Enter to edit\./);
+    await page.keyboard.press('Enter');
+    const editor = page.locator('.studio-inplace');
+    await expect(editor.getByRole('textbox')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+    await expect
+      .poll(() => frame.evaluate(() => Boolean(document.activeElement?.closest('.ee-band__head'))))
+      .toBe(true);
+  },
+);
+
+test(
+  "by keyboard a section is a stop too: it says its name, and Enter opens it in the drawer (the review's M11)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Section Keys');
+    const frame = await grantFrame(page);
+    const section = () =>
+      frame.evaluate(() => {
+        const at = document.activeElement;
+        return at?.hasAttribute('data-studio-field') ? null : at?.getAttribute('data-section-id');
+      });
+    // A piece of About's, then the arrows back to the section's own stop.
+    await frame.locator('[data-section-id="about"] [data-studio-field]').first().focus();
+    for (let step = 0; step < 6 && (await section()) !== 'about'; step += 1) {
+      await page.keyboard.press('ArrowUp');
+    }
+    expect(await section()).toBe('about');
+    await expect(status(page)).toContainText('About. Press Enter to open it.');
+    await page.keyboard.press('Enter');
+    await expect(contentDrawer(page).locator('.studio-drawer__title')).toContainText('About');
+    await expect(page.locator('.studio-inplace')).toHaveCount(0);
+  },
+);
+
+test(
+  "on a phone a tap on a folded band's own line opens the fold, and a skill in it then edits in place (the review's I2)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    const name = 'Rowan Fold';
+    const text = portfolio(name)
+      .replace(
+        'works:\n',
+        'practice:\n  skills:\n    - name: Mapping\n      items: [Charts, Tides]\nworks:\n',
+      )
+      .replace(
+        '  - kind: contact\n',
+        '  - kind: practice\n    id: skills\n    title: Skills\n    part: skills\n  - kind: contact\n',
+      );
+    await seedDraft(app, name, SITE, text);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDockStudio(page, app, secret.password, '#content');
+    await grantFrame(page);
+    await expect(stage(page)).toHaveAttribute('data-phase', 'ready');
+    const frame = page.frameLocator('iframe.preview-surface__frame');
+    const fold = frame.locator('[data-section-id="skills"] details.ee-band__fold');
+    await expect(fold).toHaveCount(1);
+    expect(await fold.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(false);
+    const summary = fold.locator('summary');
+    // At the frame's top, above the drawer's sheet.
+    await summary.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await pickInFrame(page, summary);
+    await expect
+      .poll(() => fold.evaluate((element) => (element as HTMLDetailsElement).open))
+      .toBe(true);
+    // The fold is the page's: no entry opened for it.
+    await expect(
+      contentDrawer(page).locator('.studio-drawer__title', { hasText: 'Skills' }),
+    ).toHaveCount(0);
+    const skill = framePiece(page, 'practice.skills[0].name');
+    await skill.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await pickInFrame(page, skill);
+    const sheet = page.locator('dialog.studio-inplace--sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('textbox')).toHaveValue('Mapping');
+    await sheet.getByRole('textbox').fill('Charting');
+    await sheet.getByRole('button', { name: 'Done' }).click();
+    await holds(page, '    - name: Charting\n');
   },
 );
 
@@ -383,6 +505,116 @@ test(
     await pickInFrame(page, 'links[0].label');
     await expect(status(page)).toContainText('The preview is catching up. Try again in a moment.');
     await expect(page.locator('.studio-inplace')).toHaveCount(0);
+  },
+);
+
+// ------------------------------------------------- the text moving under an open editor (C1, M3)
+
+/** What Done says when the text under the editor moved: nothing is written, and the text stays. */
+const MOVED =
+  'This changed while you were editing, so it isn\u2019t saved. Copy your text, then pick it again.';
+
+test(
+  "a move in the drawer while the editor is open: Done writes nothing into the link now at that place, says so, and keeps what's typed",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Moved');
+    await pickInFrame(page, 'links[0].label');
+    const editor = inPlaceEditor(page, 'Label · Code');
+    const field = editor.getByRole('textbox', { name: 'Label · Code' });
+    await field.fill('Source');
+    await openEntry(page, 'You');
+    await listIn(page, 'Links').getByRole('button', { name: 'Move Code down' }).click();
+    await holds(page, 'links:\n  - platform: website\n');
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(editor.getByRole('alert')).toHaveText(MOVED);
+    await expect(field).toHaveValue('Source');
+    const text = (await workingPortfolio(page)) ?? '';
+    expect(text).not.toContain('Source');
+    expect(text).toContain('    label: Notes\n');
+    expect(text).toContain('    label: Code\n');
+  },
+);
+
+test(
+  'an Undo of a list step while the editor is open: Done refuses the same way, the text kept',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Undone');
+    await openEntry(page, 'You');
+    await listIn(page, 'Links').getByRole('button', { name: 'Move Code down' }).click();
+    await holds(page, 'links:\n  - platform: website\n');
+    await expect(framePiece(page, 'links[0].label')).toHaveText('Notes');
+    await pickInFrame(page, 'links[0].label');
+    const editor = inPlaceEditor(page, 'Label · Notes');
+    const field = editor.getByRole('textbox', { name: 'Label · Notes' });
+    await field.fill('Source');
+    await undo(page).click();
+    await holds(page, 'links:\n  - platform: github\n');
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(editor.getByRole('alert')).toHaveText(MOVED);
+    await expect(field).toHaveValue('Source');
+    expect((await workingPortfolio(page)) ?? '').not.toContain('Source');
+  },
+);
+
+test(
+  "a work's title after the works are reordered under the editor: Done writes into that work, by its id",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Reorder');
+    await pickInFrame(page, 'works[atlas].title');
+    const editor = page.locator('.studio-inplace');
+    const field = editor.getByRole('textbox');
+    await expect(field).toHaveValue('Atlas');
+    await field.fill('Atlas Two');
+    await openEntry(page, 'Works');
+    await listIn(page, 'Works').getByRole('button', { name: 'Move Atlas down' }).click();
+    await holds(page, 'works:\n  - id: beacon\n');
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(editor).toHaveCount(0);
+    await holds(page, 'title: Atlas Two');
+    const text = (await workingPortfolio(page)) ?? '';
+    expect(text).toMatch(/- id: beacon\n {4}title: Beacon\n/);
+    expect(text).toMatch(/- id: atlas\n {4}# The flagship\.\n {4}title: Atlas Two\n/);
+  },
+);
+
+test(
+  "a second pick while the editor holds typed text commits it first, then opens the new piece's editor",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Second');
+    await pickInFrame(page, 'identity.tagline');
+    const first = inPlaceEditor(page, 'Tagline');
+    await first.getByRole('textbox', { name: 'Tagline' }).fill('Draws calm charts.');
+    await pickInFrame(page, 'sections[about].title');
+    await holds(page, '  tagline: Draws calm charts.\n');
+    const next = page.locator('.studio-inplace');
+    await expect(next).toHaveCount(1);
+    await expect(next.getByRole('textbox')).toHaveValue('About');
+    await expect(next.getByRole('textbox')).toBeFocused();
+  },
+);
+
+test(
+  'the desktop editor goes with its piece as the frame scrolls',
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Scrolls');
+    const piece = framePiece(page, 'sections[about].title');
+    await piece.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await pickInFrame(page, 'sections[about].title');
+    const editor = page.locator('.studio-inplace');
+    await expect(editor).toBeVisible();
+    const before = { piece: (await piece.boundingBox())!, editor: (await editor.boundingBox())! };
+    const frame = await grantFrame(page);
+    await frame.evaluate(() => window.scrollBy(0, 80));
+    await expect.poll(async () => (await piece.boundingBox())!.y).toBeLessThan(before.piece.y - 10);
+    const moved = before.piece.y - (await piece.boundingBox())!.y;
+    await expect
+      .poll(async () => Math.abs(before.editor.y - (await editor.boundingBox())!.y - moved))
+      .toBeLessThan(2);
   },
 );
 
@@ -553,6 +785,64 @@ test(
     await editor.getByRole('button', { name: 'Done' }).click();
     await expect(saveState(page)).toContainText('Not saved');
     await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws offline maps.');
+  },
+);
+
+test(
+  "a Done whose save fails in the store keeps the new text shown, Not saved in the bar: only a conflict or the findings put the saved text back (the review's M1)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Storage');
+    await page.route('**/api/studio/draft.save', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ok: false,
+          error: { code: 'storage_unavailable', message: 'Unavailable.' },
+        }),
+      }),
+    );
+    await pickInFrame(page, 'identity.tagline');
+    const editor = inPlaceEditor(page, 'Tagline');
+    await editor.getByRole('textbox', { name: 'Tagline' }).fill('Draws kept maps.');
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(saveState(page)).toContainText('Not saved');
+    await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws kept maps.');
+  },
+);
+
+test(
+  "text the composition derives from the value (a sentence's full stop) waits for the reload with the cue, never showing what the reload changes (the review's I3)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    const name = 'Rowan Derived';
+    const text = portfolio(name)
+      .replace(
+        'contact:\n',
+        "evidence:\n  - id: grant\n    type: award\n    title: Coast Grant\n    organization: Acme Inc.\n    receivedAt: '2023'\ncontact:\n",
+      )
+      .replace(
+        '  - kind: contact\n',
+        '  - kind: evidence\n    id: grants\n    title: Grants\n    items: [grant]\n  - kind: contact\n',
+      );
+    await seedDraft(app, name, SITE, text);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDockStudio(page, app, secret.password, '#content');
+    await grantFrame(page);
+    await expect(stage(page)).toHaveAttribute('data-phase', 'ready');
+    const piece = framePiece(page, 'evidence[grant].organization');
+    await expect(piece).toHaveText('Acme Inc.');
+    const release = await holdReloads(page);
+    await pickInFrame(page, 'evidence[grant].organization');
+    const editor = page.locator('.studio-inplace');
+    await editor.getByRole('textbox').fill('Globex');
+    await editor.getByRole('textbox').press('Enter');
+    await holds(page, '    organization: Globex\n');
+    await expect(cue(page)).toBeVisible();
+    await expect(piece).toHaveText('Acme Inc.');
+    await release();
+    await expect(piece).toHaveText('Globex.');
   },
 );
 

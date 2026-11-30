@@ -1,6 +1,9 @@
 import * as z from '@portfolio/schema/zod';
 import { isSectionId } from '@portfolio/schema/ids';
 import {
+  CONTROL_ATTRIBUTE,
+  COPY_ATTRIBUTE,
+  DERIVED_ATTRIBUTE,
   FIELD_ATTRIBUTE,
   ITEM_ATTRIBUTE,
   MAX_ADDRESS,
@@ -9,7 +12,7 @@ import {
 
 // The frame reads the markers by these names (frame-edit.ts), through the protocol: the agent
 // imports nothing else of the contract.
-export { FIELD_ATTRIBUTE, ITEM_ATTRIBUTE };
+export { CONTROL_ATTRIBUTE, COPY_ATTRIBUTE, DERIVED_ATTRIBUTE, FIELD_ATTRIBUTE, ITEM_ATTRIBUTE };
 
 // The preview's message protocol (#7, Slice 3): every message between Studio
 // and a preview frame, as one zod schema both sides read with. A message is

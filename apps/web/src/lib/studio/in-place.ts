@@ -2,6 +2,7 @@ import {
   fieldAddress,
   parseFieldAddress,
   RECORD_ROOTS,
+  referenceIndexed,
   type AddressSegment,
 } from '@portfolio/variant-contract/field-address';
 import type { EditTarget } from '~/preview/protocol';
@@ -162,6 +163,31 @@ function sameLists(segments: readonly AddressSegment[], saved: unknown, working:
   return true;
 }
 
+/**
+ * Where Done writes `field`, read again into the working text (the review's C1): a drawer move, an
+ * Undo or a Redo can change the text under an open editor. The pointer, while the value there is
+ * still the one the editor opened on and every list the address indexes holds the other items it
+ * held then; else null, and Done writes nothing. A record's field follows its record, by its id.
+ */
+export function donePointer(args: {
+  readonly field: string;
+  /** The value the editor opened on. */
+  readonly value: string;
+  /** The working text as data when the editor opened. */
+  readonly opened: unknown;
+  readonly working: unknown;
+}): string | null {
+  const { field, value, opened, working } = args;
+  const segments = parseFieldAddress(field);
+  const pointer = addressPointer(field, working);
+  if (!segments || pointer === null) return null;
+  const now = valueAt(working, pointer);
+  if ((typeof now === 'string' ? now : '') !== value) return null;
+  // Every list the address indexes holds what it held but the item it names: a move, a swap of
+  // two equal labels, an add or a remove changes another place too.
+  return sameLists(segments, opened, working) ? pointer : null;
+}
+
 /** Fields whose text is a link or a date: the drawer's, where its control says what it takes. */
 const NOT_TEXT = /^(?:url|href|asOf|since|start|end)$|Url$|At$/;
 
@@ -230,6 +256,48 @@ function listedIn(
   return { entry: entry.key, rows: [`/sections/${at}/items/${row}`] };
 }
 
+/** The kind of the section `id` in `data`, if there is one. */
+function sectionKind(data: unknown, id: string): string | undefined {
+  const sections = isRecord(data) && Array.isArray(data.sections) ? data.sections : [];
+  const section = sections.find((each) => isRecord(each) && each.id === id) as unknown;
+  return isRecord(section) && typeof section.kind === 'string' ? section.kind : undefined;
+}
+
+/**
+ * What Studio says of a piece the keyboard reached in the frame (polite): a field's label and
+ * "Press Enter to edit.", an item's row or a section's entry and "Press Enter to open it.", as
+ * the plan's words have them; null for a piece the working text doesn't hold.
+ */
+export function focusWords(
+  target: EditTarget,
+  data: unknown,
+  shape: ContentShape,
+  entries: readonly DrawerEntry[],
+): string | null {
+  if (target.field !== undefined) {
+    const pointer = addressPointer(target.field, data);
+    return pointer === null
+      ? null
+      : `${fieldLabel(pointer, data, shape, entries)}. Press Enter to edit.`;
+  }
+  if (target.item !== undefined) {
+    const pointer = addressPointer(target.item, data);
+    if (pointer !== null) {
+      const name = rowSummary(valueAt(data, pointer));
+      const key = entryOf(entries, pointer);
+      const named = name !== '' ? name : (entries.find((each) => each.key === key)?.name ?? '');
+      if (named !== '') return `${named}. Press Enter to open it.`;
+    }
+  }
+  if (target.section !== undefined) {
+    const entry = entries.find(
+      (each) => each.anchor === target.section && each.key.startsWith('section'),
+    );
+    if (entry) return `${entry.name}. Press Enter to open it.`;
+  }
+  return null;
+}
+
 /** What a pick in the frame opens: the in-place editor, the drawer, the stale notice, or nothing. */
 export function pickAction(args: {
   readonly target: EditTarget;
@@ -241,10 +309,18 @@ export function pickAction(args: {
   readonly entries: readonly DrawerEntry[];
 }): PickAction {
   const { target, text, working, saved, shape, entries } = args;
-  if (target.field !== undefined) {
-    const segments = parseFieldAddress(target.field) ?? [];
-    const pointer = addressPointer(target.field, working);
-    const before = saved === null ? null : addressPointer(target.field, saved);
+  // An index into a list of record ids the public view filters names no fixed place (the kit
+  // forbids it): such a pick is its item's or its section's.
+  const field =
+    target.field !== undefined &&
+    referenceIndexed(parseFieldAddress(target.field) ?? [], (id) => sectionKind(working, id)) ===
+      null
+      ? target.field
+      : undefined;
+  if (field !== undefined) {
+    const segments = parseFieldAddress(field) ?? [];
+    const pointer = addressPointer(field, working);
+    const before = saved === null ? null : addressPointer(field, saved);
     if (pointer !== null) {
       const fresh =
         agrees(text, valueAt(working, pointer)) ||
