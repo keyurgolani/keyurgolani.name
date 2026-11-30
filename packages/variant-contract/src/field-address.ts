@@ -107,7 +107,8 @@ export function parseFieldAddress(address: string): readonly AddressSegment[] | 
 /**
  * The reference list `segments` index, or null: a list of record ids the public view filters,
  * leaving a hidden record out (`featured`, `proof`, `archive`, a works, evidence or chronology
- * section's `items`, a work's `evidence`, a chronology entry's `works`). An index there names no
+ * section's `items`, a work's `evidence`, a chronology entry's `works`, a custom section item's
+ * `evidence`). An index there names no
  * fixed place in the source, so a marker names the record by its id instead. `kindOf` gives a
  * section's kind by its id.
  */
@@ -115,9 +116,19 @@ export function referenceIndexed(
   segments: readonly AddressSegment[],
   kindOf: (sectionId: string) => string | undefined,
 ): string | null {
-  const [root, id, list, index] = segments;
+  const [root, id, list, index, inner, innerIndex] = segments;
   if (typeof root !== 'string') return null;
   if (REFERENCES.has(root) && typeof id === 'number') return root;
+  if (
+    root === 'sections' &&
+    typeof id === 'string' &&
+    list === 'items' &&
+    typeof index === 'number' &&
+    inner === 'evidence' &&
+    typeof innerIndex === 'number'
+  ) {
+    return fieldAddress(root, id, list, index, inner);
+  }
   if (typeof id !== 'string' || typeof index !== 'number') return null;
   const listed =
     (root === 'sections' && list === 'items' && LISTING.has(kindOf(id) ?? '')) ||

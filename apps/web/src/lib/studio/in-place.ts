@@ -166,8 +166,8 @@ function sameLists(segments: readonly AddressSegment[], saved: unknown, working:
 /**
  * Where Done writes `field`, read again into the working text (the review's C1): a drawer move, an
  * Undo or a Redo can change the text under an open editor. The pointer, while the value there is
- * still the one the editor opened on and every list the address indexes holds the other items it
- * held then; else null, and Done writes nothing. A record's field follows its record, by its id.
+ * still the one the editor opened on and the item at each index the address names is the one it
+ * was then; else null, and Done writes nothing. A record's field follows its record, by its id.
  */
 export function donePointer(args: {
   readonly field: string;
@@ -183,9 +183,34 @@ export function donePointer(args: {
   if (!segments || pointer === null) return null;
   const now = valueAt(working, pointer);
   if ((typeof now === 'string' ? now : '') !== value) return null;
-  // Every list the address indexes holds what it held but the item it names: a move, a swap of
-  // two equal labels, an add or a remove changes another place too.
-  return sameLists(segments, opened, working) ? pointer : null;
+  // At each index the address names, the item there is the one that was, apart from what lies on
+  // the way to the field: a move, a swap of two equal labels, an add or a remove before it puts
+  // another item there; an edit to another line of the list doesn't (the fix-pass check's N2).
+  for (let at = 0; at < segments.length; at += 1) {
+    if (typeof segments[at] !== 'number') continue;
+    const item = fieldAddress(...segments.slice(0, at + 1));
+    const before = addressPointer(item, opened);
+    const after = addressPointer(item, working);
+    if (before === null || after === null) return null;
+    if (!sameApart(valueAt(opened, before), valueAt(working, after), segments.slice(at + 1))) {
+      return null;
+    }
+  }
+  return pointer;
+}
+
+/** Whether `a` and `b` are the same apart from what lies at `path` under them: there, on a list, only the item it names counts. */
+function sameApart(a: unknown, b: unknown, path: readonly AddressSegment[]): boolean {
+  if (path.length === 0) return true;
+  const [step, ...below] = path;
+  if (typeof step === 'number') {
+    return Array.isArray(a) && Array.isArray(b) && sameApart(a[step], b[step], below);
+  }
+  if (!isRecord(a) || !isRecord(b)) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((key) =>
+    key === step ? sameApart(a[key], b[key], below) : same(a[key], b[key]),
+  );
 }
 
 /** Fields whose text is a link or a date: the drawer's, where its control says what it takes. */

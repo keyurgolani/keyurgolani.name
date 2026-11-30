@@ -421,6 +421,7 @@ test('a mark ruling names its field, the kind of problem it rules and its reason
     field: 'section(practice).title',
     kind: 'unmarked',
     reason: 'A medium word on this page repeats the title.',
+    on: 'academic /',
   };
   // A kind it rules, of the sweep's own (the review's I4).
   assert.deepEqual(rulingProblems([{ field: good.field, reason: good.reason }], 'marksRuled'), [
@@ -429,6 +430,16 @@ test('a mark ruling names its field, the kind of problem it rules and its reason
   assert.deepEqual(rulingProblems([{ ...good, kind: 'odd' }], 'marksRuled'), [
     'marksRuled[0].kind is the kind of problem it rules: unmarked, mismatch, nested, no-item, verbatim or reference',
   ]);
+  // An unmarked ruling names its page: without one it would silence the field everywhere (N3).
+  assert.deepEqual(
+    rulingProblems([{ field: good.field, kind: 'unmarked', reason: good.reason }], 'marksRuled'),
+    ['marksRuled[0].on names the page an unmarked ruling holds on, as "academic /work/canopy"'],
+  );
+  assert.deepEqual(
+    rulingProblems([{ field: good.field, kind: 'mismatch', reason: good.reason }], 'marksRuled'),
+    [],
+    'another kind may hold everywhere',
+  );
   // One field on one page may be ruled for two kinds.
   assert.deepEqual(rulingProblems([good, { ...good, kind: 'mismatch' }], 'marksRuled'), []);
   assert.deepEqual(rulingProblems([{ ...good, on: 'academic /work/canopy' }], 'marksRuled'), []);

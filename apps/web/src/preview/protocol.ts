@@ -182,12 +182,22 @@ const Address = z
   .max(MAX_ADDRESS)
   .refine((address) => parseFieldAddress(address) !== null);
 
+/** The most copies of one address a target's index counts to. */
+export const MAX_NTH = 9999;
+
 /**
  * What a piece of the page is, for click to edit (Studio v1.1, §5.4.2): the field marker around
- * it, that marker's item, and its section, each the nearest; at least one of them.
+ * it, that marker's item, and its section, each the nearest; at least one of them. `nth` says
+ * which of the page's elements with its address it is, in document order, a copy the page made
+ * at runtime not counted; none for the first. A reload finds that copy again by it.
  */
 const Target = z
-  .object({ field: Address.optional(), item: Address.optional(), section: Anchor.optional() })
+  .object({
+    field: Address.optional(),
+    item: Address.optional(),
+    section: Anchor.optional(),
+    nth: z.number().int().min(0).max(MAX_NTH).optional(),
+  })
   .strict()
   .refine(
     ({ field, item, section }) =>

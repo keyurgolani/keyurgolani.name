@@ -249,6 +249,7 @@ test("a unit's marksRuled names each field once for each kind of problem, each w
     field: 'work(*).tags',
     kind: 'unmarked',
     reason: 'The tag line joins every tag into one run of text, which no marker splits.',
+    on: 'academic /',
   };
   assert.deepEqual(validateUnit({ marksRuled: [good] }, file).marksRuled, [good]);
   assert.equal(validateUnit({ notApplicable: [] }, file).marksRuled, undefined);
@@ -261,12 +262,20 @@ test("a unit's marksRuled names each field once for each kind of problem, each w
     // The kind of problem it silences, one of the mark sweep's (the review's I4).
     [[{ field: good.field, reason: good.reason }], /marksRuled\[0\]\.kind is the kind of problem/],
     [[{ ...good, kind: 'typo' }], /marksRuled\[0\]\.kind is the kind of problem/],
+    // An unmarked ruling names its page (the fix-pass check's N3).
+    [
+      [{ field: good.field, kind: 'unmarked', reason: good.reason }],
+      /marksRuled\[0\]\.on names the page an unmarked ruling holds on/,
+    ],
   ];
   // One field may be ruled for two kinds.
   assert.deepEqual(
     validateUnit({ marksRuled: [good, { ...good, kind: 'verbatim' }] }, file).marksRuled,
     [good, { ...good, kind: 'verbatim' }],
   );
+  // Another kind may hold on every page.
+  const everywhere = { field: good.field, kind: 'mismatch', reason: good.reason };
+  assert.deepEqual(validateUnit({ marksRuled: [everywhere] }, file).marksRuled, [everywhere]);
   // One page each, the same field may be ruled twice; a content ruling names no page.
   const onPage = { ...good, on: 'academic /work/canopy' };
   assert.deepEqual(

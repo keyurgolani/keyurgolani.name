@@ -357,6 +357,82 @@ test(
   },
 );
 
+/** Marks the frame's document, so a test knows when a reload replaced it. */
+const markDocument = async (page: Page) =>
+  (await grantFrame(page)).evaluate(() => {
+    (window as unknown as { kept?: boolean }).kept = true;
+  });
+/** Whether the frame shows a new document since markDocument. */
+const reloaded = async (page: Page) =>
+  (await grantFrame(page)).evaluate(() => !(window as unknown as { kept?: boolean }).kept);
+
+test(
+  "by keyboard, Done on a later copy of a field brings focus back to that copy once the frame reloads (the fix-pass check's N1, F2)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Copy Done');
+    const head = (await grantFrame(page)).locator(
+      '.ee-band__head [data-studio-field="sections[contact].title"]',
+    );
+    await head.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await head.focus();
+    await page.keyboard.press('Enter');
+    const editor = page.locator('.studio-inplace');
+    await expect(editor.getByRole('textbox')).toBeFocused();
+    await markDocument(page);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' us');
+    await page.keyboard.press('Enter');
+    await holds(page, '    title: Contact us\n');
+    await expect.poll(() => reloaded(page), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(async () =>
+        (await grantFrame(page)).evaluate(() => {
+          const at = document.activeElement;
+          return at?.closest('.ee-band__head') ? at.getAttribute('data-studio-field') : at?.tagName;
+        }),
+      )
+      .toBe('sections[contact].title');
+  },
+);
+
+test(
+  "a reload while the editor is open on a later copy of a field leaves the editor and the outline at that copy (the fix-pass check's N1, F10)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Window');
+    await markDocument(page);
+    const release = await holdReloads(page);
+    // A Done whose save reloads the frame, held until the next editor is open.
+    await pickInFrame(page, 'identity.tagline');
+    const first = page.locator('.studio-inplace').getByRole('textbox');
+    await first.fill('Draws calm charts.');
+    await first.press('Enter');
+    await expect(page.locator('.studio-inplace')).toHaveCount(0);
+    const frame = page.frameLocator('iframe.preview-surface__frame');
+    const head = frame.locator('.ee-band__head [data-studio-field="sections[contact].title"]');
+    await head.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await pickInFrame(page, head);
+    const editor = page.locator('.studio-inplace');
+    await expect(editor).toBeVisible();
+    await release();
+    await expect.poll(() => reloaded(page), { timeout: 15_000 }).toBe(true);
+    await expect(editor).toBeVisible();
+    // Still beside the band head, and outlined there.
+    const near = async (box: { y: number; height: number } | null) => {
+      const piece = await head.boundingBox();
+      return box && piece ? Math.abs(box.y - (piece.y + piece.height)) : 1e9;
+    };
+    await expect.poll(async () => near(await editor.boundingBox())).toBeLessThan(24);
+    await expect
+      .poll(async () => {
+        const [box, piece] = [await outline(page).boundingBox(), await head.boundingBox()];
+        return box && piece ? Math.abs(box.y - piece.y) : 1e9;
+      })
+      .toBeLessThan(4);
+  },
+);
+
 test(
   "by keyboard a section is a stop too: it says its name, and Enter opens it in the drawer (the review's M11)",
   { annotation: [STUDIO] },

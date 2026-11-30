@@ -247,10 +247,15 @@ type EditSend = <K extends 'edit' | 'track' | 'focus' | 'show'>(
   payload: ToFramePayload<K>,
 ) => boolean;
 
-/** Two targets that name the same piece. */
+/** Two targets that name the same piece, its copy's index included (the fix-pass check's N1). */
 const sameTarget = (a: EditTarget | null, b: EditTarget | null) =>
   a === b ||
-  (a !== null && b !== null && a.field === b.field && a.item === b.item && a.section === b.section);
+  (a !== null &&
+    b !== null &&
+    a.field === b.field &&
+    a.item === b.item &&
+    a.section === b.section &&
+    a.nth === b.nth);
 
 /**
  * The surface's half of the edit bridge, free of React and the DOM: it sends the frame edit mode

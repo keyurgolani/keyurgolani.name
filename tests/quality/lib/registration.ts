@@ -549,6 +549,13 @@ function contentRuled(value: unknown, problems: string[], name = 'contentRuled')
     if (marks && !(isString(item.kind) && MARK_KINDS.includes(item.kind))) {
       problems.push(`${at}.kind is the kind of problem it rules: ${MARK_KINDS.join(', ')}`);
     }
+    // An unmarked ruling is a coincidence on one page: without its page it would silence the
+    // field everywhere (the Phase 3 fix-pass check's N3).
+    if (marks && item.kind === 'unmarked' && !('on' in item)) {
+      problems.push(
+        `${at}.on names the page an unmarked ruling holds on, such as "academic /work/canopy"`,
+      );
+    }
     if (
       'on' in item &&
       name === 'marksRuled' &&

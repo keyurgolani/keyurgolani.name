@@ -294,6 +294,13 @@ export function rulingProblems(value: unknown, name = 'contentRuled'): string[] 
     if ('on' in item && marking && !isPage(item.on)) {
       problems.push(`${at}.on names a pair and a route, as "academic /work/canopy"`);
     }
+    // An unmarked ruling is a coincidence on one page: without its page it would silence the
+    // field everywhere (the fix-pass check's N3).
+    if (marking && item.kind === 'unmarked' && !('on' in item)) {
+      problems.push(
+        `${at}.on names the page an unmarked ruling holds on, as "academic /work/canopy"`,
+      );
+    }
     const once = `${String(item.field)}${marking ? ` ${String(item.kind)}` : ''}${'on' in item ? ` on ${String(item.on)}` : ''}`;
     if (typeof item.field !== 'string' || item.field.trim() === '') {
       problems.push(`${at}.field is a field pattern`);

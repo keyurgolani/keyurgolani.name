@@ -72,6 +72,9 @@ test("referenceIndexed names the reference list an address indexes, which the pu
   assert.equal(at('sections[when].items[0]'), 'sections[when].items');
   assert.equal(at('works[atlas].evidence[0]'), 'works[atlas].evidence');
   assert.equal(at('chronology[leipzig].works[0]'), 'chronology[leipzig].works');
+  // A custom section's item lists evidence by id, filtered too (the fix-pass check's N4).
+  assert.equal(at('sections[custom].items[0].evidence[1]'), 'sections[custom].items[0].evidence');
+  assert.equal(at('sections[custom].items[0].title'), null);
   // A fun-facts section's items are its own lines of text; a record by its id is no index.
   assert.equal(at('sections[facts].items[0]'), null);
   assert.equal(at('works[atlas].highlights[1]'), null);

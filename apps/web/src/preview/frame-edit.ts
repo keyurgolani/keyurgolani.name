@@ -6,6 +6,7 @@ import {
   editTargetOf,
   FIELD_ATTRIBUTE,
   ITEM_ATTRIBUTE,
+  MAX_NTH,
   PICKED_TEXT,
   type EditTarget,
   type Rect,
@@ -60,7 +61,25 @@ const TYPING = 'input,select,textarea';
 const STOPS = `${FIELD},${ITEM},${SECTION},${CONTROL_STOP}`;
 const OUTLINE = '2px dashed currentColor';
 
-/** A piece's target, and the element that shows it: its field's marker, else its item's, else its section. */
+/** The attribute and the value a target's element is found by: its field's, else its item's, else its section's. */
+const keyOf = (target: EditTarget): readonly [string, string] =>
+  target.field !== undefined
+    ? [FIELD_ATTRIBUTE, target.field]
+    : target.item !== undefined
+      ? [ITEM_ATTRIBUTE, target.item]
+      : ['data-section-id', target.section!];
+
+/** Every element with `target`'s address, in document order, the copies the page made at runtime left out. */
+function copiesOf(root: Pick<Document, 'querySelectorAll'>, target: EditTarget): Element[] {
+  const [name, value] = keyOf(target);
+  // An address or a section id holds no quote or backslash (the protocol read it).
+  return [...root.querySelectorAll(`[${name}="${value}"]`)].filter((each) => !isCopy(each));
+}
+
+/**
+ * A piece's target, and the element that shows it: its field's marker, else its item's, else its
+ * section. The target says which copy of its address the element is, past the first.
+ */
 function locate(element: Element): { readonly target: EditTarget; readonly shown: Element } | null {
   const field = element.closest(FIELD);
   const item = (field ?? element).closest(ITEM);
@@ -72,8 +91,15 @@ function locate(element: Element): { readonly target: EditTarget; readonly shown
   );
   if (!target) return null;
   const shown = target.field !== undefined ? field : target.item !== undefined ? item : section;
-  return shown ? { target, shown } : null;
+  if (!shown) return null;
+  const owner = shown.ownerDocument as Document | null | undefined;
+  const nth = owner && !isCopy(shown) ? copiesOf(owner, target).indexOf(shown) : 0;
+  return { target: nth > 0 && nth <= MAX_NTH ? { ...target, nth } : target, shown };
 }
+
+/** Two targets that name the same piece, its copy's index included. */
+const sameTarget = (a: EditTarget, b: EditTarget) =>
+  a.field === b.field && a.item === b.item && a.section === b.section && a.nth === b.nth;
 
 /** A copy the page made at runtime: its text is shown, but it's no stop and no lookup. */
 const isCopy = (element: Element) => element.hasAttribute(COPY_ATTRIBUTE);
@@ -169,8 +195,8 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
   const saved = new Map<Element, string | null>();
   let hovered: { element: HTMLElement; outline: string; offset: string } | null = null;
   let tracked: { target: EditTarget; element: Element | null } | null = null;
-  /** The piece last picked or focused: tracking and focus go back to it while it's there. */
-  let last: Element | null = null;
+  /** The piece last picked or focused, and its target: tracking and focus go back to it while it's there. */
+  let last: { element: Element; target: EditTarget } | null = null;
   let boxedAt = Number.NEGATIVE_INFINITY;
   let trailing: ReturnType<typeof setTimeout> | undefined;
   let observer: ResizeObserver | null = null;
@@ -214,7 +240,7 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
   };
 
   const pick = (found: { target: EditTarget; shown: Element }, via: 'pointer' | 'keyboard') => {
-    last = found.shown;
+    last = { element: found.shown, target: found.target };
     send('picked', {
       target: found.target,
       rect: rectOf(found.shown),
@@ -270,9 +296,10 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
     if (!element || !stops.includes(element)) return;
     rove(element);
     if (stopKind(element) !== 'piece') return;
-    last = element;
     const found = locate(element);
-    if (found) send('focused', { target: found.target, rect: rectOf(found.shown) });
+    if (!found) return;
+    last = { element, target: found.target };
+    send('focused', { target: found.target, rect: rectOf(found.shown) });
   };
 
   const hoverable = () =>
@@ -294,22 +321,16 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
   };
 
   /**
-   * The element showing `target`: the piece last picked or focused while it's there and shows it,
-   * else the first shown copy that the page didn't make at runtime, else the first such copy.
+   * The element showing `target`: the piece last picked or focused, while it's there, where it's
+   * that target, its copy's index too; else, as after a reload, the copy the index names (the
+   * fix-pass check's N1), where the page shows it; else the first shown copy that the page
+   * didn't make at runtime, else the first such copy.
    */
   const find = (target: EditTarget): Element | null => {
-    const [name, value] =
-      target.field !== undefined
-        ? [FIELD_ATTRIBUTE, target.field]
-        : target.item !== undefined
-          ? [ITEM_ATTRIBUTE, target.item]
-          : ['data-section-id', target.section!];
-    if (last?.isConnected && last.getAttribute(name) === value) return last;
-    // An address or a section id holds no quote or backslash (the protocol read it).
-    const copies = [...win.document.querySelectorAll(`[${name}="${value}"]`)].filter(
-      (each) => !isCopy(each),
-    );
-    return copies.find(shown) ?? copies[0] ?? null;
+    if (last?.element.isConnected && sameTarget(last.target, target)) return last.element;
+    const copies = copiesOf(win.document, target);
+    const named = copies[target.nth ?? 0];
+    return named && shown(named) ? named : (copies.find(shown) ?? named ?? null);
   };
 
   const untrack = () => {
@@ -331,7 +352,13 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
       untrack();
       return;
     }
-    send('box', { target, rect: rectOf(element) });
+    // A copy the lookup fell back to says which copy it is: after a reload that lost the one
+    // Studio tracks, it moves nothing there (the fix-pass check's N1).
+    const own = locate(element)?.target;
+    const named =
+      !own ||
+      (own.field === target.field && own.item === target.item && own.nth === target.nth);
+    send('box', { target: named ? target : own, rect: rectOf(element) });
   };
 
   const onMove = () => {

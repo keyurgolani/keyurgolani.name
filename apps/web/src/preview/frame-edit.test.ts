@@ -444,15 +444,16 @@ test("a pick tracks and refocuses the copy picked, not the first with its addres
     '0',
     'the first stop is the first copy that is no runtime one',
   );
-  const target = { field: 'sections[contact].title', section: 'contact' };
+  // The target as the pick sent it, the copy's index with it.
+  const target = { field: 'sections[contact].title', section: 'contact', nth: 1 };
   click(dom.head);
   mode.track(target);
   assert.deepEqual(last(sent).payload.rect, { x: 0, y: 400, width: 200, height: 30 });
   mode.focus(target);
   assert.equal(dom.document.activeElement, dom.head);
-  // Focused by key, a copy is the one that comes back too.
+  // Focused by key, a copy is the one that comes back too, by the target its focus sent.
   dom.entry.focus();
-  mode.focus(target);
+  mode.focus({ field: 'sections[contact].title' });
   assert.equal(dom.document.activeElement, dom.entry);
   dom.head.focus();
   // Gone (the frame reloaded), the first copy shown that isn't a runtime one.
@@ -599,4 +600,45 @@ test("show refuses a marker the composition derives its text for: nothing change
   assert.equal(mode.show('identity.name', 'Rowan Ito', 'Rowan Itō'), false);
   assert.equal(name.textContent, 'Rowan Ito');
   assert.equal(derived.textContent, 'Rowan Ito');
+});
+
+test("a pick and a focus say which copy of their address the piece is; after a reload, track and focus find that copy by its index, runtime copies not counted (the fix-pass check's N1)", (t) => {
+  const dom = copies();
+  const { mode, sent, click } = setupOn(t, dom.document);
+  mode.set(true);
+  click(dom.head);
+  assert.deepEqual(last(sent).payload.target, {
+    field: 'sections[contact].title',
+    section: 'contact',
+    nth: 1,
+  });
+  // The first copy says no index: none is the first.
+  dom.entry.focus();
+  assert.deepEqual(last(sent).payload.target, { field: 'sections[contact].title' });
+  // A new document: nothing picked in it yet, the copy found by its index.
+  const fresh = copies();
+  const after = setupOn(t, fresh.document);
+  after.mode.set(true);
+  // An index past the copies there are: the first shown copy.
+  after.mode.focus({ field: 'sections[contact].title', nth: 9 });
+  assert.equal(fresh.document.activeElement, fresh.entry);
+  const target = { field: 'sections[contact].title', section: 'contact', nth: 1 };
+  after.mode.track(target);
+  assert.deepEqual(last(after.sent), {
+    type: 'box',
+    payload: { target, rect: { x: 0, y: 400, width: 200, height: 30 } },
+  });
+  after.mode.focus(target);
+  assert.equal(fresh.document.activeElement, fresh.head);
+  // A copy the page doesn't show: the first one it does, its box saying which copy it is, so
+  // Studio, which tracks the other, moves nothing for it.
+  const folded = copies();
+  folded.head.shown = false;
+  const another = setupOn(t, folded.document);
+  another.mode.set(true);
+  another.mode.track({ field: 'sections[contact].title', section: 'contact', nth: 1 });
+  assert.deepEqual(last(another.sent).payload, {
+    target: { field: 'sections[contact].title' },
+    rect: { x: 0, y: 20, width: 50, height: 10 },
+  });
 });

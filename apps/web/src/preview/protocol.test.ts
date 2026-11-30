@@ -8,6 +8,7 @@ import { DisplayModeSchema } from '@portfolio/schema';
 import { PreviewEnvironmentSchema } from '~/server/operations';
 import {
   BOXES_PER_SECOND,
+  MAX_NTH,
   envelope,
   FRAME_HANDSHAKE,
   GRANT_ONLY,
@@ -428,6 +429,26 @@ test("click to edit's messages (Studio v1.1, §5.4.2): a target names a field, a
   assert.equal(read('focus', { target: null }, TO_FRAME), 'payload');
   assert.deepEqual([...GRANT_ONLY].sort(), ['edit', 'focus', 'show', 'track']);
   assert.equal(BOXES_PER_SECOND, 10);
+});
+
+test("a target may say which of the page's pieces with its address it is, by index, so a reload finds that copy again (the fix-pass check's N1)", () => {
+  const read = (type: string, payload: unknown, table: typeof TO_FRAME | typeof TO_STUDIO) => {
+    const result = readMessage(message(type, payload), table);
+    return result.ok ? 'read' : result.reason;
+  };
+  const rect = { x: 0, y: 0, width: 1, height: 1 };
+  const target = (nth: unknown) => ({ field: 'sections[contact].title', nth });
+  for (const nth of [0, 3, MAX_NTH]) {
+    assert.equal(read('picked', { target: target(nth), rect, text: 'x', via: 'pointer' }, TO_STUDIO), 'read', String(nth));
+    assert.equal(read('focused', { target: target(nth), rect }, TO_STUDIO), 'read');
+    assert.equal(read('box', { target: target(nth), rect }, TO_STUDIO), 'read');
+    assert.equal(read('track', { target: target(nth) }, TO_FRAME), 'read');
+    assert.equal(read('focus', { target: target(nth) }, TO_FRAME), 'read');
+  }
+  for (const nth of [-1, 1.5, MAX_NTH + 1, '2']) {
+    assert.equal(read('track', { target: target(nth) }, TO_FRAME), 'payload', String(nth));
+  }
+  assert.equal(read('focus', { target: { nth: 0 } }, TO_FRAME), 'payload', 'an index alone names nothing');
 });
 
 test("show and shown (the owner's Show at once): a field's text, what the frame showed and what it shows next, each at most 8 KiB", () => {

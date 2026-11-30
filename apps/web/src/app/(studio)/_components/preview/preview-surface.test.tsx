@@ -171,6 +171,18 @@ test("track follows the tracked piece's box with the outline, rect null drops it
   assert.deepEqual(sent.at(-1), ['focus', { target: TARGET }]);
 });
 
+test("a box for another copy of the tracked address moves nothing: after a reload, the outline and the editor wait for the copy picked (the fix-pass check's N1)", () => {
+  const { link, outlines, boxes } = linked();
+  const head = { field: 'sections[contact].title', section: 'contact', nth: 1 };
+  link.track(head);
+  link.ready();
+  link.box({ target: { field: 'sections[contact].title', section: 'contact' }, rect: RECT });
+  assert.deepEqual(boxes, [], 'the first copy, which the new document fell back to');
+  assert.deepEqual(outlines, [null], 'the load dropped the outline, and nothing drew it again');
+  link.box({ target: head, rect: RECT });
+  assert.deepEqual(boxes, [{ x: 60, y: 120, width: 20, height: 5 }]);
+});
+
 test("the tracked piece's box reaches the bridge too, so a desktop editor goes with its piece (the review's M3)", () => {
   const { link, boxes } = linked();
   link.track(TARGET);

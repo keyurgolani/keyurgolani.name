@@ -50,6 +50,10 @@ export class FakeElement {
   /** False for an element the page doesn't show: display none, a closed popover. */
   shown = true;
   document: FakeDocument | null = null;
+  /** The document it's in, as a DOM element's own. */
+  get ownerDocument(): FakeDocument | null {
+    return this.document;
+  }
   constructor(
     readonly localName: string,
     attributes: Record<string, string> = {},
