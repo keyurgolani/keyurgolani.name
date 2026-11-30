@@ -1,5 +1,7 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, isValidElement, type ReactNode } from 'react';
 import type { Link, Placement } from '@portfolio/schema';
+import { fieldMark, itemMark, type MarkInput } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   DateText,
   Heading,
@@ -52,9 +54,18 @@ export function TileHead({
   id,
   aside,
   hidden = false,
+  marks: given,
+  of,
 }: {
   readonly title?: string;
   readonly subtitle?: string;
+  /** The title's and the subtitle's field marks, in a preview render (Studio's click to edit). */
+  readonly marks?: {
+    readonly title?: Readonly<Record<string, string>>;
+    readonly subtitle?: Readonly<Record<string, string>>;
+  };
+  /** The section the title and subtitle are, for their field marks (marks, else these). */
+  readonly of?: { readonly input: MarkInput; readonly id: string };
   readonly level: HeadingLevel;
   readonly id?: string;
   readonly aside?: ReactNode;
@@ -64,25 +75,61 @@ export function TileHead({
   const shown = present(title) ? title : undefined;
   const sub = present(subtitle) ? subtitle : undefined;
   if (shown === undefined && sub === undefined && aside === undefined) return null;
+  const marks =
+    given ??
+    (of
+      ? {
+          title: fieldMark(of.input, 'sections', of.id, 'title'),
+          subtitle: fieldMark(of.input, 'sections', of.id, 'subtitle'),
+        }
+      : undefined);
   return (
     <div className="sb-tile__head" data-hidden={hidden ? '' : undefined}>
       {shown !== undefined ? (
         <Heading level={level} className={hidden ? 'sb-hidden' : 'sb-title'}>
-          <span id={id}>{shown}</span>
+          <span id={id} {...marks?.title}>
+            {shown}
+          </span>
         </Heading>
       ) : null}
       {aside}
-      {sub !== undefined && !hidden ? <p className="sb-tile__sub">{sub}</p> : null}
+      {sub !== undefined && !hidden ? (
+        <p className="sb-tile__sub" {...marks?.subtitle}>
+          {sub}
+        </p>
+      ) : null}
     </div>
   );
 }
+
+/** A fact that is one field's text: its span carries the field's mark in a preview render. */
+export interface MarkedFact {
+  readonly text: string;
+  readonly marks: Readonly<Record<string, string>>;
+}
+
+/** A field's text as a fact of a line, its marks for its span; nothing where it's blank. */
+export function fact(
+  input: MarkInput,
+  text: string | undefined,
+  ...at: AddressSegment[]
+): MarkedFact | undefined {
+  return present(text) ? { text, marks: fieldMark(input, ...at) } : undefined;
+}
+
+const isMarkedFact = (part: unknown): part is MarkedFact =>
+  part !== null &&
+  typeof part === 'object' &&
+  !isValidElement(part) &&
+  'text' in part &&
+  'marks' in part;
 
 /** A line of short facts, set apart by commas, as a sentence lists them. Blank parts are left out. */
 export function Facts({
   parts,
   className = 'sb-facts-line',
 }: {
-  readonly parts: readonly ReactNode[];
+  readonly parts: readonly (ReactNode | MarkedFact)[];
   readonly className?: string;
 }) {
   const shown = parts.filter(
@@ -99,7 +146,11 @@ export function Facts({
       {shown.map((part, index) => (
         <Fragment key={index}>
           {index > 0 ? ', ' : null}
-          <span>{part}</span>
+          {isMarkedFact(part) ? (
+            <span {...part.marks}>{part.text}</span>
+          ) : (
+            <span>{part as ReactNode}</span>
+          )}
         </Fragment>
       ))}
     </p>
@@ -115,17 +166,21 @@ export function Out({
   ctx,
   children,
   className,
+  marks,
 }: {
   readonly url: string;
   readonly ctx: RenderContext;
   readonly children: ReactNode;
   readonly className?: string;
+  /** Its text's field marks, in a preview render. */
+  readonly marks?: Readonly<Record<string, string>>;
 }) {
   return (
     <a
       className={className}
       href={hrefFor(url, ctx.input)}
       data-outbound={outbound(url) ? '' : undefined}
+      {...marks}
     >
       {children}
     </a>
@@ -188,33 +243,53 @@ export function Button({
   ctx,
   tone,
   children,
+  marks,
 }: {
   readonly url: string;
   readonly ctx: RenderContext;
   readonly tone: 'strong' | 'ghost';
   readonly children: ReactNode;
+  /** Its text's field marks, in a preview render. */
+  readonly marks?: Readonly<Record<string, string>>;
 }) {
   return (
-    <Out url={url} ctx={ctx} className={`sb-btn sb-btn--${tone}`}>
+    <Out url={url} ctx={ctx} className={`sb-btn sb-btn--${tone}`} marks={marks}>
       {children}
     </Out>
   );
+}
+
+/** A link's text marks: its label's, else its platform's; none for an address. */
+export function linkMarks(
+  input: MarkInput,
+  link: Link,
+  at: readonly AddressSegment[],
+): Readonly<Record<string, string>> {
+  if (present(link.label)) return fieldMark(input, ...at, 'label');
+  return present(link.platform) ? fieldMark(input, ...at, 'platform') : {};
 }
 
 /** Links in a row, each its own words. */
 export function LinkRow({
   links,
   ctx,
+  at,
 }: {
   readonly links: readonly Link[] | undefined;
   readonly ctx: RenderContext;
+  /** The list's address, for each item's and text's marks in a preview render. */
+  readonly at?: readonly AddressSegment[];
 }) {
   if (!links?.length) return null;
   return (
     <ul className="sb-links" role="list">
       {links.map((link, index) => (
-        <li key={index}>
-          <Out url={link.url} ctx={ctx}>
+        <li key={index} {...(at ? itemMark(ctx.input, ...at, index) : {})}>
+          <Out
+            url={link.url}
+            ctx={ctx}
+            {...(at ? { marks: linkMarks(ctx.input, link, [...at, index]) } : {})}
+          >
             {linkWords(link)}
           </Out>
         </li>

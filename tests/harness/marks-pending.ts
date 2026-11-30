@@ -16,7 +16,6 @@ export const MARKS_PENDING: ReadonlySet<string> = new Set([
   'schematic',
   'shell',
   'singular',
-  'spatial-bento',
   'swiss-signal',
   'terra-field',
 ]);

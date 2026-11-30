@@ -1,6 +1,6 @@
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import {
   deeper,
-  formatNames,
   Heading,
   present,
   renderContext,
@@ -8,7 +8,7 @@ import {
   type SectionOf,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
-import { Button, Facts, Out, TileHead, Words } from '../parts';
+import { Button, fact, Facts, Out, TileHead, Words } from '../parts';
 import { ThesisTile } from './identity';
 
 // The practice tiles. Skills are a spec sheet, a ruled row a group with its
@@ -23,13 +23,38 @@ function Skills({ section, input, level }: PracticeProps) {
   const groups = input.portfolio.practice?.skills ?? [];
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
       <dl className="sb-spec sb-ruled">
         {groups.map((group, index) => (
-          <div key={index}>
-            {present(group.name) ? <dt className="sb-strong">{group.name}</dt> : null}
-            {present(group.description) ? <dd className="sb-label">{group.description}</dd> : null}
-            <dd>{formatNames(group.items, ctx)}</dd>
+          <div key={index} {...itemMark(input, 'practice', 'skills', index)}>
+            {present(group.name) ? (
+              <dt className="sb-strong" {...fieldMark(input, 'practice', 'skills', index, 'name')}>
+                {group.name}
+              </dt>
+            ) : null}
+            {present(group.description) ? (
+              <dd
+                className="sb-label"
+                {...fieldMark(input, 'practice', 'skills', index, 'description')}
+              >
+                {group.description}
+              </dd>
+            ) : null}
+            <dd>
+              <MarkedList
+                input={input}
+                ctx={ctx}
+                names={group.items.map((text, item) => ({
+                  text,
+                  at: ['practice', 'skills', index, 'items', item],
+                }))}
+              />
+            </dd>
           </div>
         ))}
       </dl>
@@ -42,25 +67,56 @@ function Tools({ section, input, level }: PracticeProps) {
   const groups = input.portfolio.practice?.tools ?? [];
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
       <dl className="sb-spec sb-ruled">
         {groups.map((group, index) => (
-          <div key={index}>
-            {present(group.name) ? <dt className="sb-strong">{group.name}</dt> : null}
-            {present(group.description) ? <dd className="sb-label">{group.description}</dd> : null}
+          <div key={index} {...itemMark(input, 'practice', 'tools', index)}>
+            {present(group.name) ? (
+              <dt className="sb-strong" {...fieldMark(input, 'practice', 'tools', index, 'name')}>
+                {group.name}
+              </dt>
+            ) : null}
+            {present(group.description) ? (
+              <dd
+                className="sb-label"
+                {...fieldMark(input, 'practice', 'tools', index, 'description')}
+              >
+                {group.description}
+              </dd>
+            ) : null}
             <dd>
               <ul className="sb-materials" role="list">
-                {group.items.map((tool) => (
-                  <li key={tool.name}>
+                {group.items.map((tool, item) => (
+                  <li
+                    key={tool.name}
+                    {...itemMark(input, 'practice', 'tools', index, 'items', item)}
+                  >
                     {present(tool.url) ? (
-                      <Out url={tool.url} ctx={ctx}>
+                      <Out
+                        url={tool.url}
+                        ctx={ctx}
+                        marks={fieldMark(input, 'practice', 'tools', index, 'items', item, 'name')}
+                      >
                         {tool.name}
                       </Out>
                     ) : (
-                      tool.name
+                      <Mark input={input} at={['practice', 'tools', index, 'items', item, 'name']}>
+                        {tool.name}
+                      </Mark>
                     )}
                     {present(tool.version) ? (
-                      <span className="sb-materials__version"> {tool.version}</span>
+                      <span
+                        className="sb-materials__version"
+                        {...fieldMark(input, 'practice', 'tools', index, 'items', item, 'version')}
+                      >
+                        {' '}
+                        {tool.version}
+                      </span>
                     ) : null}
                   </li>
                 ))}
@@ -81,48 +137,88 @@ function Services({ section, input, level }: PracticeProps) {
   const groups = input.portfolio.practice?.services ?? [];
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
-      {groups.map((group, index) => (
-        <div key={index} className="sb-menu">
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
+      {groups.map((group, groupIndex) => (
+        <div
+          key={groupIndex}
+          className="sb-menu"
+          {...itemMark(input, 'practice', 'services', groupIndex)}
+        >
           {present(group.name) ? (
-            <Heading level={ctx.itemLevel} className="sb-strong">
+            <Heading
+              level={ctx.itemLevel}
+              className="sb-strong"
+              field={fieldMark(input, 'practice', 'services', groupIndex, 'name')}
+            >
               {group.name}
             </Heading>
           ) : null}
-          {present(group.description) ? <p className="sb-quiet">{group.description}</p> : null}
+          {present(group.description) ? (
+            <p
+              className="sb-quiet"
+              {...fieldMark(input, 'practice', 'services', groupIndex, 'description')}
+            >
+              {group.description}
+            </p>
+          ) : null}
           <ul className="sb-menu__offers sb-ruled" role="list">
-            {group.items.map((offer, index) => (
-              <li key={offer.name} className="sb-menu__offer">
-                <div className="sb-menu__name">
-                  <Heading
-                    level={present(group.name) ? deeper(ctx.itemLevel) : ctx.itemLevel}
-                    className="sb-title"
-                  >
-                    {offer.name}
-                  </Heading>
-                  <Facts className="sb-label" parts={[offer.pricing]} />
-                </div>
-                <div className="sb-menu__what">
-                  {present(offer.description) ? (
-                    <RichText source={offer.description} input={input} />
+            {group.items.map((offer, index) => {
+              const at = ['practice', 'services', groupIndex, 'items', index] as const;
+              return (
+                <li key={offer.name} className="sb-menu__offer" {...itemMark(input, ...at)}>
+                  <div className="sb-menu__name">
+                    <Heading
+                      level={present(group.name) ? deeper(ctx.itemLevel) : ctx.itemLevel}
+                      className="sb-title"
+                      field={fieldMark(input, ...at, 'name')}
+                    >
+                      {offer.name}
+                    </Heading>
+                    <Facts
+                      className="sb-label"
+                      parts={[fact(input, offer.pricing, ...at, 'pricing')]}
+                    />
+                  </div>
+                  <div className="sb-menu__what">
+                    {present(offer.description) ? (
+                      <RichText
+                        source={offer.description}
+                        input={input}
+                        field={fieldMark(input, ...at, 'description')}
+                      />
+                    ) : null}
+                    {offer.highlights?.length ? (
+                      <ul className="sb-checks" role="list">
+                        {offer.highlights.flatMap((highlight, item) =>
+                          present(highlight)
+                            ? [
+                                <li
+                                  key={highlight}
+                                  {...fieldMark(input, ...at, 'highlights', item)}
+                                >
+                                  {highlight}
+                                </li>,
+                              ]
+                            : [],
+                        )}
+                      </ul>
+                    ) : null}
+                  </div>
+                  {present(offer.url) ? (
+                    <p className="sb-menu__ask">
+                      <Button url={offer.url} ctx={ctx} tone={index === 0 ? 'strong' : 'ghost'}>
+                        <Words ctx={ctx}>{askWords(offer.url)}</Words>
+                      </Button>
+                    </p>
                   ) : null}
-                  {offer.highlights?.length ? (
-                    <ul className="sb-checks" role="list">
-                      {offer.highlights.filter(present).map((highlight) => (
-                        <li key={highlight}>{highlight}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-                {present(offer.url) ? (
-                  <p className="sb-menu__ask">
-                    <Button url={offer.url} ctx={ctx} tone={index === 0 ? 'strong' : 'ghost'}>
-                      <Words ctx={ctx}>{askWords(offer.url)}</Words>
-                    </Button>
-                  </p>
-                ) : null}
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         </div>
       ))}

@@ -1,4 +1,7 @@
+import { Fragment } from 'react';
 import type { Evidence } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import { formatFigure, present, RichText, type RenderContext } from '@portfolio/kit/sections';
 import type { Change } from './figures';
 import { Out } from './parts';
@@ -141,12 +144,23 @@ export function AwardFigure({
 }) {
   const year = yearOf(entry.receivedAt ?? entry.asOf ?? entry.publishedAt);
   const title = present(entry.title) ? entry.title : undefined;
-  const facts = [entry.organization, entry.source?.name, year].filter(
-    (part): part is string => typeof part === 'string' && present(part),
+  const named: [string | undefined, readonly AddressSegment[] | undefined][] = [
+    [entry.organization, ['organization']],
+    [entry.source?.name, ['source', 'name']],
+    [year, undefined],
+  ];
+  const shown = named.filter((part): part is [string, readonly AddressSegment[] | undefined] =>
+    present(part[0]),
   );
+  const facts = shown.map(([text]) => text);
   const words = present(entry.description) ? entry.description : entry.statement;
+  const own = (...at: AddressSegment[]) => fieldMark(ctx.input, 'evidence', entry.id, ...at);
   return (
-    <figure className="sb-fig sb-dated" lang={entry.lang}>
+    <figure
+      className="sb-fig sb-dated"
+      lang={entry.lang}
+      {...itemMark(ctx.input, 'evidence', entry.id)}
+    >
       <svg aria-hidden="true" focusable="false" width="44" height="44" viewBox="0 0 44 44">
         <polygon
           points={SEAL_EDGE}
@@ -173,7 +187,7 @@ export function AwardFigure({
       {/* The seal is the drawing; the caption beside it is the award whole, in words. */}
       <figcaption className="sb-dated__body">
         {title !== undefined ? (
-          <p className="sb-strong">
+          <p className="sb-strong" {...own('title')}>
             {present(entry.url) ? (
               <Out url={entry.url} ctx={ctx}>
                 {title}
@@ -183,13 +197,35 @@ export function AwardFigure({
             )}
           </p>
         ) : null}
-        {facts.length > 0 ? <p className="sb-label">{facts.join(', ')}</p> : null}
+        {facts.length > 0 ? (
+          <p className="sb-label">
+            {ctx.input.marks
+              ? shown.map(([text, at], index) => (
+                  <Fragment key={index}>
+                    {index > 0 ? ', ' : null}
+                    {at ? (
+                      <Mark input={ctx.input} at={['evidence', entry.id, ...at]}>
+                        {text}
+                      </Mark>
+                    ) : (
+                      text
+                    )}
+                  </Fragment>
+                ))
+              : facts.join(', ')}
+          </p>
+        ) : null}
         <p className="sb-quiet">
           <Lead number={number} uiLang={ctx.uiLang} />
           {present(words) ? (
             <>
               {' '}
-              <RichText source={words} inline input={ctx.input} />
+              <RichText
+                source={words}
+                inline
+                input={ctx.input}
+                field={own(present(entry.description) ? 'description' : 'statement')}
+              />
             </>
           ) : null}
         </p>

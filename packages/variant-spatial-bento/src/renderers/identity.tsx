@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Link } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   DateText,
   deeper,
@@ -15,7 +17,16 @@ import {
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { overviewOf, splitThesis, statementClass } from '../model';
-import { Button, Dot, formatAddress, handleOf, linkWords, Out, TileHead } from '../parts';
+import {
+  Button,
+  Dot,
+  formatAddress,
+  handleOf,
+  linkMarks,
+  linkWords,
+  Out,
+  TileHead,
+} from '../parts';
 
 // The identity tiles: the hero plate, which carries the practice thesis as
 // its display line, the About prose, the dated Now note, the focus list,
@@ -42,16 +53,38 @@ function HeroThesis({ section, input, level }: SectionRendererProps<SectionOf<'p
   return (
     <>
       {present(section.title) ? (
-        <Heading level={level} className="sb-hidden">
+        <Heading
+          level={level}
+          className="sb-hidden"
+          field={fieldMark(input, 'sections', section.id, 'title')}
+        >
           {section.title}
         </Heading>
       ) : null}
-      {display !== undefined ? <p className="sb-hero__display">{display}</p> : null}
+      {display !== undefined ? (
+        <p
+          className="sb-hero__display"
+          {...(rest === undefined && display === thesis
+            ? fieldMark(input, 'practice', 'thesis')
+            : derivedMark(input, 'practice', 'thesis'))}
+        >
+          {display}
+        </p>
+      ) : null}
       {rest !== undefined ? (
         <RichText
           source={rest}
           input={input}
           className={display !== undefined ? 'sb-hero__lede' : 'sb-hero__standfirst'}
+          // The rest after the first sentence stays unmarked, as every composition's: a click on it opens
+          // the section. The thesis whole is its own field's.
+          field={
+            display !== undefined
+              ? undefined
+              : rest !== thesis
+                ? derivedMark(input, 'practice', 'thesis')
+                : fieldMark(input, 'practice', 'thesis')
+          }
         />
       ) : null}
     </>
@@ -80,6 +113,7 @@ export function Hero({ section, input, level }: SectionRendererProps<SectionOf<'
       ? identity.tagline
       : undefined;
   const ctas = section.ctas ?? [];
+  const own = (...at: AddressSegment[]) => fieldMark(input, 'sections', section.id, ...at);
   return (
     <>
       <div className="sb-hero__head">
@@ -90,31 +124,55 @@ export function Hero({ section, input, level }: SectionRendererProps<SectionOf<'
               ? `sb-hero__name ${statementClass(name)}`
               : 'sb-hero__name'
           }
+          field={present(section.name) ? own('name') : fieldMark(input, 'identity', 'name')}
         >
           {name}
         </Heading>
         {leads && present(identity.tagline) && statement === undefined ? (
-          <p className="sb-hero__role">{identity.tagline}</p>
+          <p className="sb-hero__role" {...fieldMark(input, 'identity', 'tagline')}>
+            {identity.tagline}
+          </p>
         ) : null}
         {leads && present(identity.pronouns) ? (
-          <p className="sb-hero__pronouns">{identity.pronouns}</p>
+          <p className="sb-hero__pronouns" {...fieldMark(input, 'identity', 'pronouns')}>
+            {identity.pronouns}
+          </p>
         ) : null}
-        {present(section.title) ? <p className="sb-hero__pronouns">{section.title}</p> : null}
+        {present(section.title) ? (
+          <p className="sb-hero__pronouns" {...own('title')}>
+            {section.title}
+          </p>
+        ) : null}
       </div>
       <div className="sb-hero__body">
         {thesis ? renderSection(thesis, input, IN_HERO, { level: deeper(level) }) : null}
         {tagline !== undefined ? (
-          <p className={thesis ? 'sb-hero__lede' : statementClass(tagline)}>{tagline}</p>
+          <p className={thesis ? 'sb-hero__lede' : statementClass(tagline)} {...own('tagline')}>
+            {tagline}
+          </p>
         ) : null}
-        {statement !== undefined ? <p className={statementClass(statement)}>{statement}</p> : null}
-        {present(section.subtagline) ? <p className="sb-hero__now">{section.subtagline}</p> : null}
+        {statement !== undefined ? (
+          <p className={statementClass(statement)} {...fieldMark(input, 'identity', 'tagline')}>
+            {statement}
+          </p>
+        ) : null}
+        {present(section.subtagline) ? (
+          <p className="sb-hero__now" {...own('subtagline')}>
+            {section.subtagline}
+          </p>
+        ) : null}
       </div>
       {ctas.length > 0 ? (
         <div className="sb-hero__foot">
           <ul className="sb-hero__actions" role="list">
             {ctas.map((cta, index) => (
-              <li key={index}>
-                <Button url={cta.url} ctx={ctx} tone={index === 0 ? 'strong' : 'ghost'}>
+              <li key={index} {...itemMark(input, 'sections', section.id, 'ctas', index)}>
+                <Button
+                  url={cta.url}
+                  ctx={ctx}
+                  tone={index === 0 ? 'strong' : 'ghost'}
+                  marks={own('ctas', index, 'label')}
+                >
                   {cta.label}
                 </Button>
               </li>
@@ -132,8 +190,18 @@ export function ThesisTile({ section, input, level }: SectionRendererProps<Secti
   if (!present(thesis)) return null;
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
-      <RichText source={thesis} input={input} className="sb-standfirst" />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
+      <RichText
+        source={thesis}
+        input={input}
+        className="sb-standfirst"
+        field={fieldMark(input, 'practice', 'thesis')}
+      />
     </>
   );
 }
@@ -148,9 +216,28 @@ export function Lede({ section, input, level }: SectionRendererProps<SectionOf<'
     first && overview.thesis && hero && present(hero.tagline) ? hero.tagline : undefined;
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
-      {standfirst !== undefined ? <p className="sb-standfirst">{standfirst}</p> : null}
-      <RichText source={section.body} input={input} className="sb-prose" />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
+      {standfirst !== undefined && hero ? (
+        // The hero's tagline, set in About: its item goes with it.
+        <p
+          className="sb-standfirst"
+          {...fieldMark(input, 'sections', hero.id, 'tagline')}
+          {...itemMark(input, 'sections', hero.id)}
+        >
+          {standfirst}
+        </p>
+      ) : null}
+      <RichText
+        source={section.body}
+        input={input}
+        className="sb-prose"
+        field={fieldMark(input, 'sections', section.id, 'body')}
+      />
     </>
   );
 }
@@ -171,6 +258,7 @@ export function Now({
       <TileHead
         title={section.title}
         subtitle={section.subtitle}
+        of={{ input, id: section.id }}
         level={level}
         aside={
           section.asOf !== undefined ? (
@@ -182,20 +270,32 @@ export function Now({
         }
       />
       {lead}
-      <RichText source={section.body} input={input} className="sb-now__body" />
+      <RichText
+        source={section.body}
+        input={input}
+        className="sb-now__body"
+        field={fieldMark(input, 'sections', section.id, 'body')}
+      />
     </>
   );
 }
 
 /** What the author is putting energy into: a short ruled list, each item at title size. */
-export function Focus({ section, level }: SectionRendererProps<SectionOf<'focus'>>) {
-  const items = section.items.filter(present);
+export function Focus({ section, input, level }: SectionRendererProps<SectionOf<'focus'>>) {
+  const items = section.items.flatMap((item, index) => (present(item) ? [{ item, index }] : []));
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
       <ul className="sb-focus" role="list">
-        {items.map((item, index) => (
-          <li key={index}>{item}</li>
+        {items.map(({ item, index }) => (
+          <li key={index} {...fieldMark(input, 'sections', section.id, 'items', index)}>
+            {item}
+          </li>
         ))}
       </ul>
     </>
@@ -203,14 +303,21 @@ export function Focus({ section, level }: SectionRendererProps<SectionOf<'focus'
 }
 
 /** Playful facts, each with a ring for a bullet. */
-export function FunFacts({ section, level }: SectionRendererProps<SectionOf<'fun-facts'>>) {
-  const items = section.items.filter(present);
+export function FunFacts({ section, input, level }: SectionRendererProps<SectionOf<'fun-facts'>>) {
+  const items = section.items.flatMap((item, index) => (present(item) ? [{ item, index }] : []));
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
       <ul className="sb-rings" role="list">
-        {items.map((item, index) => (
-          <li key={index}>{item}</li>
+        {items.map(({ item, index }) => (
+          <li key={index} {...fieldMark(input, 'sections', section.id, 'items', index)}>
+            {item}
+          </li>
         ))}
       </ul>
     </>
@@ -222,23 +329,35 @@ export function Quote({ section, input, level }: SectionRendererProps<SectionOf<
   const ctx = renderContext(input, section, level);
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
       <figure className="sb-pull">
         <blockquote>
           <p>
             {'“'}
-            {section.text}
+            <Mark input={input} at={['sections', section.id, 'text']}>
+              {section.text}
+            </Mark>
             {'”'}
           </p>
         </blockquote>
         {present(section.attribution) || present(section.source) ? (
           <figcaption>
             {present(section.attribution) ? (
-              <span className="sb-pull__who">{section.attribution}</span>
+              <span
+                className="sb-pull__who"
+                {...fieldMark(input, 'sections', section.id, 'attribution')}
+              >
+                {section.attribution}
+              </span>
             ) : null}
             {present(section.attribution) && present(section.source) ? ' ' : null}
             {present(section.source) ? (
-              <cite>
+              <cite {...fieldMark(input, 'sections', section.id, 'source')}>
                 {present(section.sourceUrl) ? (
                   <Out url={section.sourceUrl} ctx={ctx}>
                     {section.source}
@@ -261,13 +380,24 @@ export function Quote({ section, input, level }: SectionRendererProps<SectionOf<
  * record's links, else the portfolio's.
  */
 export function contactLinks(input: VariantRenderInput): readonly Link[] {
+  return contactEntries(input).map(({ link }) => link);
+}
+
+/** contactLinks' links, each with the list item it is: none for the identity's email. */
+function contactEntries(
+  input: VariantRenderInput,
+): readonly { readonly link: Link; readonly at?: readonly AddressSegment[] }[] {
   const { identity, links: portfolioLinks, contact } = input.portfolio;
-  const links = contact?.links?.length ? contact.links : portfolioLinks;
+  const own = Boolean(contact?.links?.length);
+  const links = (own ? contact!.links! : portfolioLinks).map((link, index) => ({
+    link,
+    at: own ? (['contact', 'links', index] as const) : (['links', index] as const),
+  }));
   const email = present(identity.email) ? identity.email.trim() : undefined;
   const mailto = email !== undefined ? `mailto:${email}` : undefined;
   return mailto !== undefined &&
-    !links.some((link) => link.url.toLowerCase() === mailto.toLowerCase())
-    ? [{ platform: 'email', url: mailto, label: email }, ...links]
+    !links.some(({ link }) => link.url.toLowerCase() === mailto.toLowerCase())
+    ? [{ link: { platform: 'email', url: mailto, label: email } }, ...links]
     : links;
 }
 
@@ -275,30 +405,49 @@ export function contactLinks(input: VariantRenderInput): readonly Link[] {
 export function Contact({ section, input, level }: SectionRendererProps<SectionOf<'contact'>>) {
   const ctx = renderContext(input, section, level);
   const message = input.portfolio.contact?.message;
-  const links = contactLinks(input);
+  const links = contactEntries(input);
   const [first, ...rest] = links;
-  const lead = first?.url.startsWith('mailto:') ? first : undefined;
+  const lead = first?.link.url.startsWith('mailto:') ? first : undefined;
   const ledger = lead ? rest : links;
+  // A link's name: its own label's or platform's, the identity's email's for the one made from it.
+  const nameMarks = (entry: (typeof links)[number]) =>
+    entry.at ? linkMarks(input, entry.link, entry.at) : fieldMark(input, 'identity', 'email');
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
-      {present(message) ? <p className="sb-contact__message">{message}</p> : null}
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
+      {present(message) ? (
+        <p className="sb-contact__message" {...fieldMark(input, 'contact', 'message')}>
+          {message}
+        </p>
+      ) : null}
       {lead ? (
-        <p className="sb-contact__mail">
-          <Out url={lead.url} ctx={ctx}>
-            {formatAddress(lead.url)}
+        <p className="sb-contact__mail" {...(lead.at ? itemMark(input, ...lead.at) : {})}>
+          <Out
+            url={lead.link.url}
+            ctx={ctx}
+            {...(lead.at ? {} : { marks: fieldMark(input, 'identity', 'email') })}
+          >
+            {formatAddress(lead.link.url)}
           </Out>
         </p>
       ) : null}
       {ledger.length > 0 ? (
         <ul className="sb-contact__links" role="list">
-          {ledger.map((link, index) => {
+          {ledger.map((entry, index) => {
+            const { link } = entry;
             const words = linkWords(link);
             const handle = handleOf(link.url);
             return (
-              <li key={index}>
+              <li key={index} {...(entry.at ? itemMark(input, ...entry.at) : {})}>
                 <Out url={link.url} ctx={ctx}>
-                  <span className="sb-contact__name">{words}</span>
+                  <span className="sb-contact__name" {...nameMarks(entry)}>
+                    {words}
+                  </span>
                   {/* The handle, unless it says what the name already does. */}
                   {handle.toLowerCase() !== words.toLowerCase() ? (
                     <span className="sb-contact__where">{handle}</span>
@@ -316,25 +465,42 @@ export function Contact({ section, input, level }: SectionRendererProps<SectionO
 /** The call to action: a poster on the accent, its title at board size and its two actions. */
 export function Cta({ section, input, level }: SectionRendererProps<SectionOf<'cta'>>) {
   const ctx = renderContext(input, section, level);
-  const actions = [section.primaryAction, section.secondaryAction].flatMap((action) =>
-    action ? [action] : [],
-  );
+  const actions = (
+    [
+      ['primaryAction', section.primaryAction],
+      ['secondaryAction', section.secondaryAction],
+    ] as const
+  ).flatMap(([key, action]) => (action ? [{ ...action, key }] : []));
   return (
     <>
       {present(section.title) ? (
-        <Heading level={level} className="sb-poster__title">
+        <Heading
+          level={level}
+          className="sb-poster__title"
+          field={fieldMark(input, 'sections', section.id, 'title')}
+        >
           {section.title}
         </Heading>
       ) : null}
       <div className="sb-poster__foot">
         {present(section.description) ? (
-          <p className="sb-poster__text">{section.description}</p>
+          <p
+            className="sb-poster__text"
+            {...fieldMark(input, 'sections', section.id, 'description')}
+          >
+            {section.description}
+          </p>
         ) : null}
         {actions.length > 0 ? (
           <ul className="sb-poster__actions" role="list">
             {actions.map((action, index) => (
               <li key={index}>
-                <Button url={action.url} ctx={ctx} tone={index === 0 ? 'strong' : 'ghost'}>
+                <Button
+                  url={action.url}
+                  ctx={ctx}
+                  tone={index === 0 ? 'strong' : 'ghost'}
+                  marks={fieldMark(input, 'sections', section.id, action.key, 'label')}
+                >
                   {action.label}
                 </Button>
               </li>
