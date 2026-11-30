@@ -395,6 +395,8 @@ test(
     await expect(highlights.getByRole('textbox', { name: 'Line 1' })).toBeFocused();
     await page.keyboard.type('Led the team');
     await page.keyboard.press('Enter');
+    // The new line takes focus as it renders: typed before, the keys would go nowhere.
+    await expect(highlights.getByRole('textbox', { name: 'Line 2' })).toBeFocused();
     await page.keyboard.type('Shipped');
     await saved(
       page,

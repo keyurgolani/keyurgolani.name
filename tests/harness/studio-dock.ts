@@ -15,6 +15,9 @@ export async function openDockStudio(
 ): Promise<void> {
   await signIn(page, app, password);
   await page.goto(`/studio${hash}`);
+  // Signing in lands on /studio, so a hash alone is a move within the page, which the shell can
+  // miss under load before it listens (it then stays on Look): a load reads the hash for sure.
+  if (hash !== '') await page.reload();
   await expect(page.locator('.studio-dock-shell')).toBeVisible();
 }
 
