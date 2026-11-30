@@ -1,4 +1,5 @@
 import { Dialog, Header } from '@portfolio/appearance/primitives';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import { VisitorControlSlot } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { Here } from './client/here';
@@ -70,6 +71,7 @@ export function Chrome({
         className="oa-chrome__mark"
         href={homeHref(input, entranceAnchor(model, input))}
         data-type-role="label"
+        {...fieldMark(input, 'identity', 'name')}
       >
         {input.portfolio.identity.name}
       </a>
@@ -80,14 +82,21 @@ export function Chrome({
               const medium = mediumLabel(room.work);
               // Named by the numeral and, from a wide window, the work's title cut at a word; the whole title is its name.
               return (
-                <li key={room.work.id}>
+                <li key={room.work.id} {...itemMark(input, 'works', room.work.id)}>
                   <a
                     href={homeHref(input, room.anchor)}
                     aria-label={`Room ${room.numeral}, ${room.work.title}${medium ? `, ${medium}` : ''}`}
                   >
                     <span className="oa-chrome__numeral">{room.numeral}</span>
                     {room.name ? (
-                      <span className="oa-chrome__name" lang={room.work.lang}>
+                      <span
+                        className="oa-chrome__name"
+                        lang={room.work.lang}
+                        // The whole title is its field's, a space before it; a title cut to fit is no field's text.
+                        {...(room.name === room.work.title
+                          ? derivedMark(input, 'works', room.work.id, 'title')
+                          : {})}
+                      >
                         {` ${room.name}`}
                       </span>
                     ) : null}

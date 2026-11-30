@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Placement, Work } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import {
   DateText,
   formatFigure,
@@ -131,12 +132,35 @@ function hrefOf(work: Work, ctx: RenderContext): string | undefined {
 
 /** The credit under a caption: when, then who with, then the archive's mark. */
 function credit(work: Work, ctx: RenderContext): ReactNode[] {
+  const { input } = ctx;
   const when = work.publishedAt ?? work.releasedAt;
+  const own = (key: string, text: string | undefined) =>
+    text === undefined || text === '' ? undefined : (
+      <Mark key={key} input={input} at={['works', work.id, key]}>
+        {text}
+      </Mark>
+    );
   return [
     when !== undefined ? <DateText key="when" raw={when} ctx={ctx} /> : yearOf(work.period?.start),
-    work.medium === 'writing' || work.medium === 'audio-video' ? undefined : work.role,
-    work.guests?.length ? `with ${joined(work.guests)}` : undefined,
-    work.label,
+    work.medium === 'writing' || work.medium === 'audio-video' ? undefined : own('role', work.role),
+    work.guests?.length
+      ? input.marks
+        ? [
+            'with ',
+            <MarkedList
+              key="guests"
+              input={input}
+              // In English, as joined() says it.
+              ctx={{ formatLocale: 'en' }}
+              names={work.guests.map((text, index) => ({
+                text,
+                at: ['works', work.id, 'guests', index],
+              }))}
+            />,
+          ]
+        : `with ${joined(work.guests)}`
+      : undefined,
+    own('label', work.label),
     isArchived(work, ctx.input) ? 'from the archive' : undefined,
   ].filter((part) => part !== undefined && part !== '');
 }
@@ -148,18 +172,21 @@ function Caption({
   parts,
   lang,
   named = false,
+  marks,
 }: {
   title: string;
   number: string;
   href: string | undefined;
   parts: ReactNode[];
   lang?: string;
+  /** The title's field marks, where it's the work's (a picture's own caption has none). */
+  marks?: Readonly<Record<string, string>>;
   /** The bay's head already says the title: the wall shows what the work is, the title stays for a reader. */
   named?: string | false;
 }) {
   return (
     <p className="oa-caption" data-type-role="label">
-      <span className="oa-caption__title" lang={lang}>
+      <span className="oa-caption__title" lang={lang} {...marks}>
         {href ? (
           <a className="oa-caption__link" href={href}>
             {named ? <Named title={title} kind={named} /> : title}
@@ -225,9 +252,15 @@ function WorkObject({ hung, ctx, bay }: { hung: Hung; ctx: RenderContext; bay?: 
             {present(work.series) && sameTitle(bay, work.series) && work.number !== undefined ? (
               <Words input={input}>Episode</Words>
             ) : present(work.series) ? (
-              work.series
+              <Mark input={input} at={['works', work.id, 'series']}>
+                {work.series}
+              </Mark>
+            ) : mediumLabel(work) !== undefined ? (
+              mediumLabel(work)
             ) : (
-              (mediumLabel(work) ?? work.title)
+              <Mark input={input} at={['works', work.id, 'title']}>
+                {work.title}
+              </Mark>
             )}
           </span>
           {work.number !== undefined ? (
@@ -235,7 +268,11 @@ function WorkObject({ hung, ctx, bay }: { hung: Hung; ctx: RenderContext; bay?: 
               {formatFigure(work.number, ctx)}
             </span>
           ) : (
-            <span className="oa-sleeve__title" data-type-role="headline">
+            <span
+              className="oa-sleeve__title"
+              data-type-role="headline"
+              {...fieldMark(input, 'works', work.id, 'title')}
+            >
               {work.title}
             </span>
           )}
@@ -254,14 +291,25 @@ function WorkObject({ hung, ctx, bay }: { hung: Hung; ctx: RenderContext; bay?: 
         : work.medium === 'writing' && present(work.role)
           ? work.role
           : (mediumLabel(work) ?? undefined);
+      const kindKey = present(work.publication)
+        ? 'publication'
+        : work.medium === 'writing' && present(work.role)
+          ? 'role'
+          : undefined;
       return (
         <span className="oa-work__object oa-sheet" lang={work.lang}>
           {kind ? (
-            <span className="oa-sheet__kind" data-type-role="label">
+            <span
+              className="oa-sheet__kind"
+              data-type-role="label"
+              {...(kindKey ? fieldMark(input, 'works', work.id, kindKey) : {})}
+            >
               {kind}
             </span>
           ) : null}
-          <span className="oa-sheet__title">{work.title}</span>
+          <span className="oa-sheet__title" {...fieldMark(input, 'works', work.id, 'title')}>
+            {work.title}
+          </span>
           {work.readingTimeMinutes !== undefined ? (
             <span className="oa-sheet__time" data-type-role="label">
               <Words input={input}>{`${work.readingTimeMinutes} minutes`}</Words>
@@ -290,6 +338,7 @@ function Prints({ hung, ctx, bay }: { hung: Hung; ctx: RenderContext; bay?: stri
         parts={credit(work, ctx)}
         lang={work.lang}
         named={sameTitle(bay, work.title) ? (mediumLabel(work) ?? false) : false}
+        marks={fieldMark(ctx.input, 'works', work.id, 'title')}
       />
       <ul className="oa-plates" role="list">
         {hung.plates.map((placement, index) => (
@@ -302,6 +351,11 @@ function Prints({ hung, ctx, bay }: { hung: Hung; ctx: RenderContext; bay?: stri
                 title={present(placement.caption) ? placement.caption : work.title}
                 number={single ? String(hung.number) : `${hung.number}.${index + 1}`}
                 href={undefined}
+                marks={
+                  present(placement.caption)
+                    ? undefined
+                    : fieldMark(ctx.input, 'works', work.id, 'title')
+                }
                 parts={[
                   placement.location,
                   placement.takenAt !== undefined ? (
@@ -390,7 +444,11 @@ function Checklist({
             {`${whole ? 'The bay' : 'The rest of the bay'}, ${numbers(first, last)}`}
           </Words>
         </span>
-        <span className="oa-visually-hidden" lang={section.lang}>
+        <span
+          className="oa-visually-hidden"
+          lang={section.lang}
+          {...(present(section.title) ? derivedMark(input, 'sections', section.id, 'title') : {})}
+        >
           {present(section.title) ? `: ${section.title}` : ''}
         </span>
       </summary>
@@ -413,9 +471,17 @@ function Checklist({
             const href = hrefOf(hung.work, ctx);
             const parts = credit(hung.work, ctx);
             return (
-              <tr key={hung.work.id} id={recordAnchor(section, hung.work, input)}>
+              <tr
+                key={hung.work.id}
+                id={recordAnchor(section, hung.work, input)}
+                {...itemMark(input, 'works', hung.work.id)}
+              >
                 <td className="oa-checklist__no">{hung.number}</td>
-                <th scope="row" lang={hung.work.lang}>
+                <th
+                  scope="row"
+                  lang={hung.work.lang}
+                  {...fieldMark(input, 'works', hung.work.id, 'title')}
+                >
                   {href ? <a href={href}>{hung.work.title}</a> : hung.work.title}
                 </th>
                 <td>
@@ -457,6 +523,7 @@ export function WorksSection({ section, input, level }: SectionRendererProps<Sec
               className={`oa-work oa-work--${hung.mount}`}
               data-medium={hung.work.medium}
               lang={hung.work.lang}
+              {...itemMark(input, 'works', hung.work.id)}
             >
               {hung.mount === 'print' ? (
                 <Prints hung={hung} ctx={ctx} bay={section.title} />
@@ -468,6 +535,7 @@ export function WorksSection({ section, input, level }: SectionRendererProps<Sec
                     number={String(hung.number)}
                     href={hrefOf(hung.work, ctx)}
                     parts={credit(hung.work, ctx)}
+                    marks={fieldMark(input, 'works', hung.work.id, 'title')}
                   />
                 </>
               )}

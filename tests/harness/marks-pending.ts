@@ -11,7 +11,6 @@ export const MARKS_PENDING: ReadonlySet<string> = new Set([
   'flux',
   'horizontal-cinema',
   'mission-control',
-  'obsidian-atelier',
   'pull-request',
   'raw-grid',
   'schematic',

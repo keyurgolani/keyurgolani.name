@@ -1,4 +1,6 @@
 import type { ChronologyEntry } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { After, Joined } from '../parts';
 import {
   anchorSection,
   chronologyOf,
@@ -39,16 +41,39 @@ function Work({ entry, ctx }: { entry: ChronologyEntry; ctx: RenderContext }) {
   const more = [...(entry.highlights ?? []), ...(entry.achievements ?? [])].filter(present);
   return (
     <>
-      {present(entry.description) ? <RichText source={entry.description} input={input} /> : null}
-      {more.length > 0 ? <p className="oa-quiet">{more.join('. ')}</p> : null}
+      {present(entry.description) ? (
+        <RichText
+          source={entry.description}
+          input={input}
+          field={fieldMark(input, 'chronology', entry.id, 'description')}
+        />
+      ) : null}
+      {more.length > 0 ? (
+        <p className="oa-quiet">
+          <Joined
+            input={input}
+            separator=". "
+            parts={[
+              ...(entry.highlights ?? []).map(
+                (text, index) => [text, ['chronology', entry.id, 'highlights', index]] as const,
+              ),
+              ...(entry.achievements ?? []).map(
+                (text, index) => [text, ['chronology', entry.id, 'achievements', index]] as const,
+              ),
+            ]}
+          />
+        </p>
+      ) : null}
       {produced.length > 0 ? (
         <p className="oa-quiet">
           {produced.map((work, index) => (
-            <span key={work.id}>
+            <span key={work.id} {...itemMark(input, 'works', work.id)}>
               {index > 0 ? ', ' : null}
-              <MaybeLink url={anchorSection(work, input) ? `#${work.id}` : undefined} ctx={ctx}>
-                {work.title}
-              </MaybeLink>
+              <Mark input={input} at={['works', work.id, 'title']}>
+                <MaybeLink url={anchorSection(work, input) ? `#${work.id}` : undefined} ctx={ctx}>
+                  {work.title}
+                </MaybeLink>
+              </Mark>
             </span>
           ))}
         </p>
@@ -78,26 +103,49 @@ export function ChronologySection({
           id: recordAnchor(section, entry, input),
           lang: entry.lang,
           type: entry.kind,
+          marks: itemMark(input, 'chronology', entry.id),
           // The role and where it was, on one line; then what it did, and its skills on a quiet line of their own.
           title: (
             <>
-              <b>{entry.title}</b>
-              {present(entry.field) ? `, ${entry.field}` : null}
-              {present(shownPlace(entry.location)) ? `, ${shownPlace(entry.location)}` : null}
+              <b {...fieldMark(input, 'chronology', entry.id, 'title')}>{entry.title}</b>
+              {present(entry.field) ? (
+                <After
+                  input={input}
+                  separator=", "
+                  text={entry.field}
+                  at={['chronology', entry.id, 'field']}
+                />
+              ) : null}
+              {present(shownPlace(entry.location)) ? (
+                <After
+                  input={input}
+                  separator=", "
+                  text={shownPlace(entry.location)!}
+                  at={['chronology', entry.id, 'location']}
+                />
+              ) : null}
             </>
           ),
           more: [
             <Work key="work" entry={entry} ctx={ctx} />,
             entry.skills?.length ? (
               <span key="skills" className="oa-quiet">
-                {entry.skills.join(', ')}
+                <Joined
+                  input={input}
+                  separator=", "
+                  parts={entry.skills.map(
+                    (text, index) => [text, ['chronology', entry.id, 'skills', index]] as const,
+                  )}
+                />
               </span>
             ) : undefined,
           ],
           where: present(entry.organization) ? (
-            <MaybeLink url={entry.organizationUrl} ctx={ctx}>
-              {entry.organization}
-            </MaybeLink>
+            <Mark input={input} at={['chronology', entry.id, 'organization']}>
+              <MaybeLink url={entry.organizationUrl} ctx={ctx}>
+                {entry.organization}
+              </MaybeLink>
+            </Mark>
           ) : undefined,
           when: <PeriodText period={entry.period} ctx={ctx} />,
         }))}

@@ -1,9 +1,11 @@
 import type { ReactElement } from 'react';
 import type { Section } from '@portfolio/schema';
 import { Footer } from '@portfolio/appearance/primitives';
+import { fieldMark, Mark } from '@portfolio/kit';
 import {
   chronologyOf,
   evidenceOf,
+  footerLinkMarks,
   footerOutline,
   present,
   renderSection,
@@ -345,17 +347,25 @@ export function Colophon({
       ) : null}
       {contact ? null : (
         <div className="oa-colophon__text oa-label" data-type-role="body">
-          {present(outline.contact?.message) ? <p>{outline.contact.message}</p> : null}
+          {present(outline.contact?.message) ? (
+            <p {...fieldMark(input, 'contact', 'message')}>{outline.contact.message}</p>
+          ) : null}
           {outline.email ? (
             <p>
-              <a href={outline.email.href}>{outline.email.text}</a>
+              <a href={outline.email.href} {...fieldMark(input, 'identity', 'email')}>
+                {outline.email.text}
+              </a>
             </p>
           ) : null}
           {links.length > 0 ? (
             <ul className="oa-links" role="list">
               {links.map((link, index) => (
                 <li key={index}>
-                  <a href={link.href} data-platform={link.platform}>
+                  <a
+                    href={link.href}
+                    data-platform={link.platform}
+                    {...footerLinkMarks(input, link)}
+                  >
                     {link.text}
                   </a>
                 </li>
@@ -366,8 +376,21 @@ export function Colophon({
       )}
       <div className="oa-colophon__base" data-type-role="label">
         <p>
-          <span className="oa-colophon__name">{outline.name}</span>
-          {present(outline.tagline) ? `, ${outline.tagline}` : null}
+          <span className="oa-colophon__name" {...fieldMark(input, 'identity', 'name')}>
+            {outline.name}
+          </span>
+          {present(outline.tagline) ? (
+            input.marks ? (
+              <>
+                {', '}
+                <Mark input={input} at={['identity', 'tagline']}>
+                  {outline.tagline}
+                </Mark>
+              </>
+            ) : (
+              `, ${outline.tagline}`
+            )
+          ) : null}
         </p>
         {model.total > 0 ? (
           <p>

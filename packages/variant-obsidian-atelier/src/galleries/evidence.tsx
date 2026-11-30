@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { Evidence } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import {
   DateText,
   evidenceOf,
   formatFigure,
-  formatNames,
   Heading,
   hrefFor,
   MaybeLink,
@@ -46,6 +46,47 @@ const TALK_FORMATS = {
 } as const;
 
 const PATENT_STATUSES = { granted: 'granted', pending: 'pending', expired: 'expired' } as const;
+
+/** An entry's field as a part of a line: in its Mark, or nothing where it's blank (Studio's click to edit). */
+function own(
+  entry: Evidence,
+  ctx: RenderContext,
+  key: string,
+  text: string | undefined,
+): ReactNode {
+  if (!present(text)) return undefined;
+  const at = key.split('.').map((step) => (/^\d+$/.test(step) ? Number(step) : step));
+  return (
+    <Mark key={key} input={ctx.input} at={['evidence', entry.id, ...at]}>
+      {text}
+    </Mark>
+  );
+}
+
+/** The first of an entry's fields that's filled, in its Mark. */
+function first(
+  entry: Evidence,
+  ctx: RenderContext,
+  ...keys: ReadonlyArray<readonly [string, string | undefined]>
+): ReactNode {
+  const found = keys.find(([, text]) => present(text));
+  return found ? own(entry, ctx, found[0], found[1]) : undefined;
+}
+
+/** The people an entry names, its authors else its inventors, each in their Mark. */
+function people(entry: Evidence, ctx: RenderContext): ReactNode {
+  const key = entry.authors ? 'authors' : 'inventors';
+  const names = entry.authors ?? entry.inventors;
+  if (!names?.length) return undefined;
+  return (
+    <MarkedList
+      key="people"
+      input={ctx.input}
+      ctx={ctx}
+      names={names.map((text, index) => ({ text, at: ['evidence', entry.id, key, index] }))}
+    />
+  );
+}
 
 /** Short facts joined with commas, the owner's own words, as one credit line. */
 function Credit({ parts, className = 'oa-credit' }: { parts: ReactNode[]; className?: string }) {
@@ -140,9 +181,25 @@ function Glance({
   return (
     <p className="oa-glance">
       {entries.map((entry, index) => (
-        <span key={entry.id} id={recordAnchor(section, entry, input)} lang={entry.lang}>
+        <span
+          key={entry.id}
+          id={recordAnchor(section, entry, input)}
+          lang={entry.lang}
+          {...itemMark(input, 'evidence', entry.id)}
+        >
           {index > 0 ? ' ' : null}
-          {glanceSentence(entry, formatFigure(entry.metric!.value!, ctx))}
+          {input.marks ? (
+            // The sentence is the composition's, made from the claim: its field, derived.
+            <Mark
+              input={input}
+              at={['evidence', entry.id, present(entry.title) ? 'title' : 'statement']}
+              derived
+            >
+              {glanceSentence(entry, formatFigure(entry.metric!.value!, ctx))}
+            </Mark>
+          ) : (
+            glanceSentence(entry, formatFigure(entry.metric!.value!, ctx))
+          )}
         </span>
       ))}
     </p>
@@ -152,15 +209,27 @@ function Glance({
 /** An entry as a row of the record's checklist: its title, where it was, and when. */
 function entryRow(entry: Evidence, ctx: RenderContext, anchor: string | undefined): ChecklistRow {
   const { input } = ctx;
-  const words = (text: string | undefined) =>
-    present(text) ? <RichText source={text} inline input={input} /> : undefined;
+  const words = (text: string | undefined, key: string) =>
+    present(text) ? (
+      <RichText
+        source={text}
+        inline
+        input={input}
+        field={fieldMark(input, 'evidence', entry.id, key)}
+      />
+    ) : undefined;
   const titleText = present(entry.title) ? entry.title : entry.statement;
   const title = present(titleText) ? (
     <MaybeLink url={entry.url ?? entry.videoUrl ?? entry.slidesUrl} ctx={ctx}>
-      <RichText source={titleText} inline input={input} />
+      <RichText
+        source={titleText}
+        inline
+        input={input}
+        field={fieldMark(input, 'evidence', entry.id, present(entry.title) ? 'title' : 'statement')}
+      />
     </MaybeLink>
   ) : (
-    (entry.venue ?? entry.publication ?? '')
+    (first(entry, ctx, ['venue', entry.venue], ['publication', entry.publication]) ?? '')
   );
   const date =
     entry.receivedAt ??
@@ -169,7 +238,6 @@ function entryRow(entry: Evidence, ctx: RenderContext, anchor: string | undefine
     entry.grantedAt ??
     entry.asOf ??
     undefined;
-  const people = entry.authors ?? entry.inventors;
   const where = (parts: ReactNode[]) => <Joined parts={parts} />;
   const figure =
     entry.metric?.value !== undefined ? <Figure key="figure" entry={entry} ctx={ctx} /> : undefined;
@@ -178,6 +246,7 @@ function entryRow(entry: Evidence, ctx: RenderContext, anchor: string | undefine
     id: anchor,
     lang: entry.lang,
     type: entry.type,
+    marks: itemMark(input, 'evidence', entry.id),
     title,
     more: [
       figure,
@@ -186,30 +255,40 @@ function entryRow(entry: Evidence, ctx: RenderContext, anchor: string | undefine
           {TALK_FORMATS[entry.format]}
         </Ui>
       ) : undefined,
-      people?.length ? formatNames(people, ctx) : undefined,
-      present(entry.title) ? words(entry.excerpt ?? entry.statement) : undefined,
-      words(entry.description),
-      ...(entry.awards ?? []),
+      people(entry, ctx),
+      present(entry.title)
+        ? words(
+            entry.excerpt ?? entry.statement,
+            entry.excerpt !== undefined ? 'excerpt' : 'statement',
+          )
+        : undefined,
+      words(entry.description, 'description'),
+      ...(entry.awards ?? []).map((award, index) => own(entry, ctx, `awards.${index}`, award)),
     ],
     where:
       entry.type === 'talk'
-        ? where([entry.venue, shownPlace(entry.location)])
+        ? where([
+            own(entry, ctx, 'venue', entry.venue),
+            own(entry, ctx, 'location', shownPlace(entry.location)),
+          ])
         : where([
             entry.source ? (
-              <MaybeLink key="source" url={entry.source.url} ctx={ctx}>
-                {entry.source.name}
-              </MaybeLink>
+              <Mark key="source" input={input} at={['evidence', entry.id, 'source', 'name']}>
+                <MaybeLink url={entry.source.url} ctx={ctx}>
+                  {entry.source.name}
+                </MaybeLink>
+              </Mark>
             ) : undefined,
-            entry.venue,
-            entry.publication,
-            entry.organization,
-            entry.number,
+            own(entry, ctx, 'venue', entry.venue),
+            own(entry, ctx, 'publication', entry.publication),
+            own(entry, ctx, 'organization', entry.organization),
+            own(entry, ctx, 'number', entry.number),
             entry.status !== undefined ? (
               <Ui key="status" ctx={ctx}>
                 {PATENT_STATUSES[entry.status]}
               </Ui>
             ) : undefined,
-            entry.assignee,
+            own(entry, ctx, 'assignee', entry.assignee),
           ]),
     when: date !== undefined ? <DateText raw={date} ctx={ctx} /> : undefined,
   };
@@ -242,24 +321,44 @@ function Clipping({
   const { input } = ctx;
   const words = entry.excerpt ?? entry.statement;
   return (
-    <figure id={anchor} className="oa-frame" lang={entry.lang}>
+    <figure
+      id={anchor}
+      className="oa-frame"
+      lang={entry.lang}
+      {...itemMark(input, 'evidence', entry.id)}
+    >
       {present(words) ? (
         <div className="oa-frame__mat">
           <blockquote cite={entry.url !== undefined ? hrefFor(entry.url, input) : undefined}>
-            <RichText source={words} input={input} />
+            <RichText
+              source={words}
+              input={input}
+              field={fieldMark(
+                input,
+                'evidence',
+                entry.id,
+                entry.excerpt !== undefined ? 'excerpt' : 'statement',
+              )}
+            />
           </blockquote>
         </div>
       ) : null}
       <figcaption>
         <Credit
           parts={[
-            entry.author ?? entry.source?.name,
+            entry.author !== undefined
+              ? own(entry, ctx, 'author', entry.author)
+              : own(entry, ctx, 'source.name', entry.source?.name),
             present(entry.title) ? (
-              <MaybeLink key="title" url={entry.url} ctx={ctx}>
-                {entry.title}
-              </MaybeLink>
+              <Mark key="title" input={input} at={['evidence', entry.id, 'title']}>
+                <MaybeLink url={entry.url} ctx={ctx}>
+                  {entry.title}
+                </MaybeLink>
+              </Mark>
             ) : undefined,
-            entry.publication ?? entry.venue,
+            entry.publication !== undefined
+              ? own(entry, ctx, 'publication', entry.publication)
+              : own(entry, ctx, 'venue', entry.venue),
             entry.publishedAt !== undefined ? (
               <DateText key="date" raw={entry.publishedAt} ctx={ctx} />
             ) : undefined,
@@ -274,24 +373,37 @@ function Clipping({
 function Voice({ entry, ctx, anchor }: { entry: Evidence; ctx: RenderContext; anchor?: string }) {
   const { input } = ctx;
   return (
-    <figure id={anchor} className="oa-frame" lang={entry.lang}>
+    <figure
+      id={anchor}
+      className="oa-frame"
+      lang={entry.lang}
+      {...itemMark(input, 'evidence', entry.id)}
+    >
       <div className="oa-frame__mat">
         <blockquote
           cite={entry.source?.url !== undefined ? hrefFor(entry.source.url, input) : undefined}
         >
-          {present(entry.statement) ? <RichText source={entry.statement} input={input} /> : null}
+          {present(entry.statement) ? (
+            <RichText
+              source={entry.statement}
+              input={input}
+              field={fieldMark(input, 'evidence', entry.id, 'statement')}
+            />
+          ) : null}
         </blockquote>
       </div>
       <figcaption>
         <Credit
           parts={[
             entry.source ? (
-              <MaybeLink key="name" url={entry.source.url} ctx={ctx}>
-                {entry.source.name}
-              </MaybeLink>
+              <Mark key="name" input={input} at={['evidence', entry.id, 'source', 'name']}>
+                <MaybeLink url={entry.source.url} ctx={ctx}>
+                  {entry.source.name}
+                </MaybeLink>
+              </Mark>
             ) : undefined,
-            entry.source?.role,
-            entry.source?.organization,
+            own(entry, ctx, 'source.role', entry.source?.role),
+            own(entry, ctx, 'source.organization', entry.source?.organization),
           ]}
         />
       </figcaption>
@@ -312,7 +424,6 @@ export function Entry({
   level?: RenderContext['level'];
 }) {
   const { input } = ctx;
-  const people = entry.authors ?? entry.inventors;
   const date = entry.publishedAt ?? entry.grantedAt ?? entry.receivedAt ?? entry.presentedAt;
   const title = present(entry.title) ? entry.title : undefined;
   const titleText = title ? (
@@ -323,51 +434,91 @@ export function Entry({
   const words = entry.statement;
   const metric = entry.metric?.value !== undefined ? <Figure entry={entry} ctx={ctx} /> : null;
   return (
-    <li id={anchor} className="oa-entry" data-evidence-type={entry.type} lang={entry.lang}>
+    <li
+      id={anchor}
+      className="oa-entry"
+      data-evidence-type={entry.type}
+      lang={entry.lang}
+      {...itemMark(input, 'evidence', entry.id)}
+    >
       {titleText ? (
         level !== undefined ? (
-          <Heading level={level} className="oa-entry__title">
+          <Heading
+            level={level}
+            className="oa-entry__title"
+            field={fieldMark(input, 'evidence', entry.id, 'title')}
+          >
             {titleText}
           </Heading>
         ) : (
-          <p className="oa-entry__title">{titleText}</p>
+          <p className="oa-entry__title" {...fieldMark(input, 'evidence', entry.id, 'title')}>
+            {titleText}
+          </p>
         )
       ) : null}
       {metric ? <p className="oa-entry__figure">{metric}</p> : null}
       {present(words) ? (
-        <RichText source={words} className="oa-entry__words" input={input} />
+        <RichText
+          source={words}
+          className="oa-entry__words"
+          input={input}
+          field={fieldMark(input, 'evidence', entry.id, 'statement')}
+        />
       ) : null}
       <Credit
         className="oa-entry__facts"
         parts={[
-          people?.length ? formatNames(people, ctx) : undefined,
+          people(entry, ctx),
           entry.source ? (
-            <MaybeLink key="source" url={entry.source.url} ctx={ctx}>
-              {entry.source.name}
-            </MaybeLink>
+            <Mark key="source" input={input} at={['evidence', entry.id, 'source', 'name']}>
+              <MaybeLink url={entry.source.url} ctx={ctx}>
+                {entry.source.name}
+              </MaybeLink>
+            </Mark>
           ) : undefined,
-          entry.source?.role,
-          entry.venue,
-          entry.publication,
-          entry.organization,
-          entry.number,
+          own(entry, ctx, 'source.role', entry.source?.role),
+          own(entry, ctx, 'venue', entry.venue),
+          own(entry, ctx, 'publication', entry.publication),
+          own(entry, ctx, 'organization', entry.organization),
+          own(entry, ctx, 'number', entry.number),
           entry.status !== undefined ? (
             <Ui key="status" ctx={ctx}>
               {PATENT_STATUSES[entry.status]}
             </Ui>
           ) : undefined,
-          entry.assignee,
-          shownPlace(entry.locationLabel) ?? shownPlace(entry.location),
+          own(entry, ctx, 'assignee', entry.assignee),
+          shownPlace(entry.locationLabel) !== undefined
+            ? own(entry, ctx, 'locationLabel', shownPlace(entry.locationLabel))
+            : own(entry, ctx, 'location', shownPlace(entry.location)),
           date !== undefined ? <DateText key="date" raw={date} ctx={ctx} /> : undefined,
-          ...(entry.awards ?? []),
+          ...(entry.awards ?? []).map((award, index) => own(entry, ctx, `awards.${index}`, award)),
         ]}
       />
       {present(entry.description) ? (
-        <RichText source={entry.description} className="oa-entry__more" input={input} />
+        <RichText
+          source={entry.description}
+          className="oa-entry__more"
+          input={input}
+          field={fieldMark(input, 'evidence', entry.id, 'description')}
+        />
       ) : null}
       {entry.highlights?.length ? (
         <p className="oa-entry__more">
-          {entry.highlights.map((highlight) => `${highlight.label} ${highlight.sub}`).join(', ')}
+          {input.marks
+            ? entry.highlights.map((highlight, index) => (
+                <Fragment key={index}>
+                  {index > 0 ? ', ' : null}
+                  <Mark input={input} item={['evidence', entry.id, 'highlights', index]}>
+                    <Mark input={input} at={['evidence', entry.id, 'highlights', index, 'label']}>
+                      {highlight.label}
+                    </Mark>{' '}
+                    <Mark input={input} at={['evidence', entry.id, 'highlights', index, 'sub']}>
+                      {highlight.sub}
+                    </Mark>
+                  </Mark>
+                </Fragment>
+              ))
+            : entry.highlights.map((highlight) => `${highlight.label} ${highlight.sub}`).join(', ')}
         </p>
       ) : null}
     </li>

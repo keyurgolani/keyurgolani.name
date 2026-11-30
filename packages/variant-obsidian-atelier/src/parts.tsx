@@ -1,4 +1,7 @@
+import { Fragment, type ReactNode } from 'react';
 import type { Period, Work } from '@portfolio/schema';
+import { Mark, type MarkInput } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { mediumLabel, present } from './model';
 
@@ -100,4 +103,54 @@ export function addressOf(url: string): string {
 export function numbers(first: number, last = first): string {
   if (last <= first) return `No. ${first}`;
   return last === first + 1 ? `Nos. ${first} and ${last}` : `Nos. ${first} to ${last}`;
+}
+
+/**
+ * Fields joined into one run of text (`a, b`): in a public render the very string `join` gives,
+ * in a preview one each part in its field's Mark, the separator between (Studio's click to edit).
+ */
+export function Joined({
+  input,
+  parts,
+  separator,
+}: {
+  input: MarkInput;
+  parts: ReadonlyArray<readonly [text: string | undefined, at: readonly AddressSegment[]]>;
+  separator: string;
+}): ReactNode {
+  const shown = parts.filter((part): part is readonly [string, readonly AddressSegment[]] =>
+    present(part[0]),
+  );
+  if (!input.marks) return shown.map(([text]) => text).join(separator);
+  return shown.map(([text, at], index) => (
+    <Fragment key={index}>
+      {index > 0 ? separator : null}
+      <Mark input={input} at={at}>
+        {text}
+      </Mark>
+    </Fragment>
+  ));
+}
+
+/** A field after a separator (`, field`): one string in a public render, the field in its Mark in a preview one. */
+export function After({
+  input,
+  separator,
+  text,
+  at,
+}: {
+  input: MarkInput;
+  separator: string;
+  text: string;
+  at: readonly AddressSegment[];
+}): ReactNode {
+  if (!input.marks) return `${separator}${text}`;
+  return (
+    <>
+      {separator}
+      <Mark input={input} at={at}>
+        {text}
+      </Mark>
+    </>
+  );
 }

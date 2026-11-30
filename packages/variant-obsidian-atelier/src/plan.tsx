@@ -1,6 +1,7 @@
 import { Children, type ComponentType, type ReactNode } from 'react';
 import type { OutlineSection } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { addressFor, itemMark, markProps } from '@portfolio/kit';
 import type { AtelierModel } from './model';
 import { destination, type DestinationId } from './navigation';
 import { homeHref, numbers, ownId, Words } from './parts';
@@ -17,6 +18,8 @@ type LinkComponent = ComponentType<{
   href: string;
   className?: string;
   lang?: string;
+  /** Its text's field address in a preview render; null in a public one. */
+  field?: string | null;
   children: ReactNode;
 }>;
 
@@ -24,15 +27,17 @@ function Plain({
   href,
   className,
   lang,
+  field = null,
   children,
 }: {
   href: string;
   className?: string;
   lang?: string;
+  field?: string | null;
   children: ReactNode;
 }) {
   return (
-    <a href={href} className={className} lang={lang}>
+    <a href={href} className={className} lang={lang} {...markProps(field)}>
       {children}
     </a>
   );
@@ -77,11 +82,16 @@ export function Plan({
     ? model.outline.sections.find(({ id }) => id === model.exit!.id)
     : undefined;
   const exit = model.exit ? (
-    <li key="exit" className="oa-plan__room">
+    <li
+      key="exit"
+      className="oa-plan__room"
+      {...(exitEntry?.title ? itemMark(input, 'sections', model.exit.id) : {})}
+    >
       <Link
         className="oa-plan__name"
         href={exitEntry?.href ?? homeHref(input, `${input.ids.prefix}${model.exit.id}`)}
         lang={exitEntry?.title ? exitEntry.lang : undefined}
+        field={exitEntry?.title ? addressFor(input, 'sections', model.exit.id, 'title') : null}
       >
         {exitEntry?.title ?? <Words input={input}>Last word</Words>}
       </Link>
@@ -117,8 +127,12 @@ export function Plan({
           {shown.length > 0 ? (
             <ul className="oa-plan__doors" role="list">
               {shown.map((section) => (
-                <li key={section.id}>
-                  <Link href={section.href!} lang={section.lang}>
+                <li key={section.id} {...itemMark(input, 'sections', section.id)}>
+                  <Link
+                    href={section.href!}
+                    lang={section.lang}
+                    field={addressFor(input, 'sections', section.id, 'title')}
+                  >
                     {section.title}
                   </Link>
                 </li>
@@ -142,12 +156,17 @@ export function Plan({
           </Link>
         </li>
         {model.rooms.map((room) => (
-          <li key={room.work.id} className="oa-plan__room">
+          <li
+            key={room.work.id}
+            className="oa-plan__room"
+            {...itemMark(input, 'works', room.work.id)}
+          >
             {/* The work first, the room second: the plan names what's in each room. */}
             <Link
               className="oa-plan__name"
               href={homeHref(input, room.anchor)}
               lang={room.work.lang}
+              field={addressFor(input, 'works', room.work.id, 'title')}
             >
               {room.work.title}
             </Link>
@@ -174,8 +193,12 @@ export function Plan({
             {collection.length > 0 ? (
               <ul className="oa-plan__doors" role="list">
                 {collection.map((section) => (
-                  <li key={section.id}>
-                    <Link href={section.href!} lang={section.lang}>
+                  <li key={section.id} {...itemMark(input, 'sections', section.id)}>
+                    <Link
+                      href={section.href!}
+                      lang={section.lang}
+                      field={addressFor(input, 'sections', section.id, 'title')}
+                    >
                       {section.title}
                     </Link>
                   </li>
@@ -193,8 +216,12 @@ export function Plan({
             {reading.length > 0 ? (
               <ul className="oa-plan__doors" role="list">
                 {reading.map((section) => (
-                  <li key={section.id}>
-                    <Link href={section.href!} lang={section.lang}>
+                  <li key={section.id} {...itemMark(input, 'sections', section.id)}>
+                    <Link
+                      href={section.href!}
+                      lang={section.lang}
+                      field={addressFor(input, 'sections', section.id, 'title')}
+                    >
                       {section.title}
                     </Link>
                   </li>
