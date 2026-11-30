@@ -13,5 +13,4 @@ export const MARKS_PENDING: ReadonlySet<string> = new Set([
   'pull-request',
   'schematic',
   'singular',
-  'terra-field',
 ]);

@@ -1,6 +1,7 @@
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { chromeIds, type HomeModel } from '../model';
-import { Breakable, Words } from '../parts';
+import { fieldMark } from '@portfolio/kit';
+import { Breakable, entryMarks, Words } from '../parts';
 import { destinationHref } from './masthead';
 
 // Field notes: the page's one index, a modal <dialog> that drops from the
@@ -62,7 +63,7 @@ export function FieldNotes({
                 ) : null}
                 {contact && footer.email ? ' ' : null}
                 {footer.email ? (
-                  <a href={footer.email.href}>
+                  <a href={footer.email.href} {...fieldMark(input, 'identity', 'email')}>
                     <Breakable text={footer.email.text} />
                   </a>
                 ) : null}
@@ -97,8 +98,13 @@ export function FieldNotes({
                       {destination.sections
                         .filter((entry) => entry.title && entry.href)
                         .map((entry) => (
-                          <li key={entry.id}>
-                            <a href={entry.href} lang={entry.lang} dir={entry.dir}>
+                          <li key={entry.id} {...entryMarks(input, entry.id, entry.title).item}>
+                            <a
+                              href={entry.href}
+                              lang={entry.lang}
+                              dir={entry.dir}
+                              {...entryMarks(input, entry.id, entry.title).text}
+                            >
                               {entry.title}
                             </a>
                           </li>

@@ -1,6 +1,7 @@
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import type { DestinationId } from '@portfolio/kit/sections';
 import { chromeIds, hasNotes, type HomeModel } from '../model';
+import { fieldMark } from '@portfolio/kit';
 import { NotesButton } from './notes-button';
 
 // The axial masthead: a 1fr auto 1fr grid on the field's ground, the name
@@ -70,7 +71,13 @@ export function Masthead({
       <nav className="tf-page" aria-label="Site">
         <div className="tf-mast__row">
           <div className="tf-mast__start">{list(primary.slice(0, split))}</div>
-          <a className="tf-mast__name tf-title" href={navigation.name.href}>
+          <a
+            className="tf-mast__name tf-title"
+            href={navigation.name.href}
+            {...(navigation.name.label === input.portfolio.identity.name
+              ? fieldMark(input, 'identity', 'name')
+              : {})}
+          >
             {navigation.name.label}
           </a>
           <div className="tf-mast__end">

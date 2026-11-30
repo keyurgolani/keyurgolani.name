@@ -3,6 +3,7 @@ import type { Section } from '@portfolio/schema';
 import { Heading, type SectionFrameProps } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { countOf, said } from './model';
+import { fieldMark } from '@portfolio/kit';
 import { Words } from './parts';
 
 // The frame every section renders in inside a field: the section's own
@@ -46,7 +47,9 @@ export function SectionHead({
   if (echoed && title !== undefined && subtitle === undefined)
     return (
       <Heading level={props.level} className="tf-sr">
-        <span id={headId(props.frame)}>{title}</span>
+        <span id={headId(props.frame)} {...fieldMark(input, 'sections', props.section.id, 'title')}>
+          {title}
+        </span>
       </Heading>
     );
   const count = countOf(props.section, input);
@@ -55,7 +58,12 @@ export function SectionHead({
       <div className="tf-sechead__line">
         {title !== undefined ? (
           <Heading level={props.level} className="tf-title tf-sechead__title">
-            <span id={headId(props.frame)}>{title}</span>
+            <span
+              id={headId(props.frame)}
+              {...fieldMark(input, 'sections', props.section.id, 'title')}
+            >
+              {title}
+            </span>
           </Heading>
         ) : null}
         {count && count.n > 1 ? (
@@ -64,7 +72,14 @@ export function SectionHead({
           </p>
         ) : null}
       </div>
-      {subtitle !== undefined ? <p className="tf-sechead__sub tf-caption">{subtitle}</p> : null}
+      {subtitle !== undefined ? (
+        <p
+          className="tf-sechead__sub tf-caption"
+          {...fieldMark(input, 'sections', props.section.id, 'subtitle')}
+        >
+          {subtitle}
+        </p>
+      ) : null}
     </header>
   );
 }
@@ -92,7 +107,12 @@ function Fold({
     <details className="tf-fold" data-record="">
       <summary className="tf-fold__summary">
         <Heading level={props.level} className="tf-title tf-sechead__title">
-          <span id={headId(props.frame)}>{title}</span>
+          <span
+            id={headId(props.frame)}
+            {...fieldMark(input, 'sections', props.section.id, 'title')}
+          >
+            {title}
+          </span>
         </Heading>
         {count && count.n > 0 ? (
           // Closed, the count is all the summary says of what's inside, so one shows too.
@@ -103,7 +123,14 @@ function Fold({
         ) : null}
       </summary>
       <div className="tf-fold__body">
-        {subtitle !== undefined ? <p className="tf-sechead__sub tf-caption">{subtitle}</p> : null}
+        {subtitle !== undefined ? (
+          <p
+            className="tf-sechead__sub tf-caption"
+            {...fieldMark(input, 'sections', props.section.id, 'subtitle')}
+          >
+            {subtitle}
+          </p>
+        ) : null}
         {props.children}
       </div>
     </details>

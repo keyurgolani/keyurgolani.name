@@ -1,8 +1,7 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { Work } from '@portfolio/schema';
 import {
   DateText,
-  formatNames,
   Heading,
   MediaFigure,
   PeriodText,
@@ -20,7 +19,8 @@ import { Footer } from './chrome/footer';
 import { Marker } from './chrome/marker';
 import { Masthead } from './chrome/masthead';
 import { caseModel, chromeIds, MEDIUM_WORDS, said, type CaseModel, type CasePart } from './model';
-import { linkText, Links, NoScriptMark, Words } from './parts';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
+import { entryMarks, linkMarks, linkText, Links, marked, NoScriptMark, Words } from './parts';
 import { renderersFor } from './renderers';
 import { closeFrame } from './renderers/contact';
 import { CitedRecords } from './renderers/evidence';
@@ -55,7 +55,12 @@ function Crumb({ work, model, ctx }: { work: Work; model: CaseModel; ctx: Render
   return (
     <p className="tf-kicker tf-label tf-crumb">
       {model.place ? (
-        <a href={model.place.href} lang={model.place.lang}>
+        <a
+          href={model.place.href}
+          lang={model.place.lang}
+          {...entryMarks(ctx.input, model.place.id, model.place.label).text}
+          {...entryMarks(ctx.input, model.place.id, model.place.label).item}
+        >
           {model.place.label}
         </a>
       ) : null}
@@ -79,20 +84,31 @@ function Facts({ work, model, ctx }: { work: Work; model: CaseModel; ctx: Render
   const { input } = ctx;
   const medium = MEDIUM_WORDS[work.medium];
   const links = [
-    ...(work.links ?? []).map((link) => ({ url: link.url, text: linkText(link) })),
+    ...(work.links ?? []).map((link, index) => ({
+      url: link.url,
+      text: linkText(link),
+      marks: linkMarks(input, link, ['works', work.id, 'links', index]),
+    })),
     ...(work.url ? [{ url: work.url, text: 'Project site' }] : []),
   ];
   const outcomes = model.parts.some((part) => part.key === 'outcomes');
   const highlights = (work.highlights ?? []).filter(present);
   const rows: [string, ReactNode][] = [
-    ...(said(work.role) ? ([['Role', work.role]] as [string, ReactNode][]) : []),
+    ...(said(work.role)
+      ? ([['Role', marked(input, work.role, 'works', work.id, 'role')]] as [string, ReactNode][])
+      : []),
     ...(work.period
       ? ([['Period', <PeriodText key="p" period={work.period} ctx={ctx} />]] as [
           string,
           ReactNode,
         ][])
       : []),
-    ...(said(work.organization) ? ([['With', work.organization]] as [string, ReactNode][]) : []),
+    ...(said(work.organization)
+      ? ([['With', marked(input, work.organization, 'works', work.id, 'organization')]] as [
+          string,
+          ReactNode,
+        ][])
+      : []),
     ...(medium
       ? ([
           [
@@ -104,16 +120,29 @@ function Facts({ work, model, ctx }: { work: Work; model: CaseModel; ctx: Render
         ] as [string, ReactNode][])
       : []),
     ...(work.tools?.length
-      ? ([['Tools', formatNames(work.tools, ctx)]] as [string, ReactNode][])
+      ? ([
+          [
+            'Tools',
+            <MarkedList
+              key="t"
+              input={input}
+              ctx={ctx}
+              names={work.tools.map((tool, index) => ({
+                text: tool,
+                at: ['works', work.id, 'tools', index],
+              }))}
+            />,
+          ],
+        ] as [string, ReactNode][])
       : []),
     ...(model.awards.length > 0
       ? ([
           [
             'Recognition',
             model.awards.map((award, index) => (
-              <span key={award.id} lang={award.lang}>
+              <span key={award.id} lang={award.lang} {...itemMark(input, 'evidence', award.id)}>
                 {index > 0 ? '; ' : null}
-                {award.title}
+                {marked(input, award.title, 'evidence', award.id, 'title')}
                 {award.receivedAt ? (
                   <>
                     {', '}
@@ -126,7 +155,24 @@ function Facts({ work, model, ctx }: { work: Work; model: CaseModel; ctx: Render
         ] as [string, ReactNode][])
       : []),
     ...(!outcomes && highlights.length > 0
-      ? ([['Highlights', highlights.join('; ')]] as [string, ReactNode][])
+      ? ([
+          [
+            'Highlights',
+            input.marks
+              ? (work.highlights ?? [])
+                  .map((text, index) => ({ text, index }))
+                  .filter(({ text }) => present(text))
+                  .map(({ text, index }, shown) => (
+                    <Fragment key={index}>
+                      {shown > 0 ? '; ' : null}
+                      <Mark input={input} at={['works', work.id, 'highlights', index]}>
+                        {text}
+                      </Mark>
+                    </Fragment>
+                  ))
+              : highlights.join('; '),
+          ],
+        ] as [string, ReactNode][])
       : []),
     ...(links.length > 0
       ? ([['Links', <Links key="l" links={links} input={input} />]] as [string, ReactNode][])
@@ -169,25 +215,75 @@ function PartBody({
   const study = work.caseStudy;
   switch (part.key) {
     case 'overview':
-      return <RichText source={work.description!} className="tf-casepart__lead" input={input} />;
+      return (
+        <RichText
+          source={work.description!}
+          className="tf-casepart__lead"
+          input={input}
+          field={fieldMark(input, 'works', work.id, 'description')}
+        />
+      );
     case 'decisions':
       return (
         <ol className="tf-decisions" role="list">
           {(study.decisions ?? []).map((decision, index) => (
-            <li key={index} className="tf-decision">
+            <li
+              key={index}
+              className="tf-decision"
+              {...itemMark(input, 'works', work.id, 'caseStudy', 'decisions', index)}
+            >
               <span className="tf-decision__no tf-num" aria-hidden="true">
                 {index + 1}
               </span>
               <Heading level={ctx.itemLevel} className="tf-title tf-decision__title">
-                <RichText source={decision.decision} inline input={input} />
+                <RichText
+                  source={decision.decision}
+                  inline
+                  input={input}
+                  field={fieldMark(
+                    input,
+                    'works',
+                    work.id,
+                    'caseStudy',
+                    'decisions',
+                    index,
+                    'decision',
+                  )}
+                />
               </Heading>
               {said(decision.rationale) ? (
-                <RichText source={decision.rationale} className="tf-compact" input={input} />
+                <RichText
+                  source={decision.rationale}
+                  className="tf-compact"
+                  input={input}
+                  field={fieldMark(
+                    input,
+                    'works',
+                    work.id,
+                    'caseStudy',
+                    'decisions',
+                    index,
+                    'rationale',
+                  )}
+                />
               ) : null}
               {said(decision.alternatives) ? (
                 <p className="tf-compact tf-muted tf-decision__alt">
                   <Words lang={ctx.uiLang}>Considered instead:</Words>{' '}
-                  <RichText source={decision.alternatives} inline input={input} />
+                  <RichText
+                    source={decision.alternatives}
+                    inline
+                    input={input}
+                    field={fieldMark(
+                      input,
+                      'works',
+                      work.id,
+                      'caseStudy',
+                      'decisions',
+                      index,
+                      'alternatives',
+                    )}
+                  />
                 </p>
               ) : null}
             </li>
@@ -197,7 +293,13 @@ function PartBody({
     case 'evidence':
       return (
         <>
-          {said(study.evidence) ? <RichText source={study.evidence} input={input} /> : null}
+          {said(study.evidence) ? (
+            <RichText
+              source={study.evidence}
+              input={input}
+              field={fieldMark(input, 'works', work.id, 'caseStudy', 'evidence')}
+            />
+          ) : null}
           {model.cited.length > 0 ? <CitedRecords records={model.cited} ctx={ctx} /> : null}
         </>
       );
@@ -205,21 +307,43 @@ function PartBody({
       const highlights = (work.highlights ?? []).filter(present);
       return (
         <>
-          <RichText source={study.outcomes!} input={input} />
+          <RichText
+            source={study.outcomes!}
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'caseStudy', 'outcomes')}
+          />
           {highlights.length > 0 ? (
             <ul className="tf-ruled tf-compact" role="list">
-              {highlights.map((item, index) => (
-                <li key={index}>{item}</li>
-              ))}
+              {(work.highlights ?? [])
+                .map((item, which) => ({ item, which }))
+                .filter(({ item }) => present(item))
+                .map(({ item, which }, index) => (
+                  <li key={index} {...fieldMark(input, 'works', work.id, 'highlights', which)}>
+                    {item}
+                  </li>
+                ))}
             </ul>
           ) : null}
         </>
       );
     }
     case 'reflection':
-      return <RichText source={study.reflection!} className="tf-quote" input={input} />;
+      return (
+        <RichText
+          source={study.reflection!}
+          className="tf-quote"
+          input={input}
+          field={fieldMark(input, 'works', work.id, 'caseStudy', 'reflection')}
+        />
+      );
     default:
-      return <RichText source={study[part.key]!} input={input} />;
+      return (
+        <RichText
+          source={study[part.key]!}
+          input={input}
+          field={fieldMark(input, 'works', work.id, 'caseStudy', part.key)}
+        />
+      );
   }
 }
 
@@ -236,11 +360,22 @@ function Onward({ model, ctx, works }: { model: CaseModel; ctx: RenderContext; w
           <h2 className="tf-label tf-kicker" id={ids.caseNext}>
             <Words lang={ctx.uiLang}>Next case study</Words>
           </h2>
-          <p className="tf-headline tf-casenext__title" lang={onward.next.lang}>
-            <a href={onward.next.href}>{onward.next.title}</a>
+          <p
+            className="tf-headline tf-casenext__title"
+            lang={onward.next.lang}
+            {...itemMark(input, 'works', onward.next.id)}
+          >
+            <a href={onward.next.href} {...fieldMark(input, 'works', onward.next.id, 'title')}>
+              {onward.next.title}
+            </a>
           </p>
           {onward.work && said(onward.work.summary) ? (
-            <RichText source={onward.work.summary} className="tf-compact" input={input} />
+            <RichText
+              source={onward.work.summary}
+              className="tf-compact"
+              input={input}
+              field={fieldMark(input, 'works', onward.work.id, 'summary')}
+            />
           ) : null}
         </div>
         {cover && cover.image.state === 'ready' ? (
@@ -274,7 +409,11 @@ function Onward({ model, ctx, works }: { model: CaseModel; ctx: RenderContext; w
         </h2>
       </div>
       {related ? (
-        <article className="tf-plate tf-casenext__related" lang={related.lang}>
+        <article
+          className="tf-plate tf-casenext__related"
+          lang={related.lang}
+          {...(related.of ? itemMark(input, 'works', related.of.id) : {})}
+        >
           <div className="tf-plate__cap">
             {related.terms.length > 0 ? (
               <p className="tf-label tf-kicker">
@@ -288,10 +427,22 @@ function Onward({ model, ctx, works }: { model: CaseModel; ctx: RenderContext; w
               </p>
             ) : null}
             <Heading level={ctx.itemLevel} className="tf-title tf-plate__title">
-              <a href={related.href}>{related.title}</a>
+              <a
+                href={related.href}
+                {...(related.of && related.title === related.of.title
+                  ? fieldMark(input, 'works', related.of.id, 'title')
+                  : {})}
+              >
+                {related.title}
+              </a>
             </Heading>
             {related.of && said(related.of.summary) ? (
-              <RichText source={related.of.summary} className="tf-compact" input={input} />
+              <RichText
+                source={related.of.summary}
+                className="tf-compact"
+                input={input}
+                field={fieldMark(input, 'works', related.of.id, 'summary')}
+              />
             ) : null}
           </div>
           {cover && cover.image.state === 'ready' ? (
@@ -331,11 +482,20 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           <div className="tf-page" data-ui-surface={home.quiet ? undefined : 'accent'}>
             <div className="tf-hero__inner">
               <Crumb work={work} model={model} ctx={ctx} />
-              <h1 className="tf-display tf-hero__line" id={ids.caseTitle}>
+              <h1
+                className="tf-display tf-hero__line"
+                id={ids.caseTitle}
+                {...fieldMark(input, 'works', work.id, 'title')}
+              >
                 {work.title}
               </h1>
               {said(work.summary) ? (
-                <RichText source={work.summary} className="tf-hero__lede" input={input} />
+                <RichText
+                  source={work.summary}
+                  className="tf-hero__lede"
+                  input={input}
+                  field={fieldMark(input, 'works', work.id, 'summary')}
+                />
               ) : null}
             </div>
           </div>
