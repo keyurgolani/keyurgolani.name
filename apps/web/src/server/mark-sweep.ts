@@ -285,9 +285,14 @@ const gives = (items: readonly string[], { address, record }: Needed) =>
 
 const clip = (text: string) => (text.length > 60 ? `${text.slice(0, 57)}…` : text);
 
-/** A value's first sentence: up to its first full stop, question or exclamation mark before a space, closing Markdown or quotes between. */
+/**
+ * A value's first sentence: up to its first full stop, question or exclamation mark (Latin,
+ * Arabic or Devanagari) before a space, closing Markdown or quotes between, or its first CJK stop,
+ * as the compositions cut it.
+ */
 const firstSentence = (text: string) =>
-  /^[\s\S]*?[.!?](?=[*_~`"'\u2019\u201d)\]]*(?:\s|$))/.exec(text.trim())?.[0] ?? text;
+  /^[\s\S]*?(?:[.!?؟۔।](?=[*_~`"'\u2019\u201d)\]]*(?:\s|$))|[。！？])/u.exec(text.trim())?.[0] ??
+  text;
 
 /** What's wrong with a page's markers against the authored strings it might show. */
 export function markProblems(

@@ -359,6 +359,11 @@ test("mismatch: a marker whose whole text starts its field's value holds it, so 
     held('Hi.', at('practice.thesis', 'Hi. I make failure legible, at length.')),
     [],
   );
+  // A sentence ends where the composition's own first sentence ends it: a CJK stop, with no space after.
+  assert.deepEqual(
+    held('これは日本語の文です。', at('practice.thesis', 'これは日本語の文です。二つ目の文です。')),
+    [],
+  );
 });
 
 test("verbatim: a marker of one text run that isn't its field's value word for word is flagged, unless the kit marks it derived; show waits for the reload there (the review's I3)", () => {
