@@ -24,7 +24,7 @@
     "lint": "eslint --max-warnings=0 .",
     "typecheck": "pnpm -r typecheck && tsc -p tests --noEmit",
     "test": "pnpm -r test && pnpm test:scripts && pnpm test:quality && pnpm test:catalog-plan && pnpm test:variants-plan",
-    "test:scripts": "node --test 'ci/**/*.test.mjs' 'skills/**/*.test.mjs' 'tests/harness/**/*.test.mjs' 'tests/quality/**/*.test.mjs'",
+    "test:scripts": "node --test 'ci/**/*.test.mjs' 'skills/**/*.test.mjs' 'tests/harness/**/*.test.mjs' 'tests/quality/**/*.test.mjs' 'tests/external-variant/**/*.test.mjs'",
     "test:quality": "tsx --test 'tests/quality/**/*.test.ts'",
     "test:catalog-plan": "tsx --test 'tests/catalog/**/*.test.ts'",
     "test:variants-plan": "tsx --test 'tests/variants/**/*.test.ts'",
