@@ -18,7 +18,7 @@ import type { MintRequest } from './grant-session';
 import type { ToFramePayload } from '~/preview/protocol';
 import { PHONE_STUDIO, useMatchesMedia } from '../split/studio-split';
 import { AppearanceControls } from './appearance-controls';
-import { PreviewSurface, type PreviewSurfaceHandle } from './preview-surface';
+import { PreviewSurface, type EditBridge, type PreviewSurfaceHandle } from './preview-surface';
 
 // /studio/preview's client part (#7, Slice 4, items 1 and 4): the controls,
 // before the frame in tab order and never over it, then one PreviewSurface.
@@ -110,6 +110,8 @@ export interface StudioPreviewProps {
     /** The task that lists them, when it isn't the workspace's own: "Content". */
     readonly problemsIn?: string;
   };
+  /** In the split, click to edit's bridge (Studio v1.1, §5.4.2), passed to the frame. */
+  readonly edit?: EditBridge;
 }
 
 type Environment = MintRequest['environment'];
@@ -156,6 +158,7 @@ export function StudioPreview({
   inPlace = null,
   lead,
   view,
+  edit,
 }: StudioPreviewProps) {
   const split = layout === 'split';
   const ids = useId();
@@ -244,6 +247,7 @@ export function StudioPreview({
     return (
       <PreviewSurface
         handle={first}
+        {...(edit ? { edit } : {})}
         name={lead ?? 'Preview'}
         csrfToken={csrfToken}
         request={request}

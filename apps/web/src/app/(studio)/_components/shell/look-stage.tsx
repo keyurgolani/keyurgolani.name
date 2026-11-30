@@ -9,6 +9,7 @@ import {
   type CompareMode,
   type CompareSelection,
 } from '~/lib/studio/compare';
+import type { EditBridge } from '../preview/preview-surface';
 import type { StudioPreviewProps } from '../preview/studio-preview';
 import { CompareBar, CompareFlip, CompareGrid, CompareSide, CompareWipe } from '../split/compare';
 import { ignoreScale, type LookState, type PreviewSetup } from './use-look-state';
@@ -84,6 +85,8 @@ export interface LookStageProps {
   readonly showProblems?: { readonly run: () => void; readonly in?: 'Content' } | undefined;
   /** Called each time the main frame settles after a load. */
   readonly onSettled?: () => void;
+  /** Click to edit's bridge (Studio v1.1, §5.4.2), for the single frame alone, never Compare's. */
+  readonly edit?: EditBridge | undefined;
 }
 
 export function LookStage({
@@ -93,6 +96,7 @@ export function LookStage({
   preview,
   showProblems,
   onSettled,
+  edit,
 }: LookStageProps) {
   const {
     choice,
@@ -130,7 +134,13 @@ export function LookStage({
       shown = null,
       lead,
       still = false,
-    }: { shown?: CompareSelection | null; lead?: string; still?: boolean } = {},
+      edit: bridge,
+    }: {
+      shown?: CompareSelection | null;
+      lead?: string;
+      still?: boolean;
+      edit?: EditBridge | undefined;
+    } = {},
   ) => (
     <LazyPreview
       csrfToken={csrfToken}
@@ -150,6 +160,7 @@ export function LookStage({
       }
       inPlace={shown ? inPlaceAppearance(catalog, shown) : inPlace}
       {...(lead ? { lead } : {})}
+      {...(bridge ? { edit: bridge } : {})}
       view={{
         viewportId,
         motion: still ? 'reduce' : frameMotion,
@@ -231,5 +242,5 @@ export function LookStage({
         )}
       </div>
     ) : null;
-  return compareStage ?? stageFrame(phone ? 'fill' : 'contain');
+  return compareStage ?? stageFrame(phone ? 'fill' : 'contain', { edit });
 }

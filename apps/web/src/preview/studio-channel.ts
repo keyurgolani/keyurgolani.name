@@ -1,4 +1,5 @@
 import {
+  BOXES_PER_SECOND,
   DROP_REASONS,
   envelope,
   NAVIGATED_PER_SECOND,
@@ -45,6 +46,12 @@ export interface StudioChannelEvents {
   readonly rect?: (payload: ToStudioPayload<'rect'>) => void;
   readonly navigated?: (payload: ToStudioPayload<'navigated'>) => void;
   readonly scrolled?: (payload: ToStudioPayload<'scrolled'>) => void;
+  /** In edit mode, a piece the reader picked (Studio v1.1, §5.4.2). */
+  readonly picked?: (payload: ToStudioPayload<'picked'>) => void;
+  /** In edit mode, the piece that took the keyboard's focus. */
+  readonly focused?: (payload: ToStudioPayload<'focused'>) => void;
+  /** The tracked piece's box, at most BOXES_PER_SECOND a second. */
+  readonly box?: (payload: ToStudioPayload<'box'>) => void;
   /** A handshake opened the channel (true), or a load, a reset, or close() closed it (false). */
   readonly connection?: (connected: boolean) => void;
 }
@@ -100,6 +107,7 @@ export function openStudioChannel(options: StudioChannelOptions): StudioChannel 
   /** When Studio last took each `scrolled` and `navigated`, within the last second. */
   const scrolledAt: number[] = [];
   const navigatedAt: number[] = [];
+  const boxedAt: number[] = [];
   /** Whether one more message fits `times`' rate of `limit` a second, which it then counts. */
   const within = (times: number[], limit: number) => {
     const at = now();
@@ -184,6 +192,13 @@ export function openStudioChannel(options: StudioChannelOptions): StudioChannel 
       case 'scrolled':
         if (!within(scrolledAt, SCROLLED_PER_SECOND)) return drop('rate', 'scrolled');
         return on.scrolled?.(message.payload);
+      case 'picked':
+        return on.picked?.(message.payload);
+      case 'focused':
+        return on.focused?.(message.payload);
+      case 'box':
+        if (!within(boxedAt, BOXES_PER_SECOND)) return drop('rate', 'box');
+        return on.box?.(message.payload);
     }
   };
 
