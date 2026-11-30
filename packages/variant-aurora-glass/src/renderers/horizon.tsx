@@ -6,9 +6,10 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { openingHeading } from '../hero';
 import { backdropOf, contactLinks, linkLabel, ownerSkyOf, present } from '../model';
-import { Img, Out, ownId, readyImage, uiLang, Words } from '../parts';
+import { entryMarks, Img, Out, ownId, placementAt, readyImage, uiLang, Words } from '../parts';
 import { Pane } from '../surfaces/pane';
 
 // The horizon (brief §5.2, contact and the footer): the page ends on the
@@ -37,17 +38,27 @@ function Address({ email }: { email: string }) {
 export function ContactRenderer({ input }: SectionRendererProps<Of<'contact'>>) {
   const { identity, contact } = input.portfolio;
   const links = contactLinks(input);
+  // Where the links are: the contact record's, else the portfolio's.
+  const source = contact?.links?.length ? contact.links : input.portfolio.links;
+  const linkAt = (link: (typeof links)[number]) =>
+    source === contact?.links
+      ? (['contact', 'links', source.indexOf(link)] as const)
+      : (['links', source.indexOf(link)] as const);
   return (
     <>
       {present(identity.email) ? (
         <p className="ag-call__mail" data-type-role="headline">
-          <a href={`mailto:${identity.email.trim()}`}>
+          <a href={`mailto:${identity.email.trim()}`} {...fieldMark(input, 'identity', 'email')}>
             <Address email={identity.email.trim()} />
           </a>
         </p>
       ) : null}
       {present(contact?.message) ? (
-        <p className="ag-call__note" data-type-role="body">
+        <p
+          className="ag-call__note"
+          data-type-role="body"
+          {...fieldMark(input, 'contact', 'message')}
+        >
           {contact.message}
         </p>
       ) : null}
@@ -56,8 +67,13 @@ export function ContactRenderer({ input }: SectionRendererProps<Of<'contact'>>) 
           {links.map((link) => {
             const href = hrefFor(link.url, input);
             return (
-              <li key={link.url}>
-                <a className="ag-call__link" href={href} data-type-role="label">
+              <li key={link.url} {...itemMark(input, ...linkAt(link))}>
+                <a
+                  className="ag-call__link"
+                  href={href}
+                  data-type-role="label"
+                  {...(present(link.label) ? fieldMark(input, ...linkAt(link), 'label') : {})}
+                >
                   {linkLabel(link)}
                   <Out href={href} />
                 </a>
@@ -74,7 +90,11 @@ export function CtaRenderer({ section, input }: SectionRendererProps<Of<'cta'>>)
   return (
     <>
       {present(section.description) ? (
-        <p className="ag-offer__text" data-type-role="body">
+        <p
+          className="ag-offer__text"
+          data-type-role="body"
+          {...fieldMark(input, 'sections', section.id, 'description')}
+        >
           {section.description}
         </p>
       ) : null}
@@ -85,6 +105,7 @@ export function CtaRenderer({ section, input }: SectionRendererProps<Of<'cta'>>)
               className="ag-btn"
               href={hrefFor(section.primaryAction.url, input)}
               data-type-role="label"
+              {...fieldMark(input, 'sections', section.id, 'primaryAction', 'label')}
             >
               {section.primaryAction.label}
               <Out href={section.primaryAction.url} />
@@ -95,6 +116,7 @@ export function CtaRenderer({ section, input }: SectionRendererProps<Of<'cta'>>)
               className="ag-link"
               href={hrefFor(section.secondaryAction.url, input)}
               data-type-role="label"
+              {...fieldMark(input, 'sections', section.id, 'secondaryAction', 'label')}
             >
               {section.secondaryAction.label}
               <Out href={section.secondaryAction.url} />
@@ -152,11 +174,24 @@ export function Footer({ input }: { input: VariantRenderInput }) {
   const top = onHome ? `#${openingHeading(input)}` : home;
   // The credit's section is on home: a case page links there, not to a fragment it doesn't hold.
   const sectionHref = (id: string) => `${onHome ? '' : home}#${input.ids.prefix}${id}`;
+  // The credit's caption is the placement's own where it has one, else the media's credit.
+  const captionMarks =
+    backdrop && present(backdrop.placement.caption)
+      ? {
+          ...fieldMark(input, ...placementAt(backdrop.work, backdrop.placement), 'caption'),
+          ...itemMark(input, 'works', backdrop.work.id),
+        }
+      : {};
+  const creditSection = backdrop
+    ? input.portfolio.sections.find((one) => one.id === backdrop.section.id)
+    : undefined;
   return (
     <footer className="ag-foot">
       <Pane className="ag-foot__pane">
         <p className="ag-foot__name" data-type-role="title">
-          <a href={top}>{outline.name}</a>
+          <a href={top} {...fieldMark(input, 'identity', 'name')}>
+            {outline.name}
+          </a>
         </p>
         {backdrop && placed ? (
           <p
@@ -166,13 +201,25 @@ export function Footer({ input }: { input: VariantRenderInput }) {
           >
             <Words lang={lang}>The sky is drawn over </Words>
             {present(caption) ? (
-              <span>{caption}</span>
+              <span {...captionMarks}>{caption}</span>
             ) : (
-              <span lang={backdrop.work.lang}>{backdrop.work.title}</span>
+              <span
+                lang={backdrop.work.lang}
+                {...itemMark(input, 'works', backdrop.work.id)}
+                {...fieldMark(input, 'works', backdrop.work.id, 'title')}
+              >
+                {backdrop.work.title}
+              </span>
             )}
             <Words lang={lang}>{backdrop.section.title ? ', from ' : ''}</Words>
             {backdrop.section.title ? (
-              <a href={sectionHref(backdrop.section.id)}>{backdrop.section.title}</a>
+              <a
+                href={sectionHref(backdrop.section.id)}
+                {...(creditSection ? entryMarks(input, creditSection, false).item : {})}
+                {...(creditSection ? entryMarks(input, creditSection, false).text : {})}
+              >
+                {backdrop.section.title}
+              </a>
             ) : null}
             <Words lang={lang}>.</Words>
           </p>
@@ -190,7 +237,10 @@ export function Footer({ input }: { input: VariantRenderInput }) {
         <p className="ag-foot__meta" data-type-role="caption">
           <span className="ag-num">
             {'© '}
-            {outline.year} {outline.name}
+            {outline.year}{' '}
+            <Mark input={input} at={['identity', 'name']}>
+              {outline.name}
+            </Mark>
           </span>
           <a href={top}>
             <Words lang={lang}>Back to the top</Words>

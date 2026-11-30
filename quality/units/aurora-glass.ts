@@ -59,3 +59,69 @@ export const contentRuled = [
       "Aurora files no photograph under tags: the Looking stage shows each one's caption and place.",
   },
 ];
+
+// The mark sweep's rulings (apps/web/src/server/mark-sweep-run.test.tsx): a short value the
+// composition's own words, a handle or a link's address repeat, unmarked, each on its page.
+const repeats = (on: string, field: string, reason: string) => ({
+  field,
+  kind: 'unmarked',
+  on,
+  reason,
+});
+/** One coincidence, ruled on each page it happens on. */
+const repeatsOn = (pages: readonly string[], field: string, reason: string) =>
+  pages.map((on) => repeats(on, field, reason));
+const BANDS =
+  "The capsule's, the bands' and the Index's destination words (Work, Writing, Record, About) are the composition's own words, which this value repeats.";
+const COUNTS =
+  "A fold's count ('3 talks', '2 publications', '3 episodes') is the composition's own words, which this value repeats.";
+const GITHUB =
+  "A GitHub section with no snapshot links 'On GitHub as' and the username, the composition's words over a handle, which this value repeats.";
+const OWN_WORDS =
+  "The composition's own words (the signature sheet's kicker, an episode's Listen link, the case's part heads and its fact sheet's medium word), which this value repeats.";
+export const marksRuled = [
+  ...repeatsOn(
+    [
+      'engineering /',
+      'engineering /work/shipyard',
+      'sparse /',
+      'writing /',
+      'writing /work/the-lending-library',
+      'sample /',
+      'sample /work/postmortem-template-kit',
+      'long-text /',
+    ],
+    'section(lede).title',
+    BANDS,
+  ),
+  ...repeatsOn(
+    ['engineering /', 'engineering /work/shipyard', 'long-text /'],
+    'section(works).title',
+    BANDS,
+  ),
+  repeats('long-text /', 'practice.skills.items', BANDS),
+  ...repeatsOn(['sample /', 'sample /work/postmortem-template-kit'], 'practice.skills.name', BANDS),
+  ...repeatsOn(['sample /', 'sample /work/postmortem-template-kit'], 'work(writing).tags', BANDS),
+  repeats('sample /', 'section(evidence).title', COUNTS),
+  repeats('writing /', 'section(works).title', COUNTS),
+  repeats('sample /', 'evidence(external-work).highlights.sub', COUNTS),
+  repeats('complete /', 'identity.name', GITHUB),
+  repeats('sample /', 'links.label', GITHUB),
+  repeats('sample /', 'section(github).title', GITHUB),
+  repeats('sample /', 'work(software).links.label', GITHUB),
+  repeats('hidden-canary /', 'section(chronology).title', OWN_WORDS),
+  repeats('sample /', 'evidence(external-work).buttonText', OWN_WORDS),
+  repeats('academic /work/canopy-drought-memory', 'section(practice).title', OWN_WORDS),
+  repeats('sample /work/postmortem-template-kit', 'section(works).title', OWN_WORDS),
+  repeats('sample /work/postmortem-template-kit', 'work(image-series).title', OWN_WORDS),
+  repeats(
+    'sample /',
+    'evidence(external-work).highlights.label',
+    "An episode's number, the work's own figure, which this short value repeats.",
+  ),
+  repeats(
+    'photography /',
+    'evidence(external-work).categories',
+    "A portal's foot shows its link's address where it has no label of its own, which this value repeats.",
+  ),
+];

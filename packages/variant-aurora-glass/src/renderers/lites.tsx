@@ -1,6 +1,7 @@
 import type { Evidence, Section } from '@portfolio/schema';
 import { recordAnchor } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { metricValue, plainInline, present } from '../model';
 import { Phrase } from '../parts';
 import { Lite, Lites } from '../surfaces/lites';
@@ -35,7 +36,12 @@ export function MetricLites({
         // description does, not as a caption of many short lines (the design review's 2).
         const sentence = statement !== undefined && statement.length > LABEL_LENGTH;
         return (
-          <Lite key={entry.id} id={recordAnchor(section, entry, input)} lang={entry.lang}>
+          <Lite
+            key={entry.id}
+            id={recordAnchor(section, entry, input)}
+            lang={entry.lang}
+            {...itemMark(input, 'evidence', entry.id)}
+          >
             <p className="ag-figure__value ag-num" data-type-role="headline">
               {value}
             </p>
@@ -43,21 +49,37 @@ export function MetricLites({
             <div className="ag-figure__words">
               {statement && !sentence ? (
                 <p className="ag-figure__caption" data-type-role="body">
-                  <Phrase source={entry.statement!} input={input} />
+                  <Phrase
+                    source={entry.statement!}
+                    input={input}
+                    field={fieldMark(input, 'evidence', entry.id, 'statement')}
+                  />
                 </p>
               ) : null}
               {sentence ? (
                 <p className="ag-figure__note" data-type-role="caption">
-                  <Phrase source={entry.statement!} input={input} />
+                  <Phrase
+                    source={entry.statement!}
+                    input={input}
+                    field={fieldMark(input, 'evidence', entry.id, 'statement')}
+                  />
                 </p>
               ) : null}
               {present(entry.description) ? (
                 <p className="ag-figure__note" data-type-role="caption">
-                  <Phrase source={entry.description} input={input} />
+                  <Phrase
+                    source={entry.description}
+                    input={input}
+                    field={fieldMark(input, 'evidence', entry.id, 'description')}
+                  />
                 </p>
               ) : null}
               {present(entry.source?.name) ? (
-                <p className="ag-figure__note" data-type-role="caption">
+                <p
+                  className="ag-figure__note"
+                  data-type-role="caption"
+                  {...fieldMark(input, 'evidence', entry.id, 'source', 'name')}
+                >
                   {entry.source.name}
                 </p>
               ) : null}

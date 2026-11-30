@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { formatNumber, headOf, itemCount, shownOrder, type Band } from '../model';
-import { ownId, uiLang, Words } from '../parts';
+import { bandMarks, entryMarks, ownId, uiLang, Words } from '../parts';
 
 // The Index (brief §5.2, step 4): destination rows, each band's word with
 // how many sections it holds, then its sections with the count of what each
@@ -95,6 +95,8 @@ export function IndexDialog({
                 className="ag-index__dest"
                 href={`${home}#${ownId(prefix, `band-${band.id}`)}`}
                 data-type-role="title"
+                {...bandMarks(input, band).item}
+                {...bandMarks(input, band).text}
               >
                 {band.word ? (
                   band.own ? (
@@ -114,8 +116,11 @@ export function IndexDialog({
                   const head = headOf(section);
                   const count = itemCount(section, input);
                   return (
-                    <li key={section.id}>
-                      <a href={`${home}#${prefix}${section.id}`}>
+                    <li key={section.id} {...entryMarks(input, section, head.own).item}>
+                      <a
+                        href={`${home}#${prefix}${section.id}`}
+                        {...entryMarks(input, section, head.own).text}
+                      >
                         {head.own ? <Words lang={lang}>{head.title}</Words> : head.title}
                       </a>
                       {count > 0 ? (

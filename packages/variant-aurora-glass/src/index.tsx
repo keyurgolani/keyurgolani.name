@@ -19,7 +19,7 @@ import {
   thesisSectionOf,
   type Band,
 } from './model';
-import { ownId, uiLang, Words } from './parts';
+import { bandMarks, entryMarks, ownId, uiLang, Words } from './parts';
 import { Footer, HorizonPhoto } from './renderers/horizon';
 import { Sky } from './sky';
 
@@ -47,15 +47,25 @@ function BandHead({ band, input }: { band: Band; input: VariantRenderInput }) {
   const titled = band.sections.filter((section) => !headOf(section).own);
   return (
     <header className="ag-lite ag-band__head">
-      <h2 className="ag-band__title" id={id} data-type-role="headline">
+      <h2
+        className="ag-band__title"
+        id={id}
+        data-type-role="headline"
+        {...bandMarks(input, band).item}
+        {...bandMarks(input, band).text}
+      >
         {band.own ? <Words lang={lang}>{band.word}</Words> : band.word}
       </h2>
       {titled.length > 1 ? (
         <nav className="ag-band__nav" aria-label={`${band.word} sections`}>
           <ul role="list">
             {titled.map((section) => (
-              <li key={section.id}>
-                <a href={`#${input.ids.prefix}${section.id}`} data-type-role="label">
+              <li key={section.id} {...entryMarks(input, section, false).item}>
+                <a
+                  href={`#${input.ids.prefix}${section.id}`}
+                  data-type-role="label"
+                  {...entryMarks(input, section, false).text}
+                >
                   {headOf(section).title}
                 </a>
               </li>

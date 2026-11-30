@@ -1,7 +1,8 @@
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { openingHeading } from '../hero';
 import type { Band } from '../model';
-import { ownId, uiLang, Words } from '../parts';
+import { fieldMark } from '@portfolio/kit';
+import { bandMarks, ownId, uiLang, Words } from '../parts';
 import { IndexButton } from './index-dialog';
 import { Ornament, PauseButton } from './ornament';
 import { MenuWord } from './phone-bar';
@@ -32,6 +33,7 @@ export function Chrome({ input, bands }: { input: VariantRenderInput; bands: rea
           className="ag-capsule__name"
           href={`${home}#${openingHeading(input)}`}
           data-type-role="title"
+          {...fieldMark(input, 'identity', 'name')}
         >
           {input.portfolio.identity.name}
         </a>
@@ -58,8 +60,9 @@ export function Chrome({ input, bands }: { input: VariantRenderInput; bands: rea
             href={link(contact)}
             data-ag-dest="contact"
             data-type-role="label"
+            {...bandMarks(input, contact).item}
           >
-            <span className="ag-capsule__cta-text">
+            <span className="ag-capsule__cta-text" {...bandMarks(input, contact).text}>
               {contact.own ? <Words lang={lang}>{contact.word}</Words> : contact.word}
             </span>
           </a>
