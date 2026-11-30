@@ -182,7 +182,7 @@ function validate(host, dir) {
 }
 
 /** Builds the package outside the worktree and packs it, returning the tarball. */
-function packReference(host, work) {
+export function packReference(host, work) {
   const dir = path.join(work, 'build', 'reference');
   for (const name of PACKAGE_FILES) {
     cpSync(path.join(host, 'tests', 'external-variant', name), path.join(dir, name), {
