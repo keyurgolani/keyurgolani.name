@@ -1,11 +1,12 @@
+import type { ReactNode } from 'react';
 import type { Evidence } from '@portfolio/schema';
 import { Disclosure } from '@portfolio/appearance/primitives';
+import { derivedMark, fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import {
   citesWhole,
   DateText,
   evidenceOf,
   formatFigure,
-  formatNames,
   Heading,
   hrefFor,
   LabeledDate,
@@ -46,6 +47,33 @@ const TALK_FORMATS = {
 
 const PATENT_STATUSES = { granted: 'Granted', pending: 'Pending', expired: 'Expired' } as const;
 
+/** An entry's field marker, in a preview render. */
+const own = (entry: Evidence, ctx: RenderContext, ...at: Array<string | number>) =>
+  fieldMark(ctx.input, 'evidence', entry.id, ...at);
+/** An entry's record mark, on its root, in a preview render. */
+const record = (entry: Evidence, ctx: RenderContext) => itemMark(ctx.input, 'evidence', entry.id);
+/** A field's text in its Mark, where it has one; else nothing, so a phrase leaves it out. */
+function marked(
+  entry: Evidence,
+  ctx: RenderContext,
+  key: string,
+  value: string | undefined,
+): ReactNode {
+  return present(value) ? (
+    <Mark
+      key={key}
+      input={ctx.input}
+      at={[
+        'evidence',
+        entry.id,
+        ...key.split('.').map((step) => (/^\d+$/.test(step) ? Number(step) : step)),
+      ]}
+    >
+      {value}
+    </Mark>
+  ) : undefined;
+}
+
 /** The type most of the entries are. */
 function dominantType(entries: readonly Evidence[]): Evidence['type'] {
   const tally = new Map<Evidence['type'], number>();
@@ -71,7 +99,7 @@ function SourceName({ entry, ctx }: { entry: Evidence; ctx: RenderContext }) {
   if (!entry.source) return null;
   return (
     <MaybeLink url={entry.source.url} ctx={ctx}>
-      <strong>{entry.source.name}</strong>
+      <strong {...own(entry, ctx, 'source', 'name')}>{entry.source.name}</strong>
     </MaybeLink>
   );
 }
@@ -86,6 +114,7 @@ function doiLink(raw: string): { text: string; url: string } | undefined {
 /** The entry's way out: its action label, else its title links; and its unlabelled addresses. */
 function Outbound({ entry, ctx }: { entry: Evidence; ctx: RenderContext }) {
   const action = [entry.buttonText, entry.urlLabel].find(present);
+  const actionKey = present(entry.buttonText) ? 'buttonText' : 'urlLabel';
   const doi = entry.doi !== undefined ? doiLink(entry.doi) : undefined;
   // What its links open, so a page of talks doesn't say "Watch" three times.
   const subject =
@@ -98,14 +127,20 @@ function Outbound({ entry, ctx }: { entry: Evidence; ctx: RenderContext }) {
     <>
       {action !== undefined && entry.url !== undefined ? (
         <p className="kc-actions">
-          <a className="kc-link-action" href={hrefFor(entry.url, ctx.input)}>
+          <a
+            className="kc-link-action"
+            href={hrefFor(entry.url, ctx.input)}
+            {...own(entry, ctx, actionKey)}
+          >
             {action}
           </a>
         </p>
       ) : null}
       {doi ? (
         <p className="kc-doi">
-          <a href={doi.url}>{doi.text}</a>
+          <a href={doi.url} {...derivedMark(ctx.input, 'evidence', entry.id, 'doi')}>
+            {doi.text}
+          </a>
         </p>
       ) : null}
       <UrlRow
@@ -117,7 +152,7 @@ function Outbound({ entry, ctx }: { entry: Evidence; ctx: RenderContext }) {
         ctx={ctx}
         {...(subject !== undefined ? { subject } : {})}
       />
-      <LinkRow links={entry.links} ctx={ctx} />
+      <LinkRow links={entry.links} ctx={ctx} at={['evidence', entry.id, 'links']} />
     </>
   );
 }
@@ -135,7 +170,7 @@ function Title({
   if (!present(entry.title)) return null;
   const linked = [entry.buttonText, entry.urlLabel].some(present) ? undefined : entry.url;
   return (
-    <Heading level={ctx.itemLevel} className={className}>
+    <Heading level={ctx.itemLevel} className={className} field={own(entry, ctx, 'title')}>
       <MaybeLink url={linked} ctx={ctx}>
         {entry.title}
       </MaybeLink>
@@ -154,15 +189,21 @@ function planetOf(entry: Evidence, ctx: RenderContext, anchor?: string): Planet 
     value: value !== undefined ? <data value={value}>{formatFigure(value, ctx)}</data> : null,
     ...(typeof value === 'number' ? { magnitude: value } : {}),
     ...(present(entry.metric?.unit) ? { unit: entry.metric.unit } : {}),
+    item: record(entry, ctx),
     plate: (
       <>
-        {present(entry.title) ? <span className="kc-planet__title">{entry.title}</span> : null}
+        {present(entry.title) ? (
+          <span className="kc-planet__title" {...own(entry, ctx, 'title')}>
+            {entry.title}
+          </span>
+        ) : null}
         {present(entry.statement) ? (
           <RichText
             source={entry.statement}
             inline
             input={ctx.input}
             className="kc-planet__words"
+            field={own(entry, ctx, 'statement')}
           />
         ) : null}
         <Phrase
@@ -193,6 +234,8 @@ function Quotation({
   lead: boolean;
 }) {
   const words = entry.type === 'testimonial' ? entry.statement : (entry.excerpt ?? entry.statement);
+  const wordsKey =
+    entry.type !== 'testimonial' && entry.excerpt !== undefined ? 'excerpt' : 'statement';
   const avatar = placedPhoto(entry.source?.avatar, ctx);
   return (
     <li
@@ -201,6 +244,7 @@ function Quotation({
       data-lead={lead ? '' : undefined}
       data-evidence-type={entry.type}
       lang={entry.lang}
+      {...record(entry, ctx)}
     >
       <figure className="kc-quote__figure">
         {present(words) ? (
@@ -209,7 +253,7 @@ function Quotation({
               entry.source?.url !== undefined ? hrefFor(entry.source.url, ctx.input) : undefined
             }
           >
-            <RichText source={words} input={ctx.input} />
+            <RichText source={words} input={ctx.input} field={own(entry, ctx, wordsKey)} />
           </blockquote>
         ) : null}
         <figcaption className="kc-quote__caption">
@@ -219,20 +263,22 @@ function Quotation({
           <Phrase
             parts={[
               entry.source !== undefined && <SourceName key="source" entry={entry} ctx={ctx} />,
-              entry.author,
-              entry.source?.role,
-              entry.source?.organization,
-              entry.publication,
+              marked(entry, ctx, 'author', entry.author),
+              marked(entry, ctx, 'source.role', entry.source?.role),
+              marked(entry, ctx, 'source.organization', entry.source?.organization),
+              marked(entry, ctx, 'publication', entry.publication),
               entry.publishedAt !== undefined && (
                 <DateText key="published" raw={entry.publishedAt} ctx={ctx} field="publishedAt" />
               ),
               present(entry.title) &&
                 (entry.url !== undefined ? (
-                  <a key="title" href={hrefFor(entry.url, ctx.input)}>
+                  <a key="title" href={hrefFor(entry.url, ctx.input)} {...own(entry, ctx, 'title')}>
                     {entry.title}
                   </a>
                 ) : (
-                  <cite key="title">{entry.title}</cite>
+                  <cite key="title" {...own(entry, ctx, 'title')}>
+                    {entry.title}
+                  </cite>
                 )),
             ]}
           />
@@ -274,11 +320,17 @@ function TalkObject({
       data-lead={lead ? '' : undefined}
       data-evidence-type={entry.type}
       lang={entry.lang}
+      {...record(entry, ctx)}
     >
       <div className="kc-object__head">
         <Phrase
           className="kc-object__venue"
-          parts={[entry.venue ?? entry.source?.name, shownPlace(entry.location)]}
+          parts={[
+            present(entry.venue)
+              ? marked(entry, ctx, 'venue', entry.venue)
+              : marked(entry, ctx, 'source.name', entry.source?.name),
+            marked(entry, ctx, 'location', shownPlace(entry.location)),
+          ]}
         />
         <span className="kc-object__mark" aria-hidden="true">
           <span />
@@ -286,10 +338,20 @@ function TalkObject({
       </div>
       <Title entry={entry} ctx={ctx} className="kc-object__title" />
       {present(entry.statement) ? (
-        <RichText source={entry.statement} className="kc-summary" input={ctx.input} />
+        <RichText
+          source={entry.statement}
+          className="kc-summary"
+          input={ctx.input}
+          field={own(entry, ctx, 'statement')}
+        />
       ) : null}
       {present(entry.description) && !more ? (
-        <RichText source={entry.description} className="kc-summary" input={ctx.input} />
+        <RichText
+          source={entry.description}
+          className="kc-summary"
+          input={ctx.input}
+          field={own(entry, ctx, 'description')}
+        />
       ) : null}
       <div className="kc-object__foot">
         <Phrase
@@ -308,7 +370,10 @@ function TalkObject({
         {more ? (
           <IndexTrigger target={dialogId} className="kc-object__more kc-link-action">
             <Ui ctx={ctx}>About the talk</Ui>
-            <span className="kc-sr"> {entry.title}</span>
+            <span className="kc-sr" {...own(entry, ctx, 'title')}>
+              {' '}
+              {entry.title}
+            </span>
           </IndexTrigger>
         ) : (
           <Outbound entry={entry} ctx={ctx} />
@@ -317,14 +382,23 @@ function TalkObject({
       {more ? (
         <InkDialog id={dialogId} className="kc-talk-dialog" labelledBy={`${dialogId}--title`}>
           <div className="kc-talk-dialog__head">
-            <p className="kc-talk-dialog__title" id={`${dialogId}--title`}>
+            <p
+              className="kc-talk-dialog__title"
+              id={`${dialogId}--title`}
+              {...own(entry, ctx, 'title')}
+            >
               {entry.title}
             </p>
             <IndexClose target={dialogId} className="kc-index__close">
               <Ui ctx={ctx}>Close</Ui>
             </IndexClose>
           </div>
-          <RichText source={entry.description!} className="kc-prose" input={ctx.input} />
+          <RichText
+            source={entry.description!}
+            className="kc-prose"
+            input={ctx.input}
+            field={own(entry, ctx, 'description')}
+          />
           <Outbound entry={entry} ctx={ctx} />
         </InkDialog>
       ) : null}
@@ -343,7 +417,13 @@ function Citation({
   anchor?: string;
 }) {
   return (
-    <li id={anchor} className="kc-record" data-evidence-type={entry.type} lang={entry.lang}>
+    <li
+      id={anchor}
+      className="kc-record"
+      data-evidence-type={entry.type}
+      lang={entry.lang}
+      {...record(entry, ctx)}
+    >
       <p className="kc-record__year" aria-hidden={yearOf(entry) ? undefined : true}>
         {yearOf(entry)}
       </p>
@@ -354,30 +434,60 @@ function Citation({
           <Phrase
             className="kc-record__meta"
             parts={[
-              entry.authors?.length ? formatNames(entry.authors, ctx) : undefined,
-              entry.venue ?? entry.publication,
+              entry.authors?.length ? (
+                <MarkedList
+                  key="authors"
+                  input={ctx.input}
+                  ctx={ctx}
+                  names={entry.authors.map((text, index) => ({
+                    text,
+                    at: ['evidence', entry.id, 'authors', index],
+                  }))}
+                />
+              ) : undefined,
+              present(entry.venue)
+                ? marked(entry, ctx, 'venue', entry.venue)
+                : marked(entry, ctx, 'publication', entry.publication),
               entry.publishedAt !== undefined && (
                 <DateText key="published" raw={entry.publishedAt} ctx={ctx} field="publishedAt" />
               ),
             ]}
           />
         )}
-        {present(entry.citation) ? <p className="kc-record__meta">{entry.citation}</p> : null}
+        {present(entry.citation) ? (
+          <p className="kc-record__meta" {...own(entry, ctx, 'citation')}>
+            {entry.citation}
+          </p>
+        ) : null}
         {present(entry.statement) ? (
-          <RichText source={entry.statement} className="kc-summary" input={ctx.input} />
+          <RichText
+            source={entry.statement}
+            className="kc-summary"
+            input={ctx.input}
+            field={own(entry, ctx, 'statement')}
+          />
         ) : null}
         {present(entry.abstract) ? (
           <Disclosure className="kc-abstract" summary={<Ui ctx={ctx}>Abstract</Ui>}>
-            <RichText source={entry.abstract} className="kc-prose" input={ctx.input} />
+            <RichText
+              source={entry.abstract}
+              className="kc-prose"
+              input={ctx.input}
+              field={own(entry, ctx, 'abstract')}
+            />
           </Disclosure>
         ) : null}
       </div>
       <div className="kc-record__side">
         {entry.awards?.length ? (
           <ul className="kc-record__awards" role="list" data-type-role="label">
-            {entry.awards.filter(present).map((award, index) => (
-              <li key={index}>{award}</li>
-            ))}
+            {entry.awards.map((award, index) =>
+              present(award) ? (
+                <li key={index} {...own(entry, ctx, 'awards', index)}>
+                  {award}
+                </li>
+              ) : null,
+            )}
           </ul>
         ) : null}
         <Outbound entry={entry} ctx={ctx} />
@@ -395,6 +505,7 @@ function Record({ entry, ctx, anchor }: { entry: Evidence; ctx: RenderContext; a
       className="kc-record kc-record--compact"
       data-evidence-type={entry.type}
       lang={entry.lang}
+      {...record(entry, ctx)}
     >
       <p className="kc-record__year">{yearOf(entry)}</p>
       <div className="kc-record__main">
@@ -402,20 +513,30 @@ function Record({ entry, ctx, anchor }: { entry: Evidence; ctx: RenderContext; a
         <Phrase
           className="kc-record__meta"
           parts={[
-            entry.organization,
+            marked(entry, ctx, 'organization', entry.organization),
             entry.source !== undefined && <SourceName key="source" entry={entry} ctx={ctx} />,
-            entry.venue,
-            shownPlace(entry.location),
+            marked(entry, ctx, 'venue', entry.venue),
+            marked(entry, ctx, 'location', shownPlace(entry.location)),
             !patent && entry.receivedAt !== undefined && (
               <DateText key="received" raw={entry.receivedAt} ctx={ctx} field="receivedAt" />
             ),
           ]}
         />
         {present(entry.statement) ? (
-          <RichText source={entry.statement} className="kc-summary" input={ctx.input} />
+          <RichText
+            source={entry.statement}
+            className="kc-summary"
+            input={ctx.input}
+            field={own(entry, ctx, 'statement')}
+          />
         ) : null}
         {present(entry.description) ? (
-          <RichText source={entry.description} className="kc-summary" input={ctx.input} />
+          <RichText
+            source={entry.description}
+            className="kc-summary"
+            input={ctx.input}
+            field={own(entry, ctx, 'description')}
+          />
         ) : null}
         {patent ? (
           <Facts
@@ -425,7 +546,7 @@ function Record({ entry, ctx, anchor }: { entry: Evidence; ctx: RenderContext; a
                 <Ui key="l" ctx={ctx}>
                   Number
                 </Ui>,
-                entry.number,
+                marked(entry, ctx, 'number', entry.number),
                 'number',
               ],
               [
@@ -459,14 +580,23 @@ function Record({ entry, ctx, anchor }: { entry: Evidence; ctx: RenderContext; a
                 <Ui key="l" ctx={ctx}>
                   Inventors
                 </Ui>,
-                entry.inventors?.length ? formatNames(entry.inventors, ctx) : undefined,
+                entry.inventors?.length ? (
+                  <MarkedList
+                    input={ctx.input}
+                    ctx={ctx}
+                    names={entry.inventors.map((text, index) => ({
+                      text,
+                      at: ['evidence', entry.id, 'inventors', index],
+                    }))}
+                  />
+                ) : undefined,
                 'inventors',
               ],
               [
                 <Ui key="l" ctx={ctx}>
                   Assignee
                 </Ui>,
-                entry.assignee,
+                marked(entry, ctx, 'assignee', entry.assignee),
                 'assignee',
               ],
             ]}
@@ -495,30 +625,60 @@ function Elsewhere({
   anchor?: string;
 }) {
   return (
-    <li id={anchor} className="kc-elsewhere" data-evidence-type={entry.type} lang={entry.lang}>
+    <li
+      id={anchor}
+      className="kc-elsewhere"
+      data-evidence-type={entry.type}
+      lang={entry.lang}
+      {...record(entry, ctx)}
+    >
       <Title entry={entry} ctx={ctx} className="kc-elsewhere__title" />
       {present(entry.description) ? (
-        <RichText source={entry.description} className="kc-summary" input={ctx.input} />
+        <RichText
+          source={entry.description}
+          className="kc-summary"
+          input={ctx.input}
+          field={own(entry, ctx, 'description')}
+        />
       ) : null}
       {present(entry.statement) ? (
-        <RichText source={entry.statement} className="kc-summary" input={ctx.input} />
+        <RichText
+          source={entry.statement}
+          className="kc-summary"
+          input={ctx.input}
+          field={own(entry, ctx, 'statement')}
+        />
       ) : null}
       <Phrase
         className="kc-caption"
         role="label"
         parts={[
-          ...(entry.categories ?? []),
-          shownPlace(entry.locationLabel) ?? shownPlace(entry.location),
+          ...(entry.categories ?? []).map((category, index) =>
+            marked(entry, ctx, `categories.${index}`, category),
+          ),
+          shownPlace(entry.locationLabel) !== undefined
+            ? marked(entry, ctx, 'locationLabel', shownPlace(entry.locationLabel))
+            : marked(entry, ctx, 'location', shownPlace(entry.location)),
         ]}
       />
       {entry.highlights?.length ? (
         <p className="kc-elsewhere__figures">
           {entry.highlights.map((highlight, index) => (
-            <span key={index}>
+            <span key={index} {...itemMark(ctx.input, 'evidence', entry.id, 'highlights', index)}>
               {index > 0 ? (index === entry.highlights!.length - 1 ? ' and ' : ', ') : null}
-              <strong>{highlight.label}</strong>
+              <strong {...own(entry, ctx, 'highlights', index, 'label')}>{highlight.label}</strong>
               {'\u00a0'}
-              {lowered(highlight.sub)}
+              {present(highlight.sub) ? (
+                <Mark
+                  input={ctx.input}
+                  at={['evidence', entry.id, 'highlights', index, 'sub']}
+                  derived
+                >
+                  {lowered(highlight.sub)}
+                </Mark>
+              ) : (
+                lowered(highlight.sub)
+              )}
             </span>
           ))}
         </p>

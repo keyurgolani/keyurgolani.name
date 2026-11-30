@@ -1,4 +1,5 @@
 import type { Focus, FunFacts, Hero, Lede, Now, Quote } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import {
   evidenceByIds,
   Heading,
@@ -33,31 +34,58 @@ export function HeroBody({ section, input, level }: SectionRendererProps<Hero>) 
   const ctx = renderContext(input, section, level);
   const { identity } = input.portfolio;
   const name = present(section.name) ? section.name : identity.name;
+  const own = (key: string) => fieldMark(input, 'sections', section.id, key);
   return (
     <>
       {level === 1 ? (
         <Heading level={1} className="kc-thesis kc-thesis--name">
-          <span className="kc-thesis__line">{name}</span>
+          <span
+            className="kc-thesis__line"
+            {...(present(section.name) ? own('name') : fieldMark(input, 'identity', 'name'))}
+          >
+            {name}
+          </span>
         </Heading>
       ) : null}
       {level === 1 && present(section.subtitle) ? (
-        <p className="kc-standfirst">{section.subtitle}</p>
+        <p className="kc-standfirst" {...own('subtitle')}>
+          {section.subtitle}
+        </p>
       ) : null}
       {section.ctas?.length ? (
         <ul className="kc-opening__actions" role="list">
           {section.ctas.map((link, index) => (
-            <li key={index}>
+            <li key={index} {...itemMark(input, 'sections', section.id, 'ctas', index)}>
               <LinkTo
                 link={link}
                 ctx={ctx}
                 className={index === 0 ? 'kc-button kc-button--bright' : 'kc-link-action'}
+                at={['sections', section.id, 'ctas', index]}
               />
             </li>
           ))}
         </ul>
       ) : null}
-      {present(section.subtagline) ? <p className="kc-band__now">{section.subtagline}</p> : null}
-      <Phrase className="kc-band__where" parts={[identity.pronouns, identity.location]} />
+      {present(section.subtagline) ? (
+        <p className="kc-band__now" {...own('subtagline')}>
+          {section.subtagline}
+        </p>
+      ) : null}
+      <Phrase
+        className="kc-band__where"
+        parts={[
+          present(identity.pronouns) ? (
+            <Mark key="pronouns" input={input} at={['identity', 'pronouns']}>
+              {identity.pronouns}
+            </Mark>
+          ) : null,
+          present(identity.location) ? (
+            <Mark key="location" input={input} at={['identity', 'location']}>
+              {identity.location}
+            </Mark>
+          ) : null,
+        ]}
+      />
     </>
   );
 }
@@ -70,7 +98,18 @@ export function LedeBody({ section, input, level }: SectionRendererProps<Lede>) 
   const prose = [rest, ...paragraphs].filter((part): part is string => present(part)).join('\n\n');
   return (
     <div className="kc-about">
-      <RichText source={head} className="kc-about__lede" input={input} />
+      {/* The body's first sentence holds its marker, derived unless it's the whole body. */}
+      <RichText
+        source={head}
+        className="kc-about__lede"
+        input={input}
+        field={(head === section.body ? fieldMark : derivedMark)(
+          input,
+          'sections',
+          section.id,
+          'body',
+        )}
+      />
       {present(prose) ? (
         <FoldOnPhone className="kc-fold--inline" summary={<Ui ctx={ctx}>Read on</Ui>}>
           <RichText source={prose} className="kc-prose" input={input} />
@@ -81,15 +120,36 @@ export function LedeBody({ section, input, level }: SectionRendererProps<Lede>) 
 }
 
 export function NowBody({ section, input }: SectionRendererProps<Now>) {
-  return <RichText source={section.body} className="kc-now" input={input} />;
+  return (
+    <RichText
+      source={section.body}
+      className="kc-now"
+      input={input}
+      field={fieldMark(input, 'sections', section.id, 'body')}
+    />
+  );
 }
 
-export function FocusBody({ section }: SectionRendererProps<Focus>) {
-  return <RuledList items={section.items} className="kc-ruled kc-ruled--focus" />;
+export function FocusBody({ section, input }: SectionRendererProps<Focus>) {
+  return (
+    <RuledList
+      items={section.items}
+      className="kc-ruled kc-ruled--focus"
+      input={input}
+      at={['sections', section.id, 'items']}
+    />
+  );
 }
 
-export function FunFactsBody({ section }: SectionRendererProps<FunFacts>) {
-  return <RuledList items={section.items} className="kc-ruled kc-ruled--facts" />;
+export function FunFactsBody({ section, input }: SectionRendererProps<FunFacts>) {
+  return (
+    <RuledList
+      items={section.items}
+      className="kc-ruled kc-ruled--facts"
+      input={input}
+      at={['sections', section.id, 'items']}
+    />
+  );
 }
 
 /** One quote, set large, captioned with who said it and where, linked as the owner says. */
@@ -101,21 +161,24 @@ export function QuoteBody({ section, input, level }: SectionRendererProps<Quote>
   return (
     <figure className="kc-pull">
       <blockquote cite={url !== undefined ? hrefFor(url, input) : undefined}>
-        <p>{section.text}</p>
+        <p {...fieldMark(input, 'sections', section.id, 'text')}>{section.text}</p>
       </blockquote>
       {attribution !== undefined || source !== undefined || url !== undefined ? (
         <figcaption className="kc-pull__caption">
           <Phrase
             parts={[
               attribution !== undefined && (
-                <strong key="attribution">
+                <strong
+                  key="attribution"
+                  {...fieldMark(input, 'sections', section.id, 'attribution')}
+                >
                   <MaybeLink url={source === undefined ? url : undefined} ctx={ctx}>
                     {attribution}
                   </MaybeLink>
                 </strong>
               ),
               source !== undefined && (
-                <cite key="source">
+                <cite key="source" {...fieldMark(input, 'sections', section.id, 'source')}>
                   <MaybeLink url={url} ctx={ctx}>
                     {source}
                   </MaybeLink>
@@ -140,7 +203,12 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
   return (
     <>
       {present(section.body) ? (
-        <RichText source={section.body} className="kc-prose" input={input} />
+        <RichText
+          source={section.body}
+          className="kc-prose"
+          input={input}
+          field={fieldMark(input, 'sections', section.id, 'body')}
+        />
       ) : null}
       {section.items?.length ? (
         <ul className="kc-custom" role="list">
@@ -150,15 +218,25 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
               return image ? [image] : [];
             });
             const evidence = evidenceByIds(item.evidence, input);
+            const at = ['sections', section.id, 'items', index] as const;
             return (
-              <li key={index} className="kc-custom__item">
+              <li key={index} className="kc-custom__item" {...itemMark(input, ...at)}>
                 {present(item.title) ? (
-                  <Heading level={ctx.itemLevel} className="kc-custom__title">
+                  <Heading
+                    level={ctx.itemLevel}
+                    className="kc-custom__title"
+                    field={fieldMark(input, ...at, 'title')}
+                  >
                     {item.title}
                   </Heading>
                 ) : null}
                 {present(item.summary) ? (
-                  <RichText source={item.summary} className="kc-summary" input={input} />
+                  <RichText
+                    source={item.summary}
+                    className="kc-summary"
+                    input={input}
+                    field={fieldMark(input, ...at, 'summary')}
+                  />
                 ) : null}
                 {media.length ? (
                   <ul className="kc-hang" role="list" data-count={Math.min(media.length, 4)}>
@@ -177,17 +255,30 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
                 {evidence.length ? (
                   <ul className="kc-ruled" role="list">
                     {evidence.map((entry) => (
-                      <li key={entry.id} lang={entry.lang}>
-                        {present(entry.title) ? <strong>{entry.title}</strong> : null}
+                      <li
+                        key={entry.id}
+                        lang={entry.lang}
+                        {...itemMark(input, 'evidence', entry.id)}
+                      >
+                        {present(entry.title) ? (
+                          <strong {...fieldMark(input, 'evidence', entry.id, 'title')}>
+                            {entry.title}
+                          </strong>
+                        ) : null}
                         {present(entry.title) && present(entry.statement) ? ' ' : null}
                         {present(entry.statement) ? (
-                          <RichText source={entry.statement} inline input={input} />
+                          <RichText
+                            source={entry.statement}
+                            inline
+                            input={input}
+                            field={fieldMark(input, 'evidence', entry.id, 'statement')}
+                          />
                         ) : null}
                       </li>
                     ))}
                   </ul>
                 ) : null}
-                <LinkRow links={item.links} ctx={ctx} />
+                <LinkRow links={item.links} ctx={ctx} at={[...at, 'links']} />
               </li>
             );
           })}

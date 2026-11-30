@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { fieldMark } from '@portfolio/kit';
+import type { VariantRenderInput } from '@portfolio/variant-contract';
 import {
   Heading,
   present,
@@ -23,6 +25,8 @@ export interface RingFrameData {
   readonly folds?: ReadonlySet<string>;
   /** The sections that sit in a closed disclosure at every width, by content id (the home outline). */
   readonly closed?: ReadonlySet<string>;
+  /** The render's input, for the title's and subtitle's marks in a preview render. */
+  readonly input: VariantRenderInput;
 }
 
 const titleOf = (section: SectionFrameProps['section']) =>
@@ -33,11 +37,13 @@ const subtitleOf = (section: SectionFrameProps['section']) =>
     : undefined;
 
 /** The frame of a section in a ring, with its orbit rule. */
-export function ringFrame({ notes, spans, folds, closed }: RingFrameData): SectionFrame {
+export function ringFrame({ notes, spans, folds, closed, input }: RingFrameData): SectionFrame {
   function RingSectionFrame({ frame, section, level, children }: SectionFrameProps) {
     const title = titleOf(section);
     const subtitle = subtitleOf(section);
     const note = notes.get(section.id);
+    const titled = fieldMark(input, 'sections', section.id, 'title');
+    const subtitled = fieldMark(input, 'sections', section.id, 'subtitle');
     if (title !== undefined && (folds?.has(section.id) || closed?.has(section.id))) {
       // The orbit rule is the disclosure's summary: its parts are phrasing content.
       return (
@@ -47,7 +53,7 @@ export function ringFrame({ notes, spans, folds, closed }: RingFrameData): Secti
             summary={
               <>
                 <span className="kc-rule__body" aria-hidden="true" />
-                <Heading level={level} className="kc-rule__title">
+                <Heading level={level} className="kc-rule__title" field={titled}>
                   {title}
                 </Heading>
                 <span className="kc-rule__line" aria-hidden="true" />
@@ -59,7 +65,11 @@ export function ringFrame({ notes, spans, folds, closed }: RingFrameData): Secti
               </>
             }
           >
-            {subtitle !== undefined ? <p className="kc-section__subtitle">{subtitle}</p> : null}
+            {subtitle !== undefined ? (
+              <p className="kc-section__subtitle" {...subtitled}>
+                {subtitle}
+              </p>
+            ) : null}
             {children}
           </FoldOnPhone>
         </section>
@@ -70,7 +80,7 @@ export function ringFrame({ notes, spans, folds, closed }: RingFrameData): Secti
         {title !== undefined ? (
           <header className="kc-rule">
             <span className="kc-rule__body" aria-hidden="true" />
-            <Heading level={level} className="kc-rule__title">
+            <Heading level={level} className="kc-rule__title" field={titled}>
               {title}
             </Heading>
             <span className="kc-rule__line" aria-hidden="true" />
@@ -81,7 +91,11 @@ export function ringFrame({ notes, spans, folds, closed }: RingFrameData): Secti
             ) : null}
           </header>
         ) : null}
-        {subtitle !== undefined ? <p className="kc-section__subtitle">{subtitle}</p> : null}
+        {subtitle !== undefined ? (
+          <p className="kc-section__subtitle" {...subtitled}>
+            {subtitle}
+          </p>
+        ) : null}
         {children}
       </section>
     );

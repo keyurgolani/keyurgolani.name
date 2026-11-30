@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { Practice } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import {
   deeper,
-  formatNames,
   Heading,
   hrefFor,
   MaybeLink,
@@ -41,7 +41,8 @@ function Headline({ text, input }: { text: string; input: SectionRendererProps<n
   const steps = words.length >= 3 && text.length <= 48;
   const long = text.length > 72;
   return (
-    <Heading level={1} className="kc-thesis">
+    // The thesis's first sentence, its marker derived: the rest is the standfirst beside it.
+    <Heading level={1} className="kc-thesis" field={derivedMark(input, 'practice', 'thesis')}>
       {steps ? (
         <>
           <span className="kc-thesis__line">
@@ -63,45 +64,76 @@ function Headline({ text, input }: { text: string; input: SectionRendererProps<n
 function Groups({
   groups,
   ctx,
+  part,
   items,
 }: {
   groups: Skills | Tools;
   ctx: RenderContext;
-  items: (group: Skills[number] | Tools[number]) => ReactNode;
+  /** The practice's list the groups are, for their marks. */
+  part: 'skills' | 'tools';
+  items: (group: Skills[number] | Tools[number], index: number) => ReactNode;
 }) {
+  const { input } = ctx;
   return (
     <ul className="kc-groups" role="list">
       {groups.map((group, index) => (
-        <li key={index} className="kc-group">
+        <li key={index} className="kc-group" {...itemMark(input, 'practice', part, index)}>
           <div className="kc-group__name">
             {present(group.name) ? (
-              <Heading level={ctx.itemLevel} className="kc-group__title">
+              <Heading
+                level={ctx.itemLevel}
+                className="kc-group__title"
+                field={fieldMark(input, 'practice', part, index, 'name')}
+              >
                 {group.name}
               </Heading>
             ) : null}
             {present(group.description) ? (
-              <p className="kc-group__description" data-type-role="label">
+              <p
+                className="kc-group__description"
+                data-type-role="label"
+                {...fieldMark(input, 'practice', part, index, 'description')}
+              >
                 {group.description}
               </p>
             ) : null}
           </div>
-          <p className="kc-group__items">{items(group)}</p>
+          <p className="kc-group__items">{items(group, index)}</p>
         </li>
       ))}
     </ul>
   );
 }
 
-function ToolNames({ group, ctx }: { group: Tools[number]; ctx: RenderContext }) {
+function ToolNames({
+  group,
+  ctx,
+  at,
+}: {
+  group: Tools[number];
+  ctx: RenderContext;
+  /** The group's index among the tools. */
+  at: number;
+}) {
+  const { input } = ctx;
   return (
     <>
       {group.items.map((item, index) => (
-        <span key={index}>
+        <span key={index} {...itemMark(input, 'practice', 'tools', at, 'items', index)}>
           {index > 0 ? ', ' : null}
-          <MaybeLink url={item.url} ctx={ctx}>
-            {item.name}
-          </MaybeLink>
-          {present(item.version) ? <> {item.version}</> : null}
+          <Mark input={input} at={['practice', 'tools', at, 'items', index, 'name']}>
+            <MaybeLink url={item.url} ctx={ctx}>
+              {item.name}
+            </MaybeLink>
+          </Mark>
+          {present(item.version) ? (
+            <>
+              {' '}
+              <Mark input={input} at={['practice', 'tools', at, 'items', index, 'version']}>
+                {item.version}
+              </Mark>
+            </>
+          ) : null}
         </span>
       ))}
     </>
@@ -122,47 +154,82 @@ function Offers({ groups, ctx, idBase }: { groups: Services; ctx: RenderContext;
   return (
     <>
       {groups.map((group, groupIndex) => (
-        <div key={groupIndex} className="kc-offers-group">
+        <div
+          key={groupIndex}
+          className="kc-offers-group"
+          {...itemMark(input, 'practice', 'services', groupIndex)}
+        >
           {present(group.name) ? (
-            <Heading level={ctx.itemLevel} className="kc-group__title">
+            <Heading
+              level={ctx.itemLevel}
+              className="kc-group__title"
+              field={fieldMark(input, 'practice', 'services', groupIndex, 'name')}
+            >
               {group.name}
             </Heading>
           ) : null}
-          {present(group.description) ? <p className="kc-summary">{group.description}</p> : null}
+          {present(group.description) ? (
+            <p
+              className="kc-summary"
+              {...fieldMark(input, 'practice', 'services', groupIndex, 'description')}
+            >
+              {group.description}
+            </p>
+          ) : null}
           <ul className="kc-offers" role="list">
             {group.items.map((item, index) => {
               // The way to take it up: its own link, else the owner's email.
               const ask = present(item.url) ? item.url : email ? `mailto:${email}` : undefined;
               const more = (item.highlights ?? []).some(present);
               const dialogId = `${idBase}--offer-${groupIndex}-${index}`;
+              const at = ['practice', 'services', groupIndex, 'items', index] as const;
+              const own = (key: string) => fieldMark(input, ...at, key);
+              const short = item.name.split(/\s+[\u2013\u2014-]\s+/)[0];
               const askLink =
                 ask !== undefined ? (
                   <a className="kc-offer__action kc-link-action" href={hrefFor(ask, input)}>
                     {/* The name up to a dash, so a long title doesn't make the whole link (P3). */}
-                    Ask about {item.name.split(/\s+[\u2013\u2014-]\s+/)[0]}
+                    {/* The whole name is its field's; a name cut at its dash is no field's text. */}
+                    {'Ask about '}
+                    {short === item.name ? (
+                      <Mark input={input} at={[...at, 'name']}>
+                        {short}
+                      </Mark>
+                    ) : (
+                      short
+                    )}
                   </a>
                 ) : null;
               return (
-                <li key={index} className="kc-offer">
+                <li key={index} className="kc-offer" {...itemMark(input, ...at)}>
                   <span className="kc-offer__body" aria-hidden="true" />
                   <Heading
                     level={present(group.name) ? deeper(ctx.itemLevel) : ctx.itemLevel}
                     className="kc-offer__title"
+                    field={own('name')}
                   >
                     {item.name}
                   </Heading>
                   {present(item.pricing) ? (
-                    <p className="kc-offer__terms" data-type-role="label">
+                    <p className="kc-offer__terms" data-type-role="label" {...own('pricing')}>
                       {item.pricing}
                     </p>
                   ) : null}
                   {present(item.description) ? (
-                    <RichText source={item.description} className="kc-summary" input={input} />
+                    <RichText
+                      source={item.description}
+                      className="kc-summary"
+                      input={input}
+                      field={own('description')}
+                    />
                   ) : null}
                   {more ? (
                     <IndexTrigger target={dialogId} className="kc-object__more kc-link-action">
                       <span lang={ctx.uiLang}>What it includes</span>
-                      <span className="kc-sr"> {item.name}</span>
+                      <span className="kc-sr" {...own('name')}>
+                        {' '}
+                        {item.name}
+                      </span>
                     </IndexTrigger>
                   ) : null}
                   {askLink}
@@ -173,14 +240,18 @@ function Offers({ groups, ctx, idBase }: { groups: Services; ctx: RenderContext;
                       labelledBy={`${dialogId}--title`}
                     >
                       <div className="kc-talk-dialog__head">
-                        <p className="kc-talk-dialog__title" id={`${dialogId}--title`}>
+                        <p
+                          className="kc-talk-dialog__title"
+                          id={`${dialogId}--title`}
+                          {...own('name')}
+                        >
                           {item.name}
                         </p>
                         <IndexClose target={dialogId} className="kc-index__close">
                           <span lang={ctx.uiLang}>Close</span>
                         </IndexClose>
                       </div>
-                      <RuledList items={item.highlights} />
+                      <RuledList items={item.highlights} input={input} at={[...at, 'highlights']} />
                     </InkDialog>
                   ) : null}
                 </li>
@@ -204,7 +275,14 @@ export function PracticeBody({
     case 'thesis': {
       if (!present(practice?.thesis)) return null;
       if (level !== 1)
-        return <RichText source={practice.thesis} className="kc-now" input={input} />;
+        return (
+          <RichText
+            source={practice.thesis}
+            className="kc-now"
+            input={input}
+            field={fieldMark(input, 'practice', 'thesis')}
+          />
+        );
       const { head, rest } = splitThesis(practice.thesis);
       return (
         <>
@@ -220,7 +298,17 @@ export function PracticeBody({
         <Groups
           groups={practice.skills}
           ctx={ctx}
-          items={(group) => formatNames((group as Skills[number]).items, ctx)}
+          part="skills"
+          items={(group, at) => (
+            <MarkedList
+              input={input}
+              ctx={ctx}
+              names={(group as Skills[number]).items.map((text, index) => ({
+                text,
+                at: ['practice', 'skills', at, 'items', index],
+              }))}
+            />
+          )}
         />
       ) : null;
     case 'tools':
@@ -228,7 +316,8 @@ export function PracticeBody({
         <Groups
           groups={practice.tools}
           ctx={ctx}
-          items={(group) => <ToolNames group={group as Tools[number]} ctx={ctx} />}
+          part="tools"
+          items={(group, at) => <ToolNames group={group as Tools[number]} ctx={ctx} at={at} />}
         />
       ) : null;
     case 'services':

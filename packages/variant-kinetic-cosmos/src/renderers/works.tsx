@@ -1,10 +1,16 @@
 import type { Work } from '@portfolio/schema';
-import { formatEpisodeDuration, formatTrackDuration } from '@portfolio/kit';
+import {
+  fieldMark,
+  formatEpisodeDuration,
+  formatTrackDuration,
+  itemMark,
+  Mark,
+  MarkedList,
+} from '@portfolio/kit';
 import {
   DateText,
   formatFigure,
   formatMinutes,
-  formatNames,
   Heading,
   isArchived,
   isRoutedWork,
@@ -84,14 +90,22 @@ function WorkFacts({ work, ctx }: { work: Work; ctx: RenderContext }) {
           <Ui key="l" ctx={ctx}>
             Role
           </Ui>,
-          work.role,
+          present(work.role) ? (
+            <Mark input={ctx.input} at={['works', work.id, 'role']}>
+              {work.role}
+            </Mark>
+          ) : undefined,
           'role',
         ],
         [
           <Ui key="l" ctx={ctx}>
             Organization
           </Ui>,
-          work.organization,
+          present(work.organization) ? (
+            <Mark input={ctx.input} at={['works', work.id, 'organization']}>
+              {work.organization}
+            </Mark>
+          ) : undefined,
           'organization',
         ],
         [
@@ -105,7 +119,16 @@ function WorkFacts({ work, ctx }: { work: Work; ctx: RenderContext }) {
           <Ui key="l" ctx={ctx}>
             Built with
           </Ui>,
-          work.tools?.length ? formatNames(work.tools, ctx) : undefined,
+          work.tools?.length ? (
+            <MarkedList
+              input={ctx.input}
+              ctx={ctx}
+              names={work.tools.map((text, index) => ({
+                text,
+                at: ['works', work.id, 'tools', index],
+              }))}
+            />
+          ) : undefined,
           'tools',
         ],
       ]}
@@ -127,25 +150,41 @@ function Words({
   fold?: boolean;
 }) {
   const { input } = ctx;
+  const own = (key: string) => fieldMark(input, 'works', work.id, key);
   const hasLong = present(work.description) || present(work.showNotes);
   const long = hasLong ? (
     <>
       {present(work.description) ? (
-        <RichText source={work.description} className="kc-prose" input={input} />
+        <RichText
+          source={work.description}
+          className="kc-prose"
+          input={input}
+          field={own('description')}
+        />
       ) : null}
       {present(work.showNotes) ? (
-        <RichText source={work.showNotes} className="kc-prose" input={input} />
+        <RichText
+          source={work.showNotes}
+          className="kc-prose"
+          input={input}
+          field={own('showNotes')}
+        />
       ) : null}
     </>
   ) : null;
   return (
     <>
       {present(work.summary) ? (
-        <RichText source={work.summary} className={lede ? 'kc-lede' : 'kc-summary'} input={input} />
+        <RichText
+          source={work.summary}
+          className={lede ? 'kc-lede' : 'kc-summary'}
+          input={input}
+          field={own('summary')}
+        />
       ) : null}
       {present(work.excerpt) ? (
         <blockquote className="kc-excerpt">
-          <RichText source={work.excerpt} input={input} />
+          <RichText source={work.excerpt} input={input} field={own('excerpt')} />
         </blockquote>
       ) : null}
       {long && fold ? (
@@ -174,7 +213,7 @@ function Outbound({ work, ctx }: { work: Work; ctx: RenderContext }) {
         ctx={ctx}
         {...(subject !== undefined ? { subject } : {})}
       />
-      <LinkRow links={work.links} ctx={ctx} />
+      <LinkRow links={work.links} ctx={ctx} at={['works', work.id, 'links']} />
     </>
   );
 }
@@ -187,7 +226,9 @@ function Outbound({ work, ctx }: { work: Work; ctx: RenderContext }) {
 /** The signature body itself: the cover in its orbit, and the first highlights as its moons. */
 export function SignatureSystem({ work, ctx }: { work: Work; ctx: RenderContext }) {
   const cover = placedPhoto(work.cover ?? work.media?.[0], ctx);
-  const moons = (work.highlights ?? []).filter(present).slice(0, 3);
+  const moons = (work.highlights ?? [])
+    .flatMap((text, index) => (present(text) ? [{ text, index }] : []))
+    .slice(0, 3);
   return (
     <div className="kc-signature__system">
       {cover ? (
@@ -201,30 +242,50 @@ export function SignatureSystem({ work, ctx }: { work: Work; ctx: RenderContext 
       ) : (
         <span className="kc-signature__core" aria-hidden="true" />
       )}
-      <ArcBodies items={moons.map((moon, index) => ({ key: String(index), plate: moon }))} />
+      <ArcBodies
+        items={moons.map(({ text, index }) => ({
+          key: String(index),
+          plate: text,
+          marks: fieldMark(ctx.input, 'works', work.id, 'highlights', index),
+        }))}
+      />
     </div>
   );
 }
 
 function SignatureBody({ work, ctx, anchor }: { work: Work; ctx: RenderContext; anchor?: string }) {
-  const rest = (work.highlights ?? []).filter(present).slice(3);
+  // The highlights past the three moons, from the fourth shown, by their own index.
+  const shown = (work.highlights ?? []).flatMap((text, index) =>
+    present(text) ? [{ text, index }] : [],
+  );
+  const rest = shown.slice(3);
   return (
     <li
       id={anchor}
       className="kc-work kc-work--signature"
       data-medium={work.medium}
       lang={work.lang}
+      {...itemMark(ctx.input, 'works', work.id)}
     >
       <SignatureSystem work={work} ctx={ctx} />
       <div className="kc-work__text">
-        <Heading level={ctx.itemLevel} className="kc-work__title">
+        <Heading
+          level={ctx.itemLevel}
+          className="kc-work__title"
+          field={fieldMark(ctx.input, 'works', work.id, 'title')}
+        >
           <MaybeLink url={work.url} ctx={ctx}>
             {work.title}
           </MaybeLink>
         </Heading>
         <Words work={work} ctx={ctx} fold />
         <WorkFacts work={work} ctx={ctx} />
-        <RuledList items={rest} />
+        <RuledList
+          items={rest.map(({ text }) => text)}
+          input={ctx.input}
+          at={['works', work.id, 'highlights']}
+          from={rest[0]?.index ?? 0}
+        />
         <div className="kc-actions">
           <CaseLink work={work} ctx={ctx} emphasis />
           <Outbound work={work} ctx={ctx} />
@@ -245,6 +306,7 @@ function WorkBody({ work, ctx, anchor }: { work: Work; ctx: RenderContext; ancho
       className={plate ? 'kc-work kc-work--plate' : 'kc-work kc-work--type'}
       data-medium={work.medium}
       lang={work.lang}
+      {...itemMark(ctx.input, 'works', work.id)}
     >
       {plate ? (
         <div className="kc-work__media">
@@ -257,7 +319,18 @@ function WorkBody({ work, ctx, anchor }: { work: Work; ctx: RenderContext; ancho
           <Phrase
             className="kc-caption"
             role="label"
-            parts={[work.organization ?? work.role, <When key="when" work={work} ctx={ctx} />]}
+            parts={[
+              present(work.organization ?? work.role) ? (
+                <Mark
+                  key="who"
+                  input={ctx.input}
+                  at={['works', work.id, work.organization !== undefined ? 'organization' : 'role']}
+                >
+                  {work.organization ?? work.role}
+                </Mark>
+              ) : null,
+              <When key="when" work={work} ctx={ctx} />,
+            ]}
           />
         </div>
       ) : null}
@@ -267,14 +340,22 @@ function WorkBody({ work, ctx, anchor }: { work: Work; ctx: RenderContext; ancho
             <Ui ctx={ctx}>Archive</Ui>
           </p>
         ) : null}
-        <Heading level={ctx.itemLevel} className="kc-work__title">
+        <Heading
+          level={ctx.itemLevel}
+          className="kc-work__title"
+          field={fieldMark(ctx.input, 'works', work.id, 'title')}
+        >
           <MaybeLink url={work.url} ctx={ctx}>
             {work.title}
           </MaybeLink>
         </Heading>
         <Words work={work} ctx={ctx} lede={!plate} />
         {plate ? null : <WorkFacts work={work} ctx={ctx} />}
-        <RuledList items={work.highlights} />
+        <RuledList
+          items={work.highlights}
+          input={ctx.input}
+          at={['works', work.id, 'highlights']}
+        />
         <div className="kc-actions">
           <CaseLink work={work} ctx={ctx} />
           <Outbound work={work} ctx={ctx} />
@@ -290,10 +371,20 @@ function WorkBody({ work, ctx, anchor }: { work: Work; ctx: RenderContext; ancho
  */
 function WritingRow({ work, ctx, anchor }: { work: Work; ctx: RenderContext; anchor?: string }) {
   return (
-    <li id={anchor} className="kc-row" data-medium={work.medium} lang={work.lang}>
+    <li
+      id={anchor}
+      className="kc-row"
+      data-medium={work.medium}
+      lang={work.lang}
+      {...itemMark(ctx.input, 'works', work.id)}
+    >
       <span className="kc-row__body" aria-hidden="true" />
       <div className="kc-row__main">
-        <Heading level={ctx.itemLevel} className="kc-row__title">
+        <Heading
+          level={ctx.itemLevel}
+          className="kc-row__title"
+          field={fieldMark(ctx.input, 'works', work.id, 'title')}
+        >
           <MaybeLink url={work.url} ctx={ctx}>
             {work.title}
           </MaybeLink>
@@ -302,7 +393,11 @@ function WritingRow({ work, ctx, anchor }: { work: Work; ctx: RenderContext; anc
           className="kc-row__facts"
           role="label"
           parts={[
-            work.publication,
+            present(work.publication) ? (
+              <Mark key="publication" input={ctx.input} at={['works', work.id, 'publication']}>
+                {work.publication}
+              </Mark>
+            ) : null,
             work.publishedAt !== undefined && (
               <DateText key="published" raw={work.publishedAt} ctx={ctx} field="publishedAt" />
             ),
@@ -342,10 +437,22 @@ function Episode({
   const share =
     work.durationMinutes !== undefined && longest > 0 ? work.durationMinutes / longest : undefined;
   return (
-    <li id={anchor} className="kc-episode" data-medium={work.medium} lang={work.lang}>
+    <li
+      id={anchor}
+      className="kc-episode"
+      data-medium={work.medium}
+      lang={work.lang}
+      {...itemMark(ctx.input, 'works', work.id)}
+    >
       <p className="kc-episode__head" data-type-role="label">
         <span>
-          {present(work.series) ? <>{work.series} </> : null}
+          {present(work.series) ? (
+            <>
+              <Mark input={ctx.input} at={['works', work.id, 'series']}>
+                {work.series}
+              </Mark>{' '}
+            </>
+          ) : null}
           {work.number !== undefined ? (
             <data value={work.number}>{formatFigure(work.number, ctx)}</data>
           ) : null}
@@ -360,7 +467,11 @@ function Episode({
           />
         </span>
       ) : null}
-      <Heading level={ctx.itemLevel} className="kc-episode__title">
+      <Heading
+        level={ctx.itemLevel}
+        className="kc-episode__title"
+        field={fieldMark(ctx.input, 'works', work.id, 'title')}
+      >
         <MaybeLink url={work.url} ctx={ctx}>
           {work.title}
         </MaybeLink>
@@ -377,7 +488,14 @@ function Episode({
           ),
           work.guests?.length ? (
             <span key="guests" data-field="guests">
-              {formatNames(work.guests, ctx)}
+              <MarkedList
+                input={ctx.input}
+                ctx={ctx}
+                names={work.guests.map((text, index) => ({
+                  text,
+                  at: ['works', work.id, 'guests', index],
+                }))}
+              />
             </span>
           ) : null,
         ]}
@@ -408,9 +526,19 @@ function Gallery({
     return image ? [image] : [];
   });
   return (
-    <li id={anchor} className="kc-series" data-medium={work.medium} lang={work.lang}>
+    <li
+      id={anchor}
+      className="kc-series"
+      data-medium={work.medium}
+      lang={work.lang}
+      {...itemMark(ctx.input, 'works', work.id)}
+    >
       {repeats ? null : (
-        <Heading level={ctx.itemLevel} className="kc-series__title">
+        <Heading
+          level={ctx.itemLevel}
+          className="kc-series__title"
+          field={fieldMark(ctx.input, 'works', work.id, 'title')}
+        >
           <MaybeLink url={work.url} ctx={ctx}>
             {work.title}
           </MaybeLink>
@@ -438,7 +566,13 @@ function Gallery({
 function Release({ work, ctx, anchor }: { work: Work; ctx: RenderContext; anchor?: string }) {
   const cover = placedPhoto(work.cover ?? work.media?.[0], ctx);
   return (
-    <li id={anchor} className="kc-release" data-medium={work.medium} lang={work.lang}>
+    <li
+      id={anchor}
+      className="kc-release"
+      data-medium={work.medium}
+      lang={work.lang}
+      {...itemMark(ctx.input, 'works', work.id)}
+    >
       {cover ? (
         <div className="kc-release__sleeve">
           <MediaFigure
@@ -450,7 +584,11 @@ function Release({ work, ctx, anchor }: { work: Work; ctx: RenderContext; anchor
         </div>
       ) : null}
       <div className="kc-release__text">
-        <Heading level={ctx.itemLevel} className="kc-work__title">
+        <Heading
+          level={ctx.itemLevel}
+          className="kc-work__title"
+          field={fieldMark(ctx.input, 'works', work.id, 'title')}
+        >
           <MaybeLink url={work.url} ctx={ctx}>
             {work.title}
           </MaybeLink>
@@ -459,7 +597,19 @@ function Release({ work, ctx, anchor }: { work: Work; ctx: RenderContext; anchor
         <Phrase
           className="kc-caption"
           role="label"
-          parts={[work.artist, work.label, <When key="when" work={work} ctx={ctx} />]}
+          parts={[
+            present(work.artist) ? (
+              <Mark key="artist" input={ctx.input} at={['works', work.id, 'artist']}>
+                {work.artist}
+              </Mark>
+            ) : null,
+            present(work.label) ? (
+              <Mark key="label" input={ctx.input} at={['works', work.id, 'label']}>
+                {work.label}
+              </Mark>
+            ) : null,
+            <When key="when" work={work} ctx={ctx} />,
+          ]}
         />
         <FoldOnPhone
           className="kc-fold--inline"
@@ -467,11 +617,18 @@ function Release({ work, ctx, anchor }: { work: Work; ctx: RenderContext; anchor
         >
           <ol className="kc-tracks">
             {work.tracks!.map((track, index) => (
-              <li key={index} className="kc-track">
+              <li
+                key={index}
+                className="kc-track"
+                {...itemMark(ctx.input, 'works', work.id, 'tracks', index)}
+              >
                 <span className="kc-track__number" aria-hidden="true">
                   {formatFigure(index + 1, ctx)}
                 </span>
-                <span className="kc-track__title">
+                <span
+                  className="kc-track__title"
+                  {...fieldMark(ctx.input, 'works', work.id, 'tracks', index, 'title')}
+                >
                   <MaybeLink url={track.url} ctx={ctx}>
                     {track.title}
                   </MaybeLink>

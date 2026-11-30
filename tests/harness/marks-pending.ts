@@ -10,7 +10,6 @@ export const MARKS_PENDING: ReadonlySet<string> = new Set([
   'chapters',
   'flux',
   'horizontal-cinema',
-  'kinetic-cosmos',
   'mission-control',
   'obsidian-atelier',
   'pull-request',

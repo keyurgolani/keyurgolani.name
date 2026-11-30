@@ -1,10 +1,10 @@
 import type { CSSProperties } from 'react';
 import type { ChronologyEntry } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import { laneCount, threadLanes, type ThreadLane } from '@portfolio/kit/timeline';
 import {
   anchorSection,
   chronologyOf,
-  formatNames,
   DateText,
   Heading,
   MaybeLink,
@@ -99,7 +99,11 @@ function Produced({ entry, ctx }: { entry: ChronologyEntry; ctx: RenderContext }
       </p>
       <ul className="kc-entry__produced" role="list">
         {works.map((work) => (
-          <li key={work.id}>
+          <li
+            key={work.id}
+            {...itemMark(ctx.input, 'works', work.id)}
+            {...fieldMark(ctx.input, 'works', work.id, 'title')}
+          >
             <MaybeLink url={anchorSection(work, ctx.input) ? `#${work.id}` : undefined} ctx={ctx}>
               {work.title}
             </MaybeLink>
@@ -178,7 +182,11 @@ function Entry({
   const { entry } = lane;
   const logo = placedPhoto(entry.logo, ctx);
   const open = entry.period.end === undefined || /^present$/i.test(entry.period.end);
-  const highlights = [...(entry.highlights ?? []), ...(entry.achievements ?? [])].filter(present);
+  const lines = [...(entry.highlights ?? []), ...(entry.achievements ?? [])];
+  const highlights = lines.filter(present);
+  const firsts = entry.highlights?.length ?? 0;
+  const own = (...at: Array<string | number>) =>
+    fieldMark(ctx.input, 'chronology', entry.id, ...at);
   return (
     <li
       id={anchor}
@@ -189,31 +197,59 @@ function Entry({
       data-branches-from={entry.branchesFrom}
       data-merges-into={entry.mergesInto}
       lang={entry.lang}
+      {...itemMark(ctx.input, 'chronology', entry.id)}
     >
       <Rails lane={lane} lanes={lanes} alive={alive} open={open} />
       <div className="kc-entry__when">
         <p className="kc-entry__period">
           <PeriodText period={entry.period} ctx={ctx} />
         </p>
-        <Phrase className="kc-entry__thread" role="label" parts={[entry.thread, entry.field]} />
+        <Phrase
+          className="kc-entry__thread"
+          role="label"
+          parts={[
+            // A thread is the timeline's key, no text the owner edits.
+            entry.thread,
+            present(entry.field) ? (
+              <Mark key="field" input={ctx.input} at={['chronology', entry.id, 'field']}>
+                {entry.field}
+              </Mark>
+            ) : null,
+          ]}
+        />
       </div>
       <div className="kc-entry__main">
-        <Heading level={ctx.itemLevel} className="kc-entry__title">
+        <Heading level={ctx.itemLevel} className="kc-entry__title" field={own('title')}>
           {entry.title}
         </Heading>
         <Phrase
           className="kc-entry__where"
           parts={[
             present(entry.organization) && (
-              <MaybeLink key="organization" url={entry.organizationUrl} ctx={ctx}>
-                {entry.organization}
-              </MaybeLink>
+              <Mark
+                key="organization"
+                input={ctx.input}
+                at={['chronology', entry.id, 'organization']}
+              >
+                <MaybeLink url={entry.organizationUrl} ctx={ctx}>
+                  {entry.organization}
+                </MaybeLink>
+              </Mark>
             ),
-            entry.location,
+            present(entry.location) ? (
+              <Mark key="location" input={ctx.input} at={['chronology', entry.id, 'location']}>
+                {entry.location}
+              </Mark>
+            ) : null,
           ]}
         />
         {present(entry.description) ? (
-          <RichText source={entry.description} className="kc-prose" input={ctx.input} />
+          <RichText
+            source={entry.description}
+            className="kc-prose"
+            input={ctx.input}
+            field={own('description')}
+          />
         ) : null}
         {/* On a phone the highlights fold under a disclosure, so a long record stays a few screens (KC-S6). */}
         {highlights.length > 0 ? (
@@ -221,7 +257,15 @@ function Entry({
             className="kc-fold--inline"
             summary={<Ui ctx={ctx}>{`${highlights.length} highlights`}</Ui>}
           >
-            <RuledList items={highlights} />
+            <RuledList
+              items={lines}
+              input={ctx.input}
+              addressOf={(index) =>
+                index < firsts
+                  ? ['chronology', entry.id, 'highlights', index]
+                  : ['chronology', entry.id, 'achievements', index - firsts]
+              }
+            />
           </FoldOnPhone>
         ) : null}
       </div>
@@ -235,7 +279,16 @@ function Entry({
             <p className="kc-entry__aside-label" data-type-role="label">
               <Ui ctx={ctx}>Practice</Ui>
             </p>
-            <p className="kc-entry__skills">{formatNames(entry.skills, ctx)}</p>
+            <p className="kc-entry__skills">
+              <MarkedList
+                input={ctx.input}
+                ctx={ctx}
+                names={entry.skills.map((text, index) => ({
+                  text,
+                  at: ['chronology', entry.id, 'skills', index],
+                }))}
+              />
+            </p>
           </div>
         ) : null}
       </div>
