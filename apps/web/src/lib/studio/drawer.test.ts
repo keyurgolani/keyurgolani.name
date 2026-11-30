@@ -4,6 +4,7 @@ import {
   contentFragment,
   contentRoute,
   drawerEntries,
+  entryOf,
   findFields,
   rowFor,
   type DrawerEntry,
@@ -357,4 +358,16 @@ test('a finding inside a list item marks that row, and a nested one the row nest
   assert.equal(count('You'), 0);
   assert.equal(count('Works'), 1);
   assert.equal(count('At a glance'), 1);
+});
+
+test('entryOf: the entry a pointer is in, by the group or the list that holds it, the deepest (Studio v1.1, §5.4.2)', () => {
+  const data = ownerShaped();
+  const entries = drawerEntries(fieldGroups(data), [], data);
+  assert.equal(entryOf(entries, '/identity/name'), 'you');
+  assert.equal(entryOf(entries, '/locale'), 'you');
+  assert.equal(entryOf(entries, '/links/0/label'), 'you');
+  assert.equal(entryOf(entries, '/works/2/title'), 'works');
+  assert.equal(entryOf(entries, '/sections/2/items/0'), 'section:selected-work');
+  assert.equal(entryOf(entries, '/sections/3/body'), 'section:about');
+  assert.equal(entryOf(entries, '/nowhere/0'), null);
 });

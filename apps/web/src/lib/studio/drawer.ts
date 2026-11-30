@@ -415,6 +415,32 @@ export function rowFor(
   return home();
 }
 
+/** Whether `pointer` is `holder` or inside it. */
+const within = (pointer: string, holder: string) =>
+  pointer === holder || pointer.startsWith(`${holder}/`);
+
+/**
+ * The entry `pointer` is in (Studio v1.1, §5.4.2): the one whose field group or list holds it,
+ * the deepest; the document's own fields by their own pointers, since the document's group is
+ * every pointer's. Null when no entry holds it.
+ */
+export function entryOf(entries: readonly DrawerEntry[], pointer: string): string | null {
+  let best: { readonly key: string; readonly depth: number } | null = null;
+  const consider = (key: string, holder: string) => {
+    if (within(pointer, holder) && (!best || holder.length > best.depth)) {
+      best = { key, depth: holder.length };
+    }
+  };
+  for (const entry of entries) {
+    for (const group of entry.groups) {
+      if (group.pointer !== '') consider(entry.key, group.pointer);
+      else for (const field of group.fields) consider(entry.key, field.pointer);
+    }
+    for (const list of entry.lists) consider(entry.key, list.pointer);
+  }
+  return (best as { readonly key: string } | null)?.key ?? null;
+}
+
 /** Content's route in a URL fragment, with or without its "#"; null when it isn't Content's. */
 export function contentRoute(hash: string): ContentRoute | null {
   const raw = hash.startsWith('#') ? hash.slice(1) : hash;
