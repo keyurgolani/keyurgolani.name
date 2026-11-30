@@ -1171,8 +1171,11 @@ body:has(> studio-load-late) .studio-load {
   white-space: nowrap;
 }
 
+/* Clipped across only, for the ellipsis: a glyph that reaches past the line box, as at 200% text,
+   still shows whole above and below (Phase 4, B4a: the login surface's reflow cell). */
 .studio-mark__name:not(:has(> .studio-mark__home)) {
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   text-overflow: ellipsis;
 }
 

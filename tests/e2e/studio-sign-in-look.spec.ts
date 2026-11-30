@@ -74,3 +74,23 @@ for (const scheme of ['light', 'dark'] as const) {
     );
   });
 }
+
+test("at 200% text the sign-in page's name sets whole: its heading clips nothing top or bottom, a failed sign-in's page too (Phase 4, B4a: the login surface's reflow root-text cell)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const url of ['/studio/sign-in', '/studio/sign-in?state=failed']) {
+    await page.goto(url);
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty('font-size', '200%', 'important'),
+    );
+    const name = page.locator('h1.studio-mark__name');
+    await expect(name).toBeVisible();
+    const clipped = await name.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const clipsY = style.overflowY !== 'visible';
+      return clipsY && element.scrollHeight > element.clientHeight;
+    });
+    expect(clipped, `${url}: the name's glyphs clipped top or bottom`).toBe(false);
+  }
+});
