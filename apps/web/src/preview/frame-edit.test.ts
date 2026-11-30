@@ -120,8 +120,12 @@ function setup(t: { after: (run: () => void) => void }) {
       key,
       target: dom.document.activeElement,
       defaultPrevented: false,
+      stopped: false,
       preventDefault() {
         event.defaultPrevented = true;
+      },
+      stopPropagation() {
+        event.stopped = true;
       },
     };
     win.fire('keydown', event);
@@ -335,6 +339,37 @@ test("the pieces a page doesn't show (a closed popover's, a hidden span's) are n
   assert.equal(document.activeElement, label);
 });
 
+test("an arrow edit mode moves on is its own: the page's widget that roves its own arrows never sees it (the Phase 3 review's I1)", (t) => {
+  const { mode, key, name, tagline, document } = setup(t);
+  mode.set(true);
+  name.focus();
+  const down = key('ArrowDown');
+  assert.equal(document.activeElement, tagline);
+  assert.equal(down.defaultPrevented, true);
+  assert.equal(down.stopped, true, 'the page never sees it');
+  // A key edit mode leaves to the page goes on to it.
+  assert.equal(key('x').stopped, false);
+});
+
+test("a stop focus can't land on is passed over, on the way the key goes, and none landing leaves focus where it was (the Phase 3 review's I2)", (t) => {
+  const { mode, key, name, tagline, link, section, document } = setup(t);
+  mode.set(true);
+  tagline.refusesFocus = true;
+  name.focus();
+  key('ArrowDown');
+  assert.equal(document.activeElement, link, 'the tagline passed over');
+  assert.equal(tagline.getAttribute('tabindex'), '-1', 'no Tab stop left on it');
+  assert.equal(link.getAttribute('tabindex'), '0');
+  key('ArrowUp');
+  assert.equal(document.activeElement, name, 'up, the tagline passed over too');
+  // Home to the section, which takes no focus either: none lands, and focus stays.
+  section.refusesFocus = true;
+  key('Home');
+  assert.equal(document.activeElement, name);
+  assert.equal(name.getAttribute('tabindex'), '0', 'the Tab stop stays where focus is');
+  assert.equal(section.getAttribute('tabindex'), '-1');
+});
+
 test("textNodeFor: the one text node an element's text is, through single wrappers; none for split text, an empty element, or an image beside the text", () => {
   const h1 = el('h1', {}, 'Rowan Ito');
   assert.equal(textNodeFor(h1 as unknown as Element), h1.nodes[0]);
@@ -424,8 +459,12 @@ function setupOn(t: { after: (run: () => void) => void }, document: FakeDocument
       key,
       target: document.activeElement,
       defaultPrevented: false,
+      stopped: false,
       preventDefault() {
         event.defaultPrevented = true;
+      },
+      stopPropagation() {
+        event.stopped = true;
       },
     };
     win.fire('keydown', event);

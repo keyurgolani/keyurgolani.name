@@ -49,6 +49,8 @@ export class FakeElement {
   connected = true;
   /** False for an element the page doesn't show: display none, a closed popover. */
   shown = true;
+  /** Whether focus can't land on it, as on a piece that hides once focus leaves its control. */
+  refusesFocus = false;
   document: FakeDocument | null = null;
   /** The document it's in, as a DOM element's own. */
   get ownerDocument(): FakeDocument | null {
@@ -123,7 +125,7 @@ export class FakeElement {
     return { x, y, width, height, top: y, left: x, right: x + width, bottom: y + height };
   }
   focus(): void {
-    this.document?.focus(this);
+    if (!this.refusesFocus) this.document?.focus(this);
   }
 }
 

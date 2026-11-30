@@ -299,12 +299,46 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
     // The arrows reach the stops the page shows now: a details opened since counts, a closed
     // popover's don't.
     const live = stops.filter((stop) => stop === active || shown(stop));
-    const next = nextPiece(live.length, live.indexOf(active), event.key);
+    const from = live.indexOf(active);
+    const next = nextPiece(live.length, from, event.key);
     if (next === null) return;
+    // The key is edit mode's: the page's own widget that roves its arrows never sees it (the
+    // Phase 3 review's I1), as this listener runs at the window, in capture.
     event.preventDefault();
-    const stop = live[next]!;
-    rove(stop);
-    (stop as HTMLElement).focus();
+    event.stopPropagation();
+    // A stop focus can't land on (a piece that hides as focus leaves its control) is passed over,
+    // on the way the key goes; none lands, and focus stays where it was (I2).
+    const step =
+      event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'Home' ? 1 : -1;
+    for (let at = next; at >= 0 && at < live.length && at !== from; at += step) {
+      const stop = live[at]!;
+      rove(stop);
+      (stop as HTMLElement).focus();
+      if (win.document.activeElement === stop) return;
+    }
+    rove(active);
+  };
+
+  /**
+   * Focus left the frame's stops for nothing (the piece it was on hid): the frame's one Tab stop
+   * goes back to the piece last focused, where the page shows it, else to the first it shows, so
+   * no tabindex is left on a hidden element (the Phase 3 review's I2).
+   */
+  const onFocusOut = (event: FocusEvent) => {
+    if (!on || event.relatedTarget !== null) return;
+    const left = event.target as Element | null;
+    if (!left || !stops.includes(left)) return;
+    win.setTimeout(() => {
+      if (!on) return;
+      const now = win.document.activeElement;
+      if (now && now !== win.document.body && now !== win.document.documentElement) return;
+      if (shown(left)) return;
+      const back =
+        last && last.element.isConnected && shown(last.element) && stops.includes(last.element)
+          ? last.element
+          : stops.find(shown);
+      if (back) rove(back);
+    }, 0);
   };
 
   const onFocus = (event: FocusEvent) => {
@@ -400,13 +434,19 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
     if (!on) return;
     const piece = find(target);
     if (!piece || !stops.includes(piece)) return;
+    const was = stops.find((stop) => stop.getAttribute('tabindex') === '0');
     rove(piece);
     (piece as HTMLElement).focus();
+    // Where focus can't land, the frame's Tab stop stays on a piece the page shows (I2).
+    if (win.document.activeElement === piece) return;
+    const back = was && shown(was) ? was : stops.find(shown);
+    if (back) rove(back);
   };
 
   win.addEventListener('click', onClick, true);
   win.addEventListener('keydown', onKey, true);
   win.addEventListener('focusin', onFocus);
+  win.addEventListener('focusout', onFocusOut);
   win.addEventListener('pointerover', onOver);
   win.addEventListener('pointerout', onOut);
   win.addEventListener('scroll', onMove, { capture: true, passive: true });
@@ -435,6 +475,7 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
       win.removeEventListener('click', onClick, true);
       win.removeEventListener('keydown', onKey, true);
       win.removeEventListener('focusin', onFocus);
+      win.removeEventListener('focusout', onFocusOut);
       win.removeEventListener('pointerover', onOver);
       win.removeEventListener('pointerout', onOut);
       win.removeEventListener('scroll', onMove, { capture: true });

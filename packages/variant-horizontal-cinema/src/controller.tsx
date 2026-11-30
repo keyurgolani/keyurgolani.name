@@ -150,7 +150,7 @@ function Contents({ marks, lang }: { marks: readonly TitleMark[]; lang: 'en' | u
       {marks.map((mark, index) => (
         <span key={index}>
           {index > 0 ? ', ' : null}
-          <SceneTitle mark={mark} lang={lang} />
+          <SceneTitle mark={mark} lang={lang} copy />
         </span>
       ))}
     </>

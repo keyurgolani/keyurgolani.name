@@ -439,7 +439,11 @@ test("a target may say which of the page's pieces with its address it is, by ind
   const rect = { x: 0, y: 0, width: 1, height: 1 };
   const target = (nth: unknown) => ({ field: 'sections[contact].title', nth });
   for (const nth of [0, 3, MAX_NTH]) {
-    assert.equal(read('picked', { target: target(nth), rect, text: 'x', via: 'pointer' }, TO_STUDIO), 'read', String(nth));
+    assert.equal(
+      read('picked', { target: target(nth), rect, text: 'x', via: 'pointer' }, TO_STUDIO),
+      'read',
+      String(nth),
+    );
     assert.equal(read('focused', { target: target(nth), rect }, TO_STUDIO), 'read');
     assert.equal(read('box', { target: target(nth), rect }, TO_STUDIO), 'read');
     assert.equal(read('track', { target: target(nth) }, TO_FRAME), 'read');
@@ -448,7 +452,11 @@ test("a target may say which of the page's pieces with its address it is, by ind
   for (const nth of [-1, 1.5, MAX_NTH + 1, '2']) {
     assert.equal(read('track', { target: target(nth) }, TO_FRAME), 'payload', String(nth));
   }
-  assert.equal(read('focus', { target: { nth: 0 } }, TO_FRAME), 'payload', 'an index alone names nothing');
+  assert.equal(
+    read('focus', { target: { nth: 0 } }, TO_FRAME),
+    'payload',
+    'an index alone names nothing',
+  );
 });
 
 test("show and shown (the owner's Show at once): a field's text, what the frame showed and what it shows next, each at most 8 KiB", () => {

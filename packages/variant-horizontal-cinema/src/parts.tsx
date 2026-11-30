@@ -2,7 +2,13 @@
 // of the words it adds. Browser-safe, so the controller reads the same ids
 // the server writes.
 import { Fragment, type ReactNode } from 'react';
-import { Mark, MARK_ATTRIBUTE, markProps, type MarkInput } from '@portfolio/kit/studio-marks';
+import {
+  COPY_ATTRIBUTE,
+  Mark,
+  MARK_ATTRIBUTE,
+  markProps,
+  type MarkInput,
+} from '@portfolio/kit/studio-marks';
 import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 
 /**
@@ -76,27 +82,57 @@ export interface TitleMark {
  * A title's words in a span of their field's marks, where the mark names one (a preview render);
  * as they are otherwise. Browser-safe, for the controller's copies too.
  */
-function Marked({ mark, children }: { mark: TitleMark; children: string }) {
+function Marked({
+  mark,
+  children,
+  copy = false,
+}: {
+  mark: TitleMark;
+  children: string;
+  copy?: boolean;
+}) {
   if (!mark.field) return <>{children}</>;
   return (
-    <span {...{ [MARK_ATTRIBUTE]: '' }} {...markProps(mark.field, mark.item ?? null)}>
+    <span
+      {...{ [MARK_ATTRIBUTE]: '' }}
+      {...markProps(mark.field, mark.item ?? null)}
+      {...(copy ? { [COPY_ATTRIBUTE]: '' } : {})}
+    >
       {children}
     </span>
   );
 }
 
-/** A scene's title, its English words marked in a portfolio in another language. */
-export function SceneTitle({ mark, lang }: { mark: TitleMark; lang: 'en' | undefined }) {
+/**
+ * A scene's title, its English words marked in a portfolio in another language. With `copy`, a
+ * repeat the page shows only while its control has focus or the pointer (the minimap's
+ * tooltip): marked a copy, which Studio shows text in but never stops on (the Phase 3 review's I2).
+ */
+export function SceneTitle({
+  mark,
+  lang,
+  copy = false,
+}: {
+  mark: TitleMark;
+  lang: 'en' | undefined;
+  copy?: boolean;
+}) {
   if (mark.own) return <Words lang={lang}>{mark.title}</Words>;
   if (mark.continued) {
     return (
       <>
-        <Marked mark={mark}>{mark.base}</Marked>
+        <Marked mark={mark} copy={copy}>
+          {mark.base}
+        </Marked>
         <Words lang={lang}>, continued</Words>
       </>
     );
   }
-  return <Marked mark={mark}>{mark.title}</Marked>;
+  return (
+    <Marked mark={mark} copy={copy}>
+      {mark.title}
+    </Marked>
+  );
 }
 
 /** Fields joined by a separator: one string in a public render, each field in its Mark in a preview one. */
