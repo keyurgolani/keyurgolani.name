@@ -17,7 +17,8 @@
 //   2. The package built outside it, its peers linked from the worktree's
 //      install as a published package's devDependencies would be: tsc writes
 //      ESM and .d.ts into dist/, and `pnpm pack` makes the tarball, which
-//      holds no source, script, or public/ file.
+//      holds no source, script, or public/ file. pnpm starts in the host,
+//      whose packageManager field pins it, so packing asks no registry.
 //   3. `pnpm --filter @portfolio/web add <tarball>`. git status shows
 //      apps/web/package.json and pnpm-lock.yaml, and the dependency is the
 //      one change to the host's package.json: no host edit.
@@ -203,7 +204,10 @@ export function packReference(host, work) {
   );
   const out = path.join(work, 'pack');
   mkdirSync(out);
-  pnpm(['pack', '--pack-destination', out], { cwd: dir, capture: true });
+  // From the host, which pins pnpm (packageManager), with --dir for the folder: started in the
+  // folder, where nothing pins it, the pnpm on PATH, Corepack's, asks the registry for the latest
+  // pnpm when its home has no LastKnownGood, as a fresh runner's hasn't (#306).
+  pnpm(['--dir', dir, 'pack', '--pack-destination', out], { cwd: host, capture: true });
   const tarballs = readdirSync(out).filter((name) => name.endsWith('.tgz'));
   assert.equal(tarballs.length, 1, 'pnpm pack writes one tarball');
   const tarball = path.join(out, tarballs[0]);
