@@ -157,7 +157,9 @@ async function underAll(group: Locator): Promise<void> {
     'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " studio-compositions ")]',
   );
   if ((await box.count()) === 0) return;
-  const fold = group.locator('xpath=ancestor::details[contains(@class, "studio-split__fold")]');
+  const fold = group.locator(
+    'xpath=ancestor::details[contains(@class, "studio-dock-shell__fold")]',
+  );
   if (!(await group.isVisible()) && (await fold.count()) === 0) return;
   await reveal(group);
   await showAllFamilies(group);
@@ -198,7 +200,9 @@ export async function reveal(group: Locator): Promise<void> {
     await expect(group).toBeVisible();
     return;
   }
-  const fold = group.locator('xpath=ancestor::details[contains(@class, "studio-split__fold")]');
+  const fold = group.locator(
+    'xpath=ancestor::details[contains(@class, "studio-dock-shell__fold")]',
+  );
   if ((await fold.count()) > 0) await fold.locator(':scope > summary').click();
   await expect(group).toBeVisible();
 }

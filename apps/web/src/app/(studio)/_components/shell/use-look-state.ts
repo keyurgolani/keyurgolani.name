@@ -65,8 +65,8 @@ export function sectionsOfModel(portfolio: unknown): PreviewSection[] {
   });
 }
 
-/** The axes, heaviest first, as the dossier orders them (the name is the retired rail's, renamed before Phase 4). */
-export const RAIL_AXES: readonly CatalogAxis[] = Object.freeze([
+/** The axes, heaviest first, as the dossier orders them. */
+export const LOOK_AXES: readonly CatalogAxis[] = Object.freeze([
   'variant',
   'colorScheme',
   'typography',
@@ -365,7 +365,7 @@ export function useLookState({
     catalog.axes.find((entry) => entry.axis === axis)?.label ?? axis;
   const nameOf = (axis: CatalogAxis, value: string) =>
     optionNote(catalog, axis, value).option?.name ?? value;
-  const axes = RAIL_AXES.filter((axis) => catalog.axes.some((entry) => entry.axis === axis));
+  const axes = LOOK_AXES.filter((axis) => catalog.axes.some((entry) => entry.axis === axis));
   const changedAxes = axes.filter(
     (axis) =>
       state.selection[axis] !== saved.selection[axis] ||

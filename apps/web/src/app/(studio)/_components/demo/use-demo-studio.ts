@@ -154,8 +154,8 @@ export interface CompareState {
   readonly side: 'a' | 'b';
 }
 
-/** The axes, heaviest first, as the design dossier orders them, the display mode last (the name is the retired rail's, renamed before Phase 4). */
-export const RAIL_AXES: readonly CatalogAxis[] = Object.freeze([
+/** The axes, heaviest first, as the design dossier orders them, the display mode last. */
+export const LOOK_AXES: readonly CatalogAxis[] = Object.freeze([
   'variant',
   'colorScheme',
   'typography',

@@ -83,9 +83,9 @@ test('the device widths are a radio group of the true widths, each with its devi
   const html = renderToStaticMarkup(<DeviceWidths value="tablet" onChange={() => {}} />);
   assert.match(
     html,
-    /role="radiogroup" class="studio-choices studio-segmented studio-split__widths" aria-label="Device width"/,
+    /role="radiogroup" class="studio-choices studio-segmented studio-dock-shell__widths" aria-label="Device width"/,
   );
-  const shown = [...html.matchAll(/class="studio-split__width-label">(\d+)</g)].map(
+  const shown = [...html.matchAll(/class="studio-dock-shell__width-label">(\d+)</g)].map(
     ([, width]) => width,
   );
   const widths = radiosIn(html).map(({ id, checked, label }, at) => [

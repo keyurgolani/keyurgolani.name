@@ -81,7 +81,7 @@ export function innerSize(element: HTMLElement): { width: number; height: number
     px(style.fontSize),
   );
   const bar = element.querySelector<HTMLElement>(
-    ':scope > .studio-split__group > .studio-split__tools',
+    ':scope > .studio-dock-shell__group > .studio-dock-shell__tools',
   );
   const group = bar?.parentElement;
   const measured =
@@ -109,7 +109,7 @@ export function HistoryButtons({
   readonly shortcut: string;
 }) {
   return (
-    <span className="studio-split__undo">
+    <span className="studio-dock-shell__undo">
       <button
         type="button"
         className="studio-iconbutton studio-iconbutton--bar"
@@ -203,14 +203,14 @@ export function DeviceWidths({
   return (
     <Segmented
       label="Device width"
-      className="studio-split__widths"
+      className="studio-dock-shell__widths"
       value={value}
       options={VIEWPORTS.map((each) => ({
         id: each.id,
         label: (
           <>
             <Icon name={glyph[each.id as keyof typeof glyph] ?? 'desktop'} />
-            <span className="studio-split__width-label">{each.width}</span>
+            <span className="studio-dock-shell__width-label">{each.width}</span>
           </>
         ),
         name: viewportLabel(each),

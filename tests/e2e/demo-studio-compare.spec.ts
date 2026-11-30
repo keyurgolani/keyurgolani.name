@@ -27,7 +27,7 @@ const STUDIO = { type: 'route', description: '/studio' };
 test.use({ appOptions: DEMO_APP });
 test.describe.configure({ mode: 'serial' });
 
-const frames = (page: Page) => page.locator(`.studio-split__stage ${DEMO_FRAME}`);
+const frames = (page: Page) => page.locator(`.studio-dock-shell__stage ${DEMO_FRAME}`);
 const bar = (page: Page) => page.getByRole('group', { name: 'Compare A and B' });
 /**
  * The scheme each live frame's document shows on its boundary: a scheme goes to a frame in place,
@@ -367,7 +367,7 @@ test(
     // Longer than Owner Studio's 50ms settle, and nothing moves.
     await page.waitForTimeout(400);
     expect(await frame.getAttribute('src')).toBe(before);
-    await expect(page.locator('.studio-split__intent')).toHaveCount(0);
+    await expect(page.locator('.studio-dock-shell__intent')).toHaveCount(0);
     expect(await checkedIn(schemes)).toBe(chosen);
     expect(page.url()).toBe(url);
     expect(await page.evaluate(() => history.length)).toBe(entries);

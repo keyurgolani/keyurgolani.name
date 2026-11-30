@@ -249,7 +249,7 @@ test('before the page hands it a backend, the demo only says it is loading, and 
     <DemoStudio catalog={CATALOG} policy={POLICY} backend={null} task="appearance" />,
   );
   assert.match(html, /<p class="studio-state__waiting" aria-busy="true">Loading the demo…<\/p>/);
-  assert.doesNotMatch(html, /studio-split__(?:rail|preview)|<iframe/);
+  assert.doesNotMatch(html, /studio-dock-shell__(?:rail|preview)|<iframe/);
   const failed = renderToStaticMarkup(
     <DemoStudio catalog={CATALOG} policy={POLICY} backend={null} failed />,
   );

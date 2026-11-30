@@ -74,7 +74,7 @@ export function StudioLayout({
         </noscript>
         {notices ? <div className="studio-dock-shell__notices">{notices}</div> : null}
         {panel ? <div className="studio-dock-shell__panel">{panel}</div> : null}
-        <div className="studio-dock-shell__stage studio-split__stage" hidden={stageHidden}>
+        <div className="studio-dock-shell__stage" hidden={stageHidden}>
           {stage}
         </div>
         {drawer ? (

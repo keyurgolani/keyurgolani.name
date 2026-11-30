@@ -325,7 +325,7 @@ body:has(> studio-load-late) .studio-load {
 
 /* Its status, beside the stage and outside its aria-busy: one pixel, whatever the stage's
    children are sized to. */
-.studio-split__stage > .demo-frame__status,
+.studio-dock-shell__stage > .demo-frame__status,
 .demo-frame__status {
   inline-size: 1px;
 }
@@ -1312,7 +1312,7 @@ body:has(> studio-load-late) .studio-load {
   color: var(--st-ink);
 }
 
-.studio-split__undo {
+.studio-dock-shell__undo {
   display: inline-flex;
 }
 
@@ -1435,7 +1435,7 @@ body:has(> studio-load-late) .studio-load {
 }
 
 @media (max-width: 47.99rem) and (max-width: 1023.98px) and (max-height: 37.5em) {
-  .studio-split .studio-split__tools {
+  .studio-split .studio-dock-shell__tools {
     display: none;
   }
 }
@@ -1846,7 +1846,7 @@ body:has(> studio-load-late) .studio-load {
   padding: 0 6px;
 }
 
-.studio-split__widths .studio-choice {
+.studio-dock-shell__widths .studio-choice {
   padding: 0 0.5625rem;
 }
 
@@ -2829,7 +2829,7 @@ details[open] > summary .studio-info__chevron {
   cursor: not-allowed;
 }
 
-.studio-split__group {
+.studio-dock-shell__group {
   container-type: inline-size;
   display: grid;
   gap: 0.75rem;
@@ -2837,7 +2837,7 @@ details[open] > summary .studio-info__chevron {
   max-inline-size: 100%;
 }
 
-.studio-split__tools {
+.studio-dock-shell__tools {
   display: grid;
   /* Each zone at least its content, so a segment is never clipped; narrower than that,
      the bar wraps (below). */
@@ -2849,25 +2849,25 @@ details[open] > summary .studio-info__chevron {
 
 /* Under about 1200px of stage, the groups lose their captions, Page and Motion alike. */
 @container (max-width: 75rem) {
-  .studio-split__tools .studio-segmented__caption {
+  .studio-dock-shell__tools .studio-segmented__caption {
     display: none;
   }
 }
 
 @container (max-width: 43rem) {
-  .studio-split__tools {
+  .studio-dock-shell__tools {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
   }
 }
 
-.studio-split__tools .studio-segmented {
+.studio-dock-shell__tools .studio-segmented {
   border-color: transparent;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
 
-.studio-split__stage {
+.studio-dock-shell__stage {
   position: relative;
   display: grid;
   justify-items: center;
@@ -2892,7 +2892,7 @@ details[open] > summary .studio-info__chevron {
   pointer-events: none;
 }
 
-.studio-split__intent--over {
+.studio-dock-shell__intent--over {
   position: absolute;
   z-index: 2;
   inset-block-start: 0.5rem;
@@ -2903,7 +2903,7 @@ details[open] > summary .studio-info__chevron {
 }
 
 /* What the frame previews while a mouse points at an option: an ink plate over its corner. */
-.studio-split__intent {
+.studio-dock-shell__intent {
   margin: 0;
   padding: 0.375rem 0.6875rem;
   border-radius: var(--st-r-control);
@@ -2915,22 +2915,22 @@ details[open] > summary .studio-info__chevron {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
 
-.studio-split__intent b {
+.studio-dock-shell__intent b {
   font-weight: 600;
 }
 
-.studio-split__stage > *,
-.studio-split__stage .preview-surface {
+.studio-dock-shell__stage > *,
+.studio-dock-shell__stage .preview-surface {
   inline-size: 100%;
 }
 
-.studio-split__stage .preview-surface {
+.studio-dock-shell__stage .preview-surface {
   display: grid;
   justify-items: center;
   gap: 0.5rem;
 }
 
-.studio-split__stage .preview-surface__stage {
+.studio-dock-shell__stage .preview-surface__stage {
   margin: 0 auto;
   border: 0;
   border-radius: 2px;
@@ -2942,18 +2942,18 @@ details[open] > summary .studio-info__chevron {
     0 26px 50px -18px rgb(0 0 0 / 0.3);
 }
 
-.studio-split__stage .preview-surface__stage[data-phase='loading'] {
+.studio-dock-shell__stage .preview-surface__stage[data-phase='loading'] {
   background: var(--st-sunk);
 }
 
 /* A state the frame can't show, or a link it tried, sits over the frame's top, so it's on
    screen however tall the frame is and never under the sheet. */
-.studio-split__stage .preview-surface {
+.studio-dock-shell__stage .preview-surface {
   position: relative;
 }
 
-.studio-split__stage .preview-surface__state,
-.studio-split__stage .preview-surface__link {
+.studio-dock-shell__stage .preview-surface__state,
+.studio-dock-shell__stage .preview-surface__link {
   position: absolute;
   inset-block-start: 0.75rem;
   inset-inline: 0.75rem;
@@ -2972,7 +2972,7 @@ details[open] > summary .studio-info__chevron {
   (min-width: 48rem) and (min-height: 600px),
   (min-width: 1024px) and (min-height: 30rem),
   (min-width: 1024px) and (min-height: 600px) {
-  .studio-split__stage .preview-surface__state--alone {
+  .studio-dock-shell__stage .preview-surface__state--alone {
     inset-block-start: 50%;
     inset-inline: 0;
     flex-direction: column;
@@ -2986,7 +2986,7 @@ details[open] > summary .studio-info__chevron {
   }
 }
 
-.studio-split__stage .demo-frame__poster {
+.studio-dock-shell__stage .demo-frame__poster {
   justify-items: center;
   padding: 1.5rem;
   border: 0;
@@ -3000,7 +3000,7 @@ details[open] > summary .studio-info__chevron {
    ask beside its button, and what it shows is read only by assistive technology, so the
    button stays inside the stage's room above the sheet. */
 @media (max-height: 29.99rem) {
-  .studio-split__stage .demo-frame__poster {
+  .studio-dock-shell__stage .demo-frame__poster {
     grid-auto-flow: column;
     align-items: center;
     gap: 0.75rem;
@@ -3008,7 +3008,7 @@ details[open] > summary .studio-info__chevron {
     text-align: start;
   }
 
-  .studio-split__stage .demo-frame__what {
+  .studio-dock-shell__stage .demo-frame__what {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -3020,12 +3020,12 @@ details[open] > summary .studio-info__chevron {
 
 /* The frame has focus while its document does: preview-surface.tsx marks the stage from
    the iframe's own focus and blur. */
-.studio-split__stage .preview-surface__stage[data-frame-focus] {
+.studio-dock-shell__stage .preview-surface__stage[data-frame-focus] {
   outline: 2px solid var(--st-focus);
   outline-offset: 2px;
 }
 
-.studio-split__stage .preview-surface__frame:focus {
+.studio-dock-shell__stage .preview-surface__frame:focus {
   outline: none;
 }
 
@@ -3402,7 +3402,7 @@ details[open] > summary .studio-info__chevron {
     grid-template-columns: min(var(--studio-rail, 20rem), 18.5rem) minmax(0, 1fr);
   }
 
-  .studio-split__width-label {
+  .studio-dock-shell__width-label {
     display: none;
   }
 }
@@ -3413,7 +3413,7 @@ details[open] > summary .studio-info__chevron {
     grid-template-columns: min(var(--studio-rail, 20rem), 17.5rem) minmax(0, 1fr);
   }
 
-  .studio-split__group {
+  .studio-dock-shell__group {
     inline-size: max(var(--studio-frame-width, 100%), 22rem);
   }
 }
@@ -3441,14 +3441,14 @@ details[open] > summary .studio-info__chevron {
     transition: none;
   }
 
-  .studio-split__group {
+  .studio-dock-shell__group {
     gap: 0.5rem;
     inline-size: 100%;
   }
 
   /* One 44px row: device icons, the scale, and the page, with no captions; Open full page
      is in the top bar's menu. */
-  .studio-split__tools {
+  .studio-dock-shell__tools {
     display: flex;
     /* One row where it fits, as at 390; narrower, as at 320, the page switch takes a row
        of its own rather than running past the edge. Each group stays whole. */
@@ -3459,8 +3459,8 @@ details[open] > summary .studio-info__chevron {
     min-height: 2.75rem;
   }
 
-  .studio-split__tools .studio-segmented__caption,
-  .studio-split__width-label {
+  .studio-dock-shell__tools .studio-segmented__caption,
+  .studio-dock-shell__width-label {
     display: none;
   }
 
@@ -3516,19 +3516,19 @@ details[open] > summary .studio-info__chevron {
 
   /* While the phone's frame waits to be asked for (#11's TBT budget), its poster takes the
      preview's whole room, so the room reads as the preview's, never as a blank band. */
-  .studio-split__group:has(.demo-frame__poster) {
+  .studio-dock-shell__group:has(.demo-frame__poster) {
     flex: 1 1 auto;
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
   }
 
-  .studio-split__stage:has(> * .demo-frame__poster),
-  .studio-split__stage:has(> .demo-frame__poster) {
+  .studio-dock-shell__stage:has(> * .demo-frame__poster),
+  .studio-dock-shell__stage:has(> .demo-frame__poster) {
     align-items: stretch;
     justify-items: stretch;
   }
 
-  .studio-split__stage .demo-frame__poster {
+  .studio-dock-shell__stage .demo-frame__poster {
     align-content: center;
     block-size: 100%;
   }

@@ -159,7 +159,7 @@ test(
     await option.scrollIntoViewIfNeeded();
     await option.hover();
     await expect.poll(() => inFrame(page, 'data-color-scheme')).toBe(other);
-    await expect(page.locator('.studio-split__intent')).toContainText('Previewing');
+    await expect(page.locator('.studio-dock-shell__intent')).toContainText('Previewing');
     expect(await checkedInTray(colors)).toBe(chosen);
     await page.mouse.move(0, 0);
     await expect.poll(() => inFrame(page, 'data-color-scheme')).toBe(chosen);

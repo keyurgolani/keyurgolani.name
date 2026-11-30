@@ -762,7 +762,10 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
           ) : null}
           {shown.intent ? (
             // Over the frame's top, not announced: a hover preview is a glance.
-            <p className="studio-split__intent studio-split__intent--over" aria-hidden="true">
+            <p
+              className="studio-dock-shell__intent studio-dock-shell__intent--over"
+              aria-hidden="true"
+            >
               Previewing <b>{shown.nameOf(shown.intent.axis, shown.intent.value)}</b>. Click to keep
               it, or press Esc.
             </p>

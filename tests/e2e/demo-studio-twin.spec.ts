@@ -180,7 +180,7 @@ async function openSettled(page: Page): Promise<Locator> {
   const response = await page.goto('/studio');
   expect(response?.status()).toBe(200);
   await openTask(page, 'Appearance');
-  const stage = page.locator('.studio-split__stage .preview-surface__stage');
+  const stage = page.locator('.studio-dock-shell__stage .preview-surface__stage');
   await expect(stage).toHaveAttribute('data-phase', 'ready');
   await expect(stage.locator('iframe')).toHaveCount(1);
   await expect(stage.locator(DEMO_FRAME)).toBeVisible();
@@ -311,7 +311,7 @@ test(
     await holdSample(page);
     await page.goto('/studio');
     await openTask(page, 'Appearance');
-    const stage = page.locator('.studio-split__stage .preview-surface__stage');
+    const stage = page.locator('.studio-dock-shell__stage .preview-surface__stage');
     await expect(stage.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample\?/);
     const samples = await sampleStage(
       page,

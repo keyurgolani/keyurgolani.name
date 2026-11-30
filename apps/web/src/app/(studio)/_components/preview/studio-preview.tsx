@@ -31,8 +31,8 @@ import { PreviewSurface, type EditBridge, type PreviewSurfaceHandle } from './pr
 // Studio has: this page's "Compare two frames" checkbox, its second frame,
 // and its linking, the pattern the owner rejected, are gone.
 //
-// In the Appearance view's split (owner direction, 2026-10-25), this is the
-// frame alone: the workspace draws the rail and the bars, and passes the bar's
+// In the dock (Studio v1.1; the Appearance view's split before it, owner direction, 2026-10-25),
+// this is the frame alone: the dock draws the bars, and passes the bar's
 // device width and motion down. Its pending selection is the frame's
 // appearance override, which a new grant renders in a copy of the site's
 // text, never the draft, only when the composition changes, since the
@@ -73,23 +73,23 @@ export interface StudioPreviewProps {
    */
   readonly focusAnchor?: string | null;
   /**
-   * `split` for the Appearance view's preview pane: one frame, whose
-   * appearance override is `override`, and the toolbar's controls alone.
+   * `dock` for the dock's stage: one frame, whose appearance override is
+   * `override`, and the toolbar's controls alone.
    * `page`, the default, is /studio/preview's.
    */
-  readonly layout?: 'page' | 'split';
-  /** In the split, the frame's appearance override: the workspace's pending selection, or null for the site's own. */
+  readonly layout?: 'page' | 'dock';
+  /** In the dock, the frame's appearance override: the workspace's pending selection, or null for the site's own. */
   readonly override?: AppearanceSelection | null;
-  /** In the split, the appearance the frame shows in place, over its channel, or null for its grant's own. */
+  /** In the dock, the appearance the frame shows in place, over its channel, or null for its grant's own. */
   readonly inPlace?: ToFramePayload<'appearance'> | null;
   /**
-   * In the split, Compare's name for the frame: "A, pinned", "B, editing", or
+   * In the dock, Compare's name for the frame: "A, pinned", "B, editing", or
    * a Grid of 4 plate's pick. Its region's name is this, and its title starts
    * with it, so two frames on the stage never share one. Absent, "Preview".
    */
   readonly lead?: string;
   /**
-   * In the split, what the workspace's bar over the frame chose: the device
+   * In the dock, what the workspace's bar over the frame chose: the device
    * width, motion, and how the frame fits the stage, and where its scale goes.
    * The workspace draws the bar and the rail itself, so they never wait for
    * this chunk; here is the frame alone.
@@ -110,7 +110,7 @@ export interface StudioPreviewProps {
     /** The task that lists them, when it isn't the workspace's own: "Content". */
     readonly problemsIn?: string;
   };
-  /** In the split, click to edit's bridge (Studio v1.1, §5.4.2), passed to the frame. */
+  /** In the dock, click to edit's bridge (Studio v1.1, §5.4.2), passed to the frame. */
   readonly edit?: EditBridge;
 }
 
@@ -160,14 +160,16 @@ export function StudioPreview({
   view,
   edit,
 }: StudioPreviewProps) {
-  const split = layout === 'split';
+  const docked = layout === 'dock';
   const ids = useId();
   const [choiceId, setChoiceId] = useState(choices[0]?.id ?? '');
   const [pickedViewport, setViewportId] = useState<Viewport['id'] | null>(null);
-  // In the split at a phone's width the frame starts on the mobile preset, as Demo Studio's does.
+  // In the dock at a phone's width the frame starts on the mobile preset, as Demo Studio's does.
   const phone = useMatchesMedia(PHONE_STUDIO);
   const viewportId: Viewport['id'] =
-    (split ? view?.viewportId : null) ?? pickedViewport ?? (split && phone ? 'mobile' : 'desktop');
+    (docked ? view?.viewportId : null) ??
+    pickedViewport ??
+    (docked && phone ? 'mobile' : 'desktop');
   const [customWidth, setCustomWidth] = useState(800);
   const [environment, setEnvironment] = useState<Environment>({
     displayMode: 'system',
@@ -192,9 +194,9 @@ export function StudioPreview({
     settled?.();
   }, [settled]);
 
-  // The page's frame takes its own controls' appearance override; the split's, the workspace's.
+  // The page's frame takes its own controls' appearance override; the dock's, the dock's.
   const [own, setOwn] = useState<AppearanceSelection | null>(null);
-  const appearanceOverride = split ? override : own;
+  const appearanceOverride = docked ? override : own;
   const first = useRef<PreviewSurfaceHandle | null>(null);
   // Item focus: the frame shows the section now, or as soon as it's ready.
   const focus = useRef(focusAnchor);
@@ -223,7 +225,7 @@ export function StudioPreview({
       ? customViewport(customWidth)
       : (VIEWPORTS.find(({ id }) => id === viewportId) ?? VIEWPORTS[0]!);
   // Motion only reduces: a system that reduces it holds the frame reduced.
-  const motion = systemReduces ? 'reduce' : split && view ? view.motion : environment.motion;
+  const motion = systemReduces ? 'reduce' : docked && view ? view.motion : environment.motion;
   const request: MintRequest = {
     subject: choice.subject,
     environment: { ...environment, motion },
@@ -243,7 +245,7 @@ export function StudioPreview({
     viewport,
   );
 
-  if (split && view) {
+  if (docked && view) {
     return (
       <PreviewSurface
         handle={first}

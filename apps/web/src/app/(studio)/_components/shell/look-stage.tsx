@@ -150,7 +150,7 @@ export function LookStage({
       signIn={preview.signIn}
       appearanceOptions={preview.appearanceOptions}
       focusAnchor={shown ? null : focusAnchor}
-      layout="split"
+      layout="dock"
       override={
         shown
           ? needsLoad(catalog, shown, saved.selection)

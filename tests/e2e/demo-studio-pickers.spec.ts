@@ -64,7 +64,7 @@ test(
     await page.waitForTimeout(400);
     expect(await checkedIn(group)).toBe(chosen);
     expect(await iframe.getAttribute('src')).toBe(src);
-    await expect(page.locator('.studio-split__intent')).toHaveCount(0);
+    await expect(page.locator('.studio-dock-shell__intent')).toHaveCount(0);
     const languages = picker(page, 'Design language');
     await reveal(languages);
     await languages.locator('label[data-option]:not(:has(> input:checked))').first().hover();

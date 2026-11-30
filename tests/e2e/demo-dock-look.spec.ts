@@ -139,7 +139,7 @@ test(
     expect(fonts).toEqual([]);
     expect(await iframe.getAttribute('src')).toBe(src);
     expect(await checkedInTray(await openTray(page, 'Fonts'))).toBe(chosen);
-    await expect(page.locator('.studio-split__intent')).toHaveCount(0);
+    await expect(page.locator('.studio-dock-shell__intent')).toHaveCount(0);
     // The positive control: a click takes the pack in the same document, and loads its fonts.
     await pickInTray(await openTray(page, 'Fonts'), target);
     const frame = await (await iframe.elementHandle())!.contentFrame();

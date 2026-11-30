@@ -207,7 +207,7 @@ test(
     await option.hover();
     // Longer than the 50 ms settle a scheme's preview waits.
     await page.waitForTimeout(400);
-    await expect(page.locator('.studio-split__intent')).toHaveCount(0);
+    await expect(page.locator('.studio-dock-shell__intent')).toHaveCount(0);
     expect(await inFrame(page, 'data-typography')).toBe(chosen);
     expect(fonts).toEqual([]);
     const styles = await openTray(page, 'Style');
@@ -215,7 +215,7 @@ test(
     await style.scrollIntoViewIfNeeded();
     await style.hover();
     await page.waitForTimeout(400);
-    await expect(page.locator('.studio-split__intent')).toHaveCount(0);
+    await expect(page.locator('.studio-dock-shell__intent')).toHaveCount(0);
     expect(fonts).toEqual([]);
     expect(await same()).toBe(true);
     // A click commits the pack in place, and only then does the frame load its files.
