@@ -69,6 +69,19 @@ The kit has no theme module and no tokens of its own. Display modes, colors, typ
 
 The kit has no manifest types any more. `VariantManifest`, `VariantRenderInput`, `validateManifest`, and `buildRenderInput` are `@portfolio/variant-contract`'s; `references/manifest-contract.md` describes every field. A section kind without a bespoke renderer renders through `renderSection`'s shared renderer, below, so there's no fallback component to route to.
 
+## Studio marks (`@portfolio/kit`)
+
+Studio's click to edit (contract 2.2) finds a field by the marker around it. The host sets `input.marks` on preview renders alone, so in a public render every helper here gives nothing and the page's markup is unchanged. An address names a field in the content document's path form: `identity.name`, `links[0].label`, `works[atlas].highlights[1]`, `sections[top].ctas[0].label` (a record's or a section's id in brackets, any other list's index). Mark every element whose visible text is one field's, and each list item's root; a section's root needs nothing, since `renderSection` puts `data-section-id` on it.
+
+| Export             | Signature                                    | Use when                                                                                                                          |
+| ------------------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `fieldMark`        | `(input, ...at) => { 'data-studio-field'? }` | Spread on the element whose visible text is the field at `at`: `<h1 {...fieldMark(input, 'identity', 'name')}>`.                  |
+| `itemMark`         | `(input, ...at) => { 'data-studio-item'? }`  | Spread on a list item's root: `<li {...itemMark(input, 'links', 0)}>`, and a record's root off its own page.                      |
+| `Mark`             | component, `{ input, at, children }`         | Text with no element of its own: a `<span>` with the field marker in a preview render, the children alone in a public one.        |
+| `addressFor`       | `(input, ...at) => string \| null`           | A server component handing an address to a client island, as a plain prop: the address in a preview render, null in a public one. |
+| `markProps`        | `(field, item?) => attributes`               | A client island spreading the addresses it was handed; nothing for null.                                                          |
+| `MarkInput` (type) | `Pick<VariantRenderInput, 'marks'>`          | Typing a helper that takes only the part of the input the marks read.                                                             |
+
 ## Markdown (`@portfolio/kit`)
 
 | Export                    | Signature                     | Use when                                                                                                                                                                  |

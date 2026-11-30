@@ -241,18 +241,18 @@ test("each manifest problem keeps the contract's code and pointer, located in it
   const cases: Array<[string, Record<string, unknown>, string, string, string?, string?]> = [
     [
       'acme-newer',
-      { contract: '2.2' },
+      { contract: '2.3' },
       '/contract',
       'manifest.contract-newer',
-      '2.0 to 2.1',
-      '2.2',
+      '2.0 to 2.2',
+      '2.3',
     ],
     [
       'acme-major',
       { contract: '3.0' },
       '/contract',
       'manifest.contract-unsupported',
-      '2.0 to 2.1',
+      '2.0 to 2.2',
       '3.0',
     ],
     ['acme-tokens', { tokenContract: 0 }, '/tokenContract', 'manifest.token-contract-mismatch'],

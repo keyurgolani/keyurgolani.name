@@ -65,7 +65,7 @@ function args(from: ParsedPair = pair(), extra: Partial<RenderInputArgs> = {}): 
 
 test('the input carries the visible content, presentation, materialized controls, and route', () => {
   const input = buildRenderInput(args());
-  assert.equal(input.contract, '2.1');
+  assert.equal(input.contract, '2.2');
   assert.equal(input.variant, 'acme-ocean');
   assert.deepEqual(input.presentation, {
     displayMode: 'dark',
@@ -521,4 +521,10 @@ test('no pair that validates can make the builder throw', () => {
     built += 1;
   }
   assert.equal(built, readdirSync(PAIRS).length * 2, 'every profession pair builds');
+});
+
+test('marks ride along only when a preview render asks for them, never on a public one (Studio v1.1, §5.4.2)', () => {
+  assert.ok(!JSON.stringify(buildRenderInput(args())).includes('"marks"'));
+  assert.ok(!JSON.stringify(buildRenderInput(args(pair(), { marks: false }))).includes('"marks"'));
+  assert.equal(buildRenderInput(args(pair(), { marks: true })).marks, true);
 });

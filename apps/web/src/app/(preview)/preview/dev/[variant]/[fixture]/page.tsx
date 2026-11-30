@@ -47,6 +47,8 @@ export default servedPage(
       linkBase: { basePath: `/preview/dev/${variant}/${fixture}`, query: environmentQuery(values) },
       route: { route: 'home' },
       origin: requireDeploymentConfig().origin,
+      // A preview render, as a grant's is: the composition marks its fields (§5.4.2).
+      marks: true,
     });
   },
 );

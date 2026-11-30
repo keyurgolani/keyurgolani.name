@@ -153,6 +153,8 @@ export async function renderLocal({
     requestTime,
     // As ExperienceDocument credits it on the server, from the same resolution (contract 2.1).
     appearance: appearanceCredits(registries.appearance, appearance),
+    // A preview render, as §5.4.2 counts Demo's local frame: marked, though Demo sends no edit.
+    marks: true,
   });
   const lang = hostLang(resolved.view.portfolio.locale);
   return {

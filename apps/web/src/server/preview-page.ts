@@ -96,5 +96,7 @@ export async function previewPage(grant: string, route: readonly string[]) {
     route: resolved.target,
     origin: requireDeploymentConfig().origin,
     nonce: await requestNonce(),
+    // A preview render: the composition marks its fields for Studio's click to edit (§5.4.2).
+    marks: true,
   });
 }

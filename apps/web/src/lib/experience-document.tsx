@@ -67,6 +67,11 @@ export interface ExperienceDocumentProps {
   readonly route: RouteTarget;
   /** The deployment's canonical origin, PORTFOLIO_ORIGIN. */
   readonly origin: string;
+  /**
+   * A preview render's marks (contract 2.2, Studio v1.1, §5.4.2): the preview routes alone pass
+   * it, so no public page carries a Studio marker (lib/marks-reach.test.ts).
+   */
+  readonly marks?: boolean;
   /** A path view's parent route, below the link base, which its canonical link names (#5, Slice 4). */
   readonly canonical?: string;
   /** When the request arrived. Tests pass a fixed time. */
@@ -100,6 +105,7 @@ export async function ExperienceDocument(props: ExperienceDocumentProps) {
     requestTime: props.requestTime ?? new Date(),
     // What the boundary renders, by id and name, for a colophon's credits (contract 2.1).
     appearance: appearanceCredits(APPEARANCE_REGISTRY, props.appearance),
+    ...(props.marks === true ? { marks: true } : {}),
   });
   const Variant = (await props.load()).default;
   const HostModules = props.hostModules;

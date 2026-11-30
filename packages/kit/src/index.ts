@@ -4,6 +4,7 @@ export * from './format';
 export * from '@portfolio/kit/markdown';
 export * from './motion';
 export * from './pretext';
+export * from './studio-marks';
 export { TypingAnimation, type TypingAnimationProps } from './typing-animation';
 export { AnimatedCounter, type AnimatedCounterProps } from './animated-counter';
 
