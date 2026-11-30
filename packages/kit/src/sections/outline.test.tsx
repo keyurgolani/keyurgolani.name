@@ -21,6 +21,7 @@ import { CONTRACT_FIXTURES, FIXTURES_DIR } from '@portfolio/variant-contract/nod
 import {
   caseStudyOutline,
   composePages,
+  footerLinkMarks,
   footerOutline,
   KIND_FAMILIES,
   pageOutline,
@@ -713,5 +714,26 @@ test('an extension kind the composition renders bespoke renders with no host ren
   assert.deepEqual(
     pageOutline(input).sections.map(({ id }) => id),
     ['shows'],
+  );
+});
+
+test("footerLinkMarks finds a footer link's Link by its address and text: its label or its platform, and its item, in a preview render alone (Studio v1.1, §5.4.2)", () => {
+  const input = fixture('complete');
+  const preview = { ...input, marks: true } as VariantRenderInput;
+  const footer = footerOutline(preview);
+  const all = [...(footer.contact?.links ?? []), ...footer.links];
+  assert.ok(all.length > 0, 'the complete fixture has footer links');
+  for (const link of all) assert.deepEqual(footerLinkMarks(input, link), {}, 'public: nothing');
+  const marked = all.map((link) => footerLinkMarks(preview, link));
+  // Each found: a field and an item, one of contact.links' or links'.
+  for (const [index, marks] of marked.entries()) {
+    const field = marks['data-studio-field'] ?? '';
+    const item = marks['data-studio-item'] ?? '';
+    assert.match(item, /^(?:contact\.)?links\[\d+\]$/, all[index]!.text);
+    assert.ok(field === `${item}.label` || field === `${item}.platform`, field);
+  }
+  assert.deepEqual(
+    footerLinkMarks(preview, { text: 'Nowhere', href: 'https://nowhere.test/' }),
+    {},
   );
 });

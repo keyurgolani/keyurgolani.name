@@ -11,6 +11,8 @@
 
 import type { CaseStudy, Link, Section, Work } from '@portfolio/schema';
 import type { RouteTarget, VariantRenderInput } from '@portfolio/variant-contract';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
+import { fieldMark, itemMark } from '../studio-marks';
 import { routeHref } from '@portfolio/variant-contract/runtime';
 import type { PlacedImage } from './media';
 import { hrefFor, present } from './primitives';
@@ -564,6 +566,46 @@ function footerLink(link: Link, input: VariantRenderInput): FooterLink {
     href: hrefFor(link.url, input),
     ...(link.platform !== undefined ? { platform: link.platform } : {}),
   };
+}
+
+/**
+ * A footer link's marks for Studio's click to edit (contract 2.2): the field its text is, the
+ * owner's label (else platform) of the Link it was made from, and that Link's item, found by its
+ * address and text among the contact record's links, the owner's links and a call to action's
+ * actions. Nothing in a public render, nor for a link no Link of the owner's made.
+ */
+export function footerLinkMarks(
+  input: VariantRenderInput,
+  link: FooterLink,
+): Readonly<Record<string, string>> {
+  if (!input.marks) return {};
+  const made = (source: Link | undefined) =>
+    source !== undefined &&
+    hrefFor(source.url, input) === link.href &&
+    linkText(source) === link.text;
+  const marks = (source: Link, at: readonly AddressSegment[], item: boolean) => {
+    const key = present(source.label) ? 'label' : present(source.platform) ? 'platform' : null;
+    return {
+      ...(key ? fieldMark(input, ...at, key) : {}),
+      ...(item ? itemMark(input, ...at) : {}),
+    };
+  };
+  const lists: ReadonlyArray<readonly [readonly Link[] | undefined, readonly AddressSegment[]]> = [
+    [input.portfolio.contact?.links, ['contact', 'links']],
+    [input.portfolio.links, ['links']],
+  ];
+  for (const [list, at] of lists) {
+    const index = (list ?? []).findIndex(made);
+    if (index >= 0) return marks(list![index]!, [...at, index], true);
+  }
+  for (const section of input.portfolio.sections) {
+    if (section.kind !== 'cta') continue;
+    for (const key of ['primaryAction', 'secondaryAction'] as const) {
+      const action = section[key];
+      if (action && made(action)) return marks(action, ['sections', section.id, key], false);
+    }
+  }
+  return {};
 }
 
 /**
