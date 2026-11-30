@@ -5,14 +5,13 @@ import { fixtureSiteSelecting } from '../../packages/variant-contract/src/contra
 import { FIRST_PARTY_PINS } from '../../packages/variant-contract/src/ids';
 import { contractFixture } from '../../packages/variant-contract/src/node/fixtures';
 import { expect, test } from '../harness/fixtures';
-import { MARKS_PENDING } from '../harness/marks-pending';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { ownerApp } from '../harness/profile-matrix';
 import { inFrame, openDockStudio, openTray, pickInTray } from '../harness/studio-dock';
 import { grantFrame, stage } from '../harness/studio-preview';
 
 // The paint check (Studio v1.1, §5.4.2; the Phase 3 plan's marking recipe, Step 4): a preview
-// paints as the public page does. For each first-party composition off MARKS_PENDING, at a
+// paints as the public page does. For each first-party composition, at a
 // desktop's and a phone's size on the `complete` fixture, Studio's frame records every element's
 // box but the Mark spans' (the kit tags each with data-studio-mark), then unwraps each
 // Mark into its children and takes every data-studio-* attribute away, and records again. Every
@@ -36,9 +35,7 @@ test.use({
   },
 });
 
-const MARKED = Object.keys(FIRST_PARTY_PINS)
-  .filter((id) => !MARKS_PENDING.has(id))
-  .sort();
+const MARKED = Object.keys(FIRST_PARTY_PINS).sort();
 
 /** In the frame: the markers it holds, and every box that moves once the marks are taken away. */
 function paintDiff(frame: Frame) {

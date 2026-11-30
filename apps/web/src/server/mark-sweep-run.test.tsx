@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as React from 'react';
 import { FIRST_PARTY_PINS } from '@portfolio/variant-contract';
-import { MARKS_PENDING } from '../../../../tests/harness/marks-pending';
 import { MARK_PROBLEM_KINDS, markProblems, type MarkProblem } from './mark-sweep';
 import { PAIRS, pagesOf, viewOf } from './sweep-pages';
 import { authored, fieldMatcher, rulingProblems, type ContentRuling } from './sweep-text';
@@ -23,19 +22,15 @@ import { authored, fieldMatcher, rulingProblems, type ContentRuling } from './sw
 // an address repeats. A ruling without a kind or a reason fails, and so does one that matches no
 // problem.
 //
-// MARKS_PENDING lists the compositions still being marked (Tasks 6 and 9-23 of the Phase 3
-// plan). A pending composition's problems are counted and printed, not failed; one with none
-// fails until it leaves the list, and Task 25 removes the list. PORTFOLIO_MARK_SWEEP_ONLY=<id>
-// runs one composition. The report is reports/mark-sweep/mark-sweep.json.
+// No composition is pending: every first-party one is held to the rule, and none can skip it
+// (the second test). PORTFOLIO_MARK_SWEEP_ONLY=<id> runs one composition. The report is
+// reports/mark-sweep/mark-sweep.json.
 
 // tsx compiles the variants' JSX to React.createElement calls, so the test supplies React.
 Object.assign(globalThis, { React });
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const REPORT = `${REPO}reports/mark-sweep/mark-sweep.json`;
-
-// The compositions still being marked live in tests/harness/marks-pending.ts, which the paint
-// check (tests/e2e/studio-marks-paint.spec.ts) reads too.
 
 const KINDS = MARK_PROBLEM_KINDS;
 /** How many problems a failing composition prints. */
@@ -69,13 +64,37 @@ async function markRulings(ids: readonly string[]): Promise<{
 const describe = ({ kind, address, route, pair, detail }: Found) =>
   `  ${kind} ${address} on ${pair} ${route}: ${detail}`;
 
-test('every first-party composition marks every field it shows, in preview renders, on every pair and visitor route; pending ones are counted', async (t) => {
+/** What would let a first-party composition skip its marks: a list of pending ids, or a flag. */
+const PENDING_LIST = `${REPO}tests/harness/marks-pending.ts`;
+
+test("a first-party composition can't skip its marks", async () => {
+  // Every first-party composition is marked (Studio v1.1, §5.4.2), so no list holds one back,
+  // and no unit sets a flag that would: `marks: 'pending'`, or any export named for marks but
+  // `marksRuled`, whose rulings each silence one kind of problem for a stated reason.
+  assert.equal(
+    existsSync(PENDING_LIST),
+    false,
+    'tests/harness/marks-pending.ts is gone: no composition is pending',
+  );
+  const flags: string[] = [];
+  for (const id of Object.keys(FIRST_PARTY_PINS).sort()) {
+    const file = `${REPO}quality/units/${id}.ts`;
+    if (!existsSync(file)) continue;
+    const unit = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+    for (const name of Object.keys(unit)) {
+      if (/^marks?(?![a-z])|^marks?[A-Z]/.test(name) && name !== 'marksRuled')
+        flags.push(`quality/units/${id}.ts exports ${name}: a composition can't skip its marks`);
+    }
+  }
+  assert.deepEqual(flags, []);
+});
+
+test('every first-party composition marks every field it shows, in preview renders, on every pair and visitor route', async (t) => {
   const only = process.env.PORTFOLIO_MARK_SWEEP_ONLY;
   const ids = Object.keys(FIRST_PARTY_PINS)
     .filter((id) => !only || id === only)
     .sort();
   assert.ok(ids.length > 0, `${only} is a first-party composition`);
-  for (const id of MARKS_PENDING) assert.ok(id in FIRST_PARTY_PINS, `${id} is first-party`);
   const { ruled, problems } = await markRulings(ids);
   assert.deepEqual(problems, [], 'every mark ruling names a field and gives its reason');
   const failures: string[] = [];
@@ -116,12 +135,10 @@ test('every first-party composition marks every field it shows, in preview rende
     const byKind = Object.fromEntries(
       KINDS.map((kind) => [kind, unruled.filter((problem) => problem.kind === kind).length]),
     );
-    const pending = MARKS_PENDING.has(id);
     t.diagnostic(
-      `${id} (${pending ? 'pending' : 'marked'}): ${unruled.length} problems (${KINDS.map((kind) => `${kind} ${byKind[kind]}`).join(', ')}), ${found.length - unruled.length} ruled`,
+      `${id}: ${unruled.length} problems (${KINDS.map((kind) => `${kind} ${byKind[kind]}`).join(', ')}), ${found.length - unruled.length} ruled`,
     );
     report[id] = {
-      pending,
       problems: unruled.length,
       byKind,
       ruled: found.length - unruled.length,
@@ -131,10 +148,6 @@ test('every first-party composition marks every field it shows, in preview rende
       if (!found.some((problem) => problem.ruled === rule.key)) {
         failures.push(`${id}: the ruling ${rule.key} matches no problem: remove it from the unit`);
       }
-    }
-    if (pending) {
-      if (unruled.length === 0) failures.push(`${id} marks every field: take it off MARKS_PENDING`);
-      continue;
     }
     if (unruled.length > 0) {
       const sorted = [...unruled].sort(
