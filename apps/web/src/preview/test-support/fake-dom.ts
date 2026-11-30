@@ -1,0 +1,137 @@
+// A stand-in DOM for the frame's edit mode (frame-edit.test.ts, frame-channel.test.ts): elements
+// with attributes, a parent, text, a box, an inline style and focus, and a document that finds
+// them by the selectors edit mode uses: a tag, `[name]` and `[name="value"]`, compounded and
+// listed with commas. Tests alone import it.
+
+/** One compound selector: a tag or none, and attribute tests. */
+function compound(element: FakeElement, selector: string): boolean {
+  const tag = /^[a-z][a-z0-9-]*/.exec(selector)?.[0];
+  if (tag && element.localName !== tag) return false;
+  const rest = selector.slice(tag?.length ?? 0);
+  const tests = [...rest.matchAll(/\[([a-z-]+)(?:="([^"]*)")?\]/g)];
+  if (tests.map(([whole]) => whole).join('') !== rest) {
+    throw new Error(`the fake DOM reads no selector like ${selector}`);
+  }
+  return tests.every(([, name, value]) =>
+    value === undefined ? element.hasAttribute(name!) : element.getAttribute(name!) === value,
+  );
+}
+
+export function matches(element: FakeElement, selector: string): boolean {
+  return selector.split(',').some((part) => compound(element, part.trim()));
+}
+
+export interface FakeRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export class FakeElement {
+  parent: FakeElement | null = null;
+  /** Its child elements and text, in order. */
+  readonly nodes: Array<FakeElement | string> = [];
+  readonly attributes = new Map<string, string>();
+  readonly style: Record<string, string> = { outline: '', outlineOffset: '' };
+  rect: FakeRect = { x: 0, y: 0, width: 100, height: 20 };
+  connected = true;
+  document: FakeDocument | null = null;
+  constructor(
+    readonly localName: string,
+    attributes: Record<string, string> = {},
+  ) {
+    for (const [name, value] of Object.entries(attributes)) this.attributes.set(name, value);
+  }
+  get children(): FakeElement[] {
+    return this.nodes.filter((node): node is FakeElement => typeof node !== 'string');
+  }
+  /** Its own text; set, it replaces its own text with one run, before its child elements. */
+  get text(): string {
+    return this.nodes.filter((node) => typeof node === 'string').join('');
+  }
+  set text(value: string) {
+    const elements = this.children;
+    this.nodes.length = 0;
+    this.nodes.push(value, ...elements);
+  }
+  get isConnected(): boolean {
+    return this.connected && (this.parent === null || this.parent.isConnected);
+  }
+  get textContent(): string {
+    return this.nodes.map((node) => (typeof node === 'string' ? node : node.textContent)).join('');
+  }
+  append(...nodes: Array<FakeElement | string>): this {
+    for (const node of nodes) {
+      if (typeof node !== 'string') node.parent = this;
+      this.nodes.push(node);
+    }
+    return this;
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+  hasAttribute(name: string): boolean {
+    return this.attributes.has(name);
+  }
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, String(value));
+  }
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
+  matches(selector: string): boolean {
+    return matches(this, selector);
+  }
+  closest(selector: string): FakeElement | null {
+    if (this.matches(selector)) return this;
+    return this.parent?.closest(selector) ?? null;
+  }
+  contains(other: FakeElement | null): boolean {
+    for (let at = other; at; at = at.parent) if (at === this) return true;
+    return false;
+  }
+  getBoundingClientRect() {
+    const { x, y, width, height } = this.rect;
+    return { x, y, width, height, top: y, left: x, right: x + width, bottom: y + height };
+  }
+  focus(): void {
+    this.document?.focus(this);
+  }
+}
+
+/** A document over `root`, which knows the focused element and tells `onFocus` of each focus. */
+export class FakeDocument {
+  activeElement: FakeElement | null = null;
+  readyState = 'complete';
+  onFocus: (element: FakeElement) => void = () => {};
+  constructor(readonly root: FakeElement) {
+    for (const element of this.all()) element.document = this;
+  }
+  all(): FakeElement[] {
+    const out: FakeElement[] = [];
+    const walk = (element: FakeElement) => {
+      out.push(element);
+      element.children.forEach(walk);
+    };
+    walk(this.root);
+    return out;
+  }
+  querySelectorAll(selector: string): FakeElement[] {
+    return this.all().filter((element) => element.isConnected && element.matches(selector));
+  }
+  querySelector(selector: string): FakeElement | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+  focus(element: FakeElement): void {
+    this.activeElement = element;
+    this.onFocus(element);
+  }
+}
+
+/** `<tag attributes>children</tag>`, briefly. */
+export const el = (
+  tag: string,
+  attributes: Record<string, string> = {},
+  ...children: (FakeElement | string)[]
+): FakeElement => new FakeElement(tag, attributes).append(...children);

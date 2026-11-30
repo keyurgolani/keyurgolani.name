@@ -7,8 +7,10 @@ import type * as z from '@portfolio/schema/zod';
 import { DisplayModeSchema } from '@portfolio/schema';
 import { PreviewEnvironmentSchema } from '~/server/operations';
 import {
+  BOXES_PER_SECOND,
   envelope,
   FRAME_HANDSHAKE,
+  GRANT_ONLY,
   isRoute,
   LIMITS,
   PROTOCOL,
@@ -80,6 +82,17 @@ const VALID = {
     snapshots: { github: { kind: 'github' } },
   },
   asset: { key: 'media/portrait.png', blob: new SizedBlob(5 * MIB) },
+  edit: { on: true },
+  track: { target: { field: 'works[atlas].highlights[1]', item: 'works[atlas]' } },
+  focus: { target: { field: 'identity.name', section: 'about' } },
+  picked: {
+    target: { field: 'links[0].label', item: 'links[0]', section: 'about' },
+    rect: { x: 12, y: -40.5, width: 120, height: 24 },
+    text: 'Mail',
+    via: 'pointer',
+  },
+  focused: { target: { section: 'about' }, rect: { x: 0, y: 0, width: 390, height: 600 } },
+  box: { target: { item: 'links[0]' }, rect: null },
 } as const;
 
 /** A payload the type's schema refuses, by type. */
@@ -109,6 +122,17 @@ const INVALID: Record<string, unknown> = {
   sync: { scroll: 'yes' },
   document: { sources: { portfolio: SOURCE }, selection: {} },
   asset: { key: '', blob: new SizedBlob(1) },
+  edit: { on: 'yes' },
+  track: { target: {} },
+  focus: { target: { field: 'identity.__proto__' } },
+  picked: {
+    target: { field: 'links[0].label' },
+    rect: { x: 0, y: 0, width: 1, height: 1 },
+    text: 'x'.repeat(201),
+    via: 'pointer',
+  },
+  focused: { target: { section: 'Not An Id' }, rect: { x: 0, y: 0, width: 1, height: 1 } },
+  box: { target: { field: 'identity.name' }, rect: { x: 0, y: 0, width: -1, height: 1 } },
 };
 
 const TABLES: ReadonlyArray<readonly [string, Readonly<Record<string, z.ZodTypeAny>>]> = [
@@ -361,4 +385,43 @@ test("neither proxy.ts nor the route table loads the protocol or either channel,
   const layout = reached(path.join(SRC, 'app/(preview)/preview/[grant]/layout.tsx'));
   assert.ok(layout.has(path.join(SRC, 'preview/frame-channel.ts')));
   assert.ok(!layout.has(path.join(SRC, 'preview/studio-channel.ts')));
+});
+
+test("click to edit's messages (Studio v1.1, §5.4.2): a target names a field, an item or a section, each as it reads; a picked text runs to 200; edit, track and focus are a grant frame's alone", () => {
+  const read = (type: string, payload: unknown, table: typeof TO_FRAME | typeof TO_STUDIO) => {
+    const result = readMessage(message(type, payload), table);
+    return result.ok ? 'read' : result.reason;
+  };
+  const rect = { x: 0, y: 0, width: 1, height: 1 };
+  const picked = (target: unknown, text = 'x') =>
+    read('picked', { target, rect, text, via: 'keyboard' }, TO_STUDIO);
+  assert.equal(picked({ field: 'identity.name' }, 'x'.repeat(200)), 'read');
+  assert.equal(picked({ field: 'identity.name' }, 'x'.repeat(201)), 'payload');
+  assert.equal(picked({ field: 'identity.name' }, ''), 'read');
+  for (const field of ['works[2024].title', 'sections[top].ctas[0].label', 'links[12].label']) {
+    assert.equal(picked({ field }), 'read', field);
+  }
+  for (const field of [
+    'works.title',
+    'identity[0',
+    'links[-1]',
+    'identity.__proto__',
+    '',
+    'a'.repeat(513),
+  ]) {
+    assert.equal(picked({ field }), 'payload', field);
+  }
+  assert.equal(picked({ item: 'links[0]', section: 'about' }), 'read');
+  assert.equal(picked({ section: 'about' }), 'read');
+  assert.equal(picked({}), 'payload', 'a target names at least one');
+  assert.equal(picked({ section: 'about', id: 'x' }), 'payload');
+  assert.equal(
+    read('picked', { target: { section: 'about' }, rect, text: 'x', via: 'touch' }, TO_STUDIO),
+    'payload',
+  );
+  assert.equal(read('track', { target: null }, TO_FRAME), 'read', 'track null stops tracking');
+  assert.equal(read('box', { target: { section: 'about' }, rect }, TO_STUDIO), 'read');
+  assert.equal(read('focus', { target: null }, TO_FRAME), 'payload');
+  assert.deepEqual([...GRANT_ONLY].sort(), ['edit', 'focus', 'track']);
+  assert.equal(BOXES_PER_SECOND, 10);
 });

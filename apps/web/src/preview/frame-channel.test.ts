@@ -17,6 +17,7 @@ import {
   startFrameChannel,
   type FrameChannelOptions,
 } from './frame-channel';
+import { el, FakeDocument, type FakeElement } from './test-support/fake-dom';
 
 // The frame's half of the preview channel (#7, Slice 3), against a stand-in
 // window: the agent says hello to Studio's origin alone, takes `connect`
@@ -111,24 +112,32 @@ class FakeFrame extends FakeTarget {
   readonly boundary: Record<string, string> = {};
   /** The boundary's laid-out parts, where a test gives it some (the plate hold reads them). */
   readonly boundaryChildren: unknown[] = [];
+  /** A page's elements, where a test gives it some: edit mode reads them (Studio v1.1, §5.4.2). */
+  dom: FakeDocument | null = null;
   constructor(href: string) {
     super();
     this.url = new URL(href);
   }
   get document() {
+    const { dom } = this;
     return {
       readyState: 'complete',
       baseURI: this.url.href,
       querySelector: (selector: string) => {
         assert.equal(selector, '[data-variant]');
         return {
+          getAttribute: (name: string) => this.boundary[name] ?? null,
           setAttribute: (name: string, value: string) => {
             this.boundary[name] = value;
           },
           children: this.boundaryChildren,
         };
       },
+      get activeElement() {
+        return dom?.activeElement ?? null;
+      },
       querySelectorAll: (selector: string) => {
+        if (dom) return dom.querySelectorAll(selector);
         assert.equal(selector, '[data-section-id]');
         return this.sections.map((section) => ({
           getAttribute: (name: string) => (name === 'data-section-id' ? section.id : null),
@@ -1182,4 +1191,115 @@ test("a grant's frame takes no motion, which is a sample frame's alone (SAMPLE_O
   assert.deepEqual(reasons(drops), [['type', 'motion']]);
   assert.equal(below.properties.size, 0, 'nothing held');
   assert.equal(below.attributes.size, 0);
+});
+
+/** A page with marked pieces, links with and without a tabindex, and a button. */
+function editPage() {
+  const name = el('h1', { 'data-studio-field': 'identity.name' }, 'Rowan Ito');
+  const label = el('a', { href: `${BASE}/work/x`, 'data-studio-field': 'links[0].label' }, 'Mail');
+  const item = el('li', { 'data-studio-item': 'links[0]' }, label);
+  const tagline = el('p', { 'data-studio-field': 'identity.tagline', tabindex: '2' }, 'Maps');
+  const kept = el('a', { href: `${BASE}/about`, tabindex: '5' }, 'About');
+  const plain = el('a', { href: 'https://elsewhere.test/' }, 'Elsewhere');
+  const button = el('button', {}, 'Menu');
+  const section = el('section', { 'data-section-id': 'about' }, name, item, tagline, kept, plain);
+  const document = new FakeDocument(el('main', {}, section, button));
+  return { document, name, label, tagline, kept, plain, button };
+}
+
+/** A plain click on `target`, as edit mode and the link guard read one. */
+function clickTarget(target: FakeElement) {
+  const path: FakeElement[] = [];
+  for (let at: FakeElement | null = target; at; at = at.parent) path.push(at);
+  const event = {
+    type: 'click',
+    button: 0,
+    target,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    preventDefault() {
+      event.defaultPrevented = true;
+    },
+    stopPropagation() {},
+    composedPath: () => path,
+  };
+  return event;
+}
+
+test('the pieces are one Tab stop, and edit off gives back every tabindex (Studio v1.1, §5.4.2)', async (t) => {
+  const { win, received, send, handshake } = setup(t);
+  const dom = editPage();
+  win.dom = dom.document;
+  const port = await handshake();
+  send(port, 'edit', { on: true });
+  await until(() => dom.name.getAttribute('tabindex') === '0', 'edit mode');
+  for (const piece of [dom.label, dom.tagline]) assert.equal(piece.getAttribute('tabindex'), '-1');
+  // Every other stop in the frame steps aside, its own tabindex kept for later.
+  for (const stop of [dom.kept, dom.plain, dom.button])
+    assert.equal(stop.getAttribute('tabindex'), '-1');
+  send(port, 'edit', { on: false });
+  await until(() => !dom.name.hasAttribute('tabindex'), 'edit off');
+  assert.equal(dom.label.hasAttribute('tabindex'), false);
+  assert.equal(dom.tagline.getAttribute('tabindex'), '2');
+  assert.equal(dom.kept.getAttribute('tabindex'), '5');
+  assert.equal(dom.plain.hasAttribute('tabindex'), false);
+  assert.equal(dom.button.hasAttribute('tabindex'), false);
+  assert.ok(!received.some(({ type }) => type === 'picked'));
+});
+
+test("in a grant frame's edit mode, a click on a marked link is a pick and never a link, and a link outside every marker still goes to the guard (Studio v1.1, §5.4.2)", async (t) => {
+  const { win, received, send, handshake } = setup(t);
+  const dom = editPage();
+  win.dom = dom.document;
+  const port = await handshake();
+  send(port, 'edit', { on: true });
+  await until(() => dom.name.getAttribute('tabindex') === '0', 'edit mode');
+  const pick = clickTarget(dom.label);
+  win.fire('click', pick);
+  assert.equal(pick.defaultPrevented, true);
+  await until(() => received.some(({ type }) => type === 'picked'), 'the pick');
+  assert.deepEqual(received.find(({ type }) => type === 'picked')?.payload, {
+    target: { field: 'links[0].label', item: 'links[0]', section: 'about' },
+    rect: { x: 0, y: 0, width: 100, height: 20 },
+    text: 'Mail',
+    via: 'pointer',
+  });
+  assert.deepEqual(win.assigned, [], 'the marked link loaded nothing');
+  const away = clickTarget(dom.plain);
+  win.fire('click', away);
+  assert.equal(away.defaultPrevented, true, 'the guard cancelled it');
+  await until(() => received.some(({ type }) => type === 'link'), 'the link');
+  assert.deepEqual(received.filter(({ type }) => type === 'link').length, 1);
+});
+
+test("a local or a sample frame drops edit, track and focus as type: they are a grant frame's alone (GRANT_ONLY)", async (t) => {
+  for (const options of [
+    {
+      mode: 'local' as const,
+      studioOrigin: STUDIO,
+      linkBase: '/preview/local',
+      renderedVersion: null,
+    },
+    { mode: 'sample' as const, studioOrigin: STUDIO, linkBase: '/sample', renderedVersion: null },
+  ]) {
+    const href = `${STUDIO}${options.linkBase}#nonce=${NONCE}`;
+    const { drops, send, handshake } = setup(t, options as FrameChannelOptions, href);
+    const port = await handshake();
+    send(port, 'edit', { on: true });
+    send(port, 'track', { target: { section: 'about' } });
+    send(port, 'focus', { target: { section: 'about' } });
+    await until(() => drops.length >= 3, `${options.mode} drops`);
+    assert.deepEqual(
+      reasons(drops),
+      [
+        ['type', 'edit'],
+        ['type', 'track'],
+        ['type', 'focus'],
+      ],
+      options.mode,
+    );
+  }
 });

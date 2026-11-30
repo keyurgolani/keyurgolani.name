@@ -1,5 +1,15 @@
 import * as z from '@portfolio/schema/zod';
 import { isSectionId } from '@portfolio/schema/ids';
+import {
+  FIELD_ATTRIBUTE,
+  ITEM_ATTRIBUTE,
+  MAX_ADDRESS,
+  parseFieldAddress,
+} from '@portfolio/variant-contract/field-address';
+
+// The frame reads the markers by these names (frame-edit.ts), through the protocol: the agent
+// imports nothing else of the contract.
+export { FIELD_ATTRIBUTE, ITEM_ATTRIBUTE };
 
 // The preview's message protocol (#7, Slice 3): every message between Studio
 // and a preview frame, as one zod schema both sides read with. A message is
@@ -157,6 +167,55 @@ const Environment = z
 const Coordinate = z.number().finite().min(-1e7).max(1e7);
 const Extent = z.number().finite().min(0).max(1e7);
 
+/** A box in the frame's viewport, as getBoundingClientRect() gives it. */
+const RectSchema = z
+  .object({ x: Coordinate, y: Coordinate, width: Extent, height: Extent })
+  .strict();
+export type Rect = z.infer<typeof RectSchema>;
+
+/** A field's or an item's address in a preview render's markers (contract 2.2), as parseFieldAddress reads one. */
+const Address = z
+  .string()
+  .max(MAX_ADDRESS)
+  .refine((address) => parseFieldAddress(address) !== null);
+
+/**
+ * What a piece of the page is, for click to edit (Studio v1.1, §5.4.2): the field marker around
+ * it, that marker's item, and its section, each the nearest; at least one of them.
+ */
+const Target = z
+  .object({ field: Address.optional(), item: Address.optional(), section: Anchor.optional() })
+  .strict()
+  .refine(
+    ({ field, item, section }) =>
+      field !== undefined || item !== undefined || section !== undefined,
+  );
+export type EditTarget = z.infer<typeof Target>;
+
+/** A target from a marker's attributes, each kept only where it reads; null when none does. */
+export function editTargetOf(
+  field: string | null,
+  item: string | null,
+  section: string | null,
+): EditTarget | null {
+  const address = (value: string | null) =>
+    value !== null && value.length <= MAX_ADDRESS && parseFieldAddress(value) !== null
+      ? value
+      : undefined;
+  const target = {
+    ...(address(field) === undefined ? {} : { field: field! }),
+    ...(address(item) === undefined ? {} : { item: item! }),
+    ...(section !== null && isSectionId(section) ? { section } : {}),
+  };
+  return Object.keys(target).length > 0 ? target : null;
+}
+
+/** The longest a picked piece's text runs: enough to tell it from the value at its address. */
+export const PICKED_TEXT = 200;
+
+/** How many `box` messages the frame sends a second while Studio tracks a piece. */
+export const BOXES_PER_SECOND = 10;
+
 /** A document a local frame renders, as #4 reads one: its file name, format, and text. */
 const SourceDocument = z
   .object({
@@ -206,12 +265,7 @@ export const TO_STUDIO = {
     })
     .strict(),
   /** Where an anchor `scroll-to` named is, in the frame's viewport, for Studio to outline. */
-  rect: z
-    .object({
-      anchor: Anchor,
-      rect: z.object({ x: Coordinate, y: Coordinate, width: Extent, height: Extent }).strict(),
-    })
-    .strict(),
+  rect: z.object({ anchor: Anchor, rect: RectSchema }).strict(),
   /** A state Studio shows instead of the frame's own `ready`. */
   status: z
     .object({
@@ -223,6 +277,22 @@ export const TO_STUDIO = {
         .optional(),
     })
     .strict(),
+  /**
+   * In edit mode, a piece the reader clicked, tapped, or pressed Enter on: what it is, its box in
+   * the frame's viewport, its text with the spaces squashed, and how (Studio v1.1, §5.4.2).
+   */
+  picked: z
+    .object({
+      target: Target,
+      rect: RectSchema,
+      text: z.string().max(PICKED_TEXT),
+      via: z.enum(['pointer', 'keyboard']),
+    })
+    .strict(),
+  /** In edit mode, the piece that took the keyboard's focus, and its box. */
+  focused: z.object({ target: Target, rect: RectSchema }).strict(),
+  /** Where the piece Studio tracks is now, at most BOXES_PER_SECOND a second, or null once it's gone. */
+  box: z.object({ target: Target, rect: RectSchema.nullable() }).strict(),
 } as const;
 
 /** A pack's id, as a boundary's data attribute names it. */
@@ -299,6 +369,16 @@ export const TO_FRAME = {
       blob: z.instanceof(Blob).refine((blob) => blob.size <= LIMITS.blob),
     })
     .strict(),
+  /**
+   * Click to edit's mode (Studio v1.1, §5.4.2): on, the marked pieces are one Tab stop with the
+   * arrows between them, and a click, a tap or Enter on one is sent as `picked`, never followed.
+   * The frame takes it again after each load's connect, as Studio sends it on every `ready`.
+   */
+  edit: z.object({ on: z.boolean() }).strict(),
+  /** Send `box` for the piece `target` names as it moves, or stop, with null. */
+  track: z.object({ target: Target.nullable() }).strict(),
+  /** Focus the first piece with `target`'s field. */
+  focus: z.object({ target: Target }).strict(),
 } as const;
 
 /** The types only a local frame takes. */
@@ -306,6 +386,9 @@ export const LOCAL_ONLY: ReadonlySet<string> = new Set(['document', 'asset']);
 
 /** The types only a sample frame takes: a grant's or a local frame's motion is its environment's. */
 export const SAMPLE_ONLY: ReadonlySet<string> = new Set(['motion']);
+
+/** The types only a grant's frame takes: click to edit is the owner's, never Demo's (§5.7). */
+export const GRANT_ONLY: ReadonlySet<string> = new Set(['edit', 'track', 'focus']);
 
 type Table = Readonly<Record<string, z.ZodTypeAny>>;
 export type ToStudioType = keyof typeof TO_STUDIO;
