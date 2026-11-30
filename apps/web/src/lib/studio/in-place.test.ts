@@ -355,14 +355,26 @@ test("donePointer reads Done's address again: a record's field follows its recor
   // Another line of the same list edited meanwhile, or one after it removed: the named item is
   // still the one it was (the fix-pass check's N2).
   const sibling = parse(SOURCE.replace('label: GitHub', 'label: Code')) as unknown;
-  assert.equal(donePointer({ ...opened('links[0].label', 'Mail'), working: sibling }), '/links/0/label');
-  const shorter = parse(SOURCE.replace('  - label: GitHub\n    url: https://github.com/rowan\n', '')) as unknown;
-  assert.equal(donePointer({ ...opened('links[0].label', 'Mail'), working: shorter }), '/links/0/label');
+  assert.equal(
+    donePointer({ ...opened('links[0].label', 'Mail'), working: sibling }),
+    '/links/0/label',
+  );
+  const shorter = parse(
+    SOURCE.replace('  - label: GitHub\n    url: https://github.com/rowan\n', ''),
+  ) as unknown;
+  assert.equal(
+    donePointer({ ...opened('links[0].label', 'Mail'), working: shorter }),
+    '/links/0/label',
+  );
   // The named item's other fields changed: another item stands there, or this one changed.
-  const readdressed = parse(SOURCE.replace('mailto:rowan@example.test', 'mailto:other@example.test')) as unknown;
+  const readdressed = parse(
+    SOURCE.replace('mailto:rowan@example.test', 'mailto:other@example.test'),
+  ) as unknown;
   assert.equal(donePointer({ ...opened('links[0].label', 'Mail'), working: readdressed }), null);
   // A line of a record: another line of its list edited, it still writes.
-  const otherLine = parse(SOURCE.replace('[Shipped it, Kept it up]', '[Shipped it twice, Kept it up]')) as unknown;
+  const otherLine = parse(
+    SOURCE.replace('[Shipped it, Kept it up]', '[Shipped it twice, Kept it up]'),
+  ) as unknown;
   assert.equal(
     donePointer({ ...opened('works[atlas].highlights[1]', 'Kept it up'), working: otherLine }),
     '/works/0/highlights/1',

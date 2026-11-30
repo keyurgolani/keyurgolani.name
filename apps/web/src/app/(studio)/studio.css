@@ -1146,26 +1146,6 @@ body:has(> studio-load-late) .studio-load {
   flex: none;
 }
 
-/* ---------------------------------------------------------------- the grid */
-.studio-split {
-  --studio-top: 3rem;
-  --studio-bottom: 2.5rem;
-  display: grid;
-  grid-template-columns: var(--studio-rail, 20rem) minmax(0, 1fr);
-  grid-template-rows: minmax(var(--studio-top), auto) minmax(0, 1fr) minmax(
-      var(--studio-bottom),
-      auto
-    );
-  block-size: 100vh;
-  block-size: 100dvh;
-  overflow: hidden;
-  background: var(--st-bg);
-}
-
-.studio-split[data-rail='collapsed'] {
-  grid-template-columns: max-content minmax(0, 1fr);
-}
-
 .studio-mark {
   display: inline-flex;
   align-items: center;
@@ -1432,12 +1412,6 @@ body:has(> studio-load-late) .studio-load {
 
 .studio-menu__item[aria-pressed='true']::before {
   content: '✓' / '';
-}
-
-@media (max-width: 47.99rem) and (max-width: 1023.98px) and (max-height: 37.5em) {
-  .studio-split .studio-dock-shell__tools {
-    display: none;
-  }
 }
 
 .studio-menu__about > summary {
@@ -3398,10 +3372,6 @@ details[open] > summary .studio-info__chevron {
 
 /* ---------------------------------------------------------------- 64 to 80rem: a tighter rail, compact bars */
 @media (max-width: 79.99rem) {
-  .studio-split {
-    grid-template-columns: min(var(--studio-rail, 20rem), 18.5rem) minmax(0, 1fr);
-  }
-
   .studio-dock-shell__width-label {
     display: none;
   }
@@ -3409,10 +3379,6 @@ details[open] > summary .studio-info__chevron {
 
 /* 48 to 64rem: the desktop grid with a 280px rail. */
 @media (max-width: 63.99rem) {
-  .studio-split {
-    grid-template-columns: min(var(--studio-rail, 20rem), 17.5rem) minmax(0, 1fr);
-  }
-
   .studio-dock-shell__group {
     inline-size: max(var(--studio-frame-width, 100%), 22rem);
   }
@@ -3423,24 +3389,6 @@ details[open] > summary .studio-info__chevron {
    (round 5, P1-3): PHONE_STUDIO in studio-split.tsx says the same. */
 @media (max-width: 47.99rem) and (max-width: 1023.98px),
   (max-height: 29.99rem) and (max-height: 599.98px) {
-  .studio-split {
-    --studio-top: 2.75rem;
-    /* What the sheet leaves above it is the stage's own grey. */
-    background: var(--st-stage);
-    grid-template-columns: minmax(0, 1fr);
-    /* The stage is what the sheet leaves: 55% at its rest, more as it drops, so no band
-       of grey sits under the frame at 25%. */
-    grid-template-rows:
-      var(--studio-top)
-      max(0px, calc((1 - var(--studio-sheet, 0.45)) * 100dvh - var(--studio-top)))
-      minmax(0, 1fr);
-    transition: grid-template-rows 500ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-
-  .studio-split[data-dragging] {
-    transition: none;
-  }
-
   .studio-dock-shell__group {
     gap: 0.5rem;
     inline-size: 100%;
@@ -3462,11 +3410,6 @@ details[open] > summary .studio-info__chevron {
   .studio-dock-shell__tools .studio-segmented__caption,
   .studio-dock-shell__width-label {
     display: none;
-  }
-
-  .studio-split .studio-iconbutton {
-    width: 2.5rem;
-    height: 2.5rem;
   }
 
   /* Each axis's options scroll across, not down. */
@@ -3648,8 +3591,7 @@ details[open] > summary .studio-info__chevron {
 
 @media (prefers-reduced-motion: reduce) {
   .studio-info__chevron,
-  .studio-switch__track::after,
-  .studio-split {
+  .studio-switch__track::after {
     transition: none;
   }
 

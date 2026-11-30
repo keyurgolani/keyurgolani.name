@@ -67,6 +67,13 @@ const describe = ({ kind, address, route, pair, detail }: Found) =>
 /** What would let a first-party composition skip its marks: a list of pending ids, or a flag. */
 const PENDING_LIST = `${REPO}tests/harness/marks-pending.ts`;
 
+test('the quality units read the sweep’s own kinds of problem (the Phase 3 review’s M4)', async () => {
+  const { MARK_KINDS } = (await import(
+    pathToFileURL(`${REPO}tests/quality/lib/registration.ts`).href
+  )) as { MARK_KINDS: readonly string[] };
+  assert.deepEqual([...MARK_KINDS], [...KINDS]);
+});
+
 test("a first-party composition can't skip its marks", async () => {
   // Every first-party composition is marked (Studio v1.1, §5.4.2), so no list holds one back,
   // and no unit sets a flag that would: `marks: 'pending'`, or any export named for marks but

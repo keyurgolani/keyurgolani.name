@@ -197,8 +197,19 @@ export interface ContentRuling {
   readonly on?: string;
 }
 
-/** The mark sweep's kinds of problem, which a mark ruling names one of. */
-const MARK_KINDS = ['unmarked', 'mismatch', 'nested', 'no-item', 'verbatim', 'reference'];
+/**
+ * The mark sweep's kinds of problem, which a mark ruling names one of: the sweep's own list
+ * (MARK_PROBLEM_KINDS, apps/web/src/server/sweep-text.ts), which mark-sweep-run.test.tsx holds this
+ * one to, as the web package's modules don't load here.
+ */
+export const MARK_KINDS: readonly string[] = [
+  'unmarked',
+  'mismatch',
+  'nested',
+  'no-item',
+  'verbatim',
+  'reference',
+];
 
 /** A composition's known outline findings: why they happen, and each one's key. */
 export interface OutlineKnown {
