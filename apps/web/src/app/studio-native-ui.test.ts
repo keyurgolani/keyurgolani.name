@@ -64,17 +64,19 @@ test("Studio never hides a scrollbar: every bar it styles is thin at least, and 
     );
 });
 
-test("the rows that scroll across, a phone's picker options and the dock's settings, show a thin bar, in the thumb they inherit", () => {
+test("the rows that scroll across, a phone's picker options, show a thin bar, in the thumb they inherit; the dock's settings wrap on a phone and never scroll across (540dad1a)", () => {
+  const rule = body('  .studio-picker--languages');
+  assert.match(rule, /scrollbar-width: thin;/);
+  assert.doesNotMatch(rule, /scrollbar-color/, "the picker inherits the workspace's colors");
   const phone =
     '@media (max-width: 47.99rem) and (max-width: 1023.98px),\n  (max-height: 29.99rem) and (max-height: 599.98px)';
-  for (const [selector, within] of [
-    ['  .studio-picker--languages', undefined],
-    ['  .studio-dock__settings', phone],
-  ] as const) {
-    const rule = body(selector, within);
-    assert.match(rule, /scrollbar-width: thin;/, selector);
-    assert.doesNotMatch(rule, /scrollbar-color/, `${selector} inherits the workspace's colors`);
-  }
+  const settings = body('  .studio-dock__settings', phone);
+  assert.match(
+    settings,
+    /grid-template-columns: repeat\(auto-fit, /,
+    'the settings wrap into rows',
+  );
+  assert.doesNotMatch(settings, /overflow-x|scrollbar-width/, 'nor scroll across');
 });
 
 test("Studio's scrollbar thumb is a token, light and dark, and reads 3:1 on every ground it scrolls over, under more contrast too", () => {
