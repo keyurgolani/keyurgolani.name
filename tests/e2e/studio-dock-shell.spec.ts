@@ -8,6 +8,7 @@ import {
   sections,
   toggleReducedMotionByKeyboard,
 } from '../harness/studio-dock';
+import { grantFrame, stage } from '../harness/studio-preview';
 import { axeFor } from '../quality/lib/axe';
 
 // Studio v1.1's dock shell, Owner Studio since Phase 1's flip: one top bar with Look, Content
@@ -156,3 +157,42 @@ test(
     await toggleReducedMotionByKeyboard(page);
   },
 );
+
+for (const [where, viewport] of [
+  ['at 1440', { width: 1440, height: 900 }],
+  ['on a phone', { width: 390, height: 844 }],
+] as const) {
+  test(
+    `Content opened by its fragment, ${where}, paints no ring round its empty anchor: #content takes focus out of sight, as #look and #history do (the B5 shots)`,
+    { annotation: [STUDIO] },
+    async ({ page, app }) => {
+      await seedDraft(app, 'Rowan Anchor');
+      await page.setViewportSize(viewport);
+      await openDockStudio(page, app, secret.password);
+      // The frame loads under the clip: it's ready and settled before the fragment moves.
+      await grantFrame(page);
+      await expect(stage(page)).toHaveAttribute('data-phase', 'ready');
+      // The section link's fragment focuses the anchor, as the page's own fragment on load does
+      // (that one's the browser's, and only lands once Studio has drawn its shell) and the
+      // drawer's Back to Content does.
+      await page
+        .getByRole('navigation', { name: 'Studio sections' })
+        .getByRole('link', { name: 'Content', exact: true })
+        .press('Enter');
+      await expect(currentSection(page)).toHaveText('Content');
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.id ?? ''))
+        .toBe('content');
+      await page.waitForTimeout(1000);
+      const box = await page.locator('#content').evaluate((element) => {
+        const { x, y } = element.getBoundingClientRect();
+        return { x, y };
+      });
+      const clip = { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: 24, height: 24 };
+      const focused = await page.screenshot({ clip, animations: 'disabled', caret: 'hide' });
+      await page.locator('#content').evaluate((element) => (element as HTMLElement).blur());
+      const blurred = await page.screenshot({ clip, animations: 'disabled', caret: 'hide' });
+      expect(focused.equals(blurred), 'the focused anchor paints nothing').toBe(true);
+    },
+  );
+}
