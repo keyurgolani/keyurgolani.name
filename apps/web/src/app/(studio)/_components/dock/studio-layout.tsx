@@ -80,15 +80,16 @@ export function StudioLayout({
         {/* Content's own anchor holds the notice a page without script shows, where #11's
             no-JavaScript cells read it (NO_JAVASCRIPT_NOTICE): an empty box with script on, the
             notice in the page's flow without it, the name in the bar shown too, as the page's h1
-            (Phase 4, B4a). */}
-        <div
-          className="studio-dock-shell__noscript"
-          {...(anchors.includes('content') ? { id: 'content', tabIndex: -1 } : {})}
-        >
-          <noscript>
-            <style>{NO_SCRIPT_STYLE}</style>
-            {noScript}
-          </noscript>
+            (Phase 4, B4a). The anchor sits inside the 0x0 box, as #look and #history sit inside
+            theirs, so the box's overflow clips the ring a fragment's focus draws round it (a
+            box can't clip its own outline). */}
+        <div className="studio-dock-shell__noscript">
+          <div {...(anchors.includes('content') ? { id: 'content', tabIndex: -1 } : {})}>
+            <noscript>
+              <style>{NO_SCRIPT_STYLE}</style>
+              {noScript}
+            </noscript>
+          </div>
         </div>
         {notices ? <div className="studio-dock-shell__notices">{notices}</div> : null}
         {panel ? <div className="studio-dock-shell__panel">{panel}</div> : null}

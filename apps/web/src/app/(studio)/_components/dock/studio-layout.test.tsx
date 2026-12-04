@@ -111,7 +111,7 @@ test("without script the notice stands in Content's own anchor, #content, where 
   );
   assert.match(
     html,
-    /<div class="studio-dock-shell__noscript" id="content" tabindex="-1"><noscript>[\s\S]*needs JavaScript[\s\S]*<\/noscript><\/div>/,
+    /<div class="studio-dock-shell__noscript"><div id="content" tabindex="-1"><noscript>[\s\S]*needs JavaScript[\s\S]*<\/noscript><\/div><\/div>/,
   );
   // One element holds the id, and the look and history anchors stay.
   assert.equal(html.match(/id="content"/g)?.length, 1);
