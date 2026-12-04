@@ -78,6 +78,8 @@ Promotion starts only from a final tag, and only an admin can create one: the re
 
 Wait for `rc-verify` before pushing the final tag: a release tag can't be moved or deleted, so a final pushed on a commit whose candidate `rc-verify` refuses can never promote.
 
+Don't wait much longer than that. `promote-scan` scans the candidate's digest again with that day's vulnerability database, so a final pushed days after its candidate passed can meet a fixable finding published since, and that final never promotes: its candidate can't be rebuilt, and its tag can't move. That happened to 1.0.1. Its final, pushed four days after `v1.0.1-rc.4` passed, failed `promote-scan` on new fixable High findings in the image's Alpine packages, so 1.0.1 was never published, and what it held shipped in 1.0.2 from a new candidate, whose build took the fixed packages.
+
 ## The published package
 
 The build package, `ghcr.io/keyurgolani/keyurgolani.name`, is private. Every candidate is built, scanned, attested, and tagged there, and promotion moves its final tags there first. The published package, `ghcr.io/keyurgolani/portfolio`, is public, and holds only promoted releases: `promote` copies each one in by digest with no rebuild, under the same `X.Y.Z`, `X.Y`, `X`, and `latest` tags, and checks the copy before `promote-release` runs. A copy is the same index, so the digest, the provenance, and the SBOMs are the build package's, and the provenance still names this repository's `release.yml`. The package inherits the repository's visibility.
