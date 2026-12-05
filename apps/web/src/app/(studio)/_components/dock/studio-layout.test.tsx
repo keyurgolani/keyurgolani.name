@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MoreMenu } from './more-menu';
@@ -119,4 +120,24 @@ test("without script the notice stands in Content's own anchor, #content, where 
   // The page's own style for no script shows the notice and the name.
   assert.match(html, /\.studio-dock-shell__noscript \{ position: static;/);
   assert.match(html, /\.studio-topbar__mark \.studio-mark__name \{ position: static;/);
+});
+
+test("Content's drawer scrolls, so it's a named region a keyboard can reach and scroll: a Tab stop of its own, its ring inside its edge (B4a: Demo's reflow cell at 320x568 found its rows scrolled out of view in a region no keyboard could reach)", () => {
+  const html = renderToStaticMarkup(
+    <StudioLayout
+      topBar={<header />}
+      stage={<p>frame</p>}
+      drawer={<p>fields</p>}
+      status={{ polite: '', assertive: '' }}
+      noScript={null}
+    />,
+  );
+  assert.match(html, /<aside class="studio-drawer" aria-label="Content" tabindex="0">/);
+  // The drawer meets the window's edge (the right at 1440, the bottom on a phone), where a ring
+  // outside it would be cut, so its ring sits inside, as its rows' rings do.
+  const css = readFileSync(new URL('../../studio.css', import.meta.url), 'utf8');
+  assert.match(
+    css,
+    /\.studio-shell--workspace \.studio-drawer:focus-visible[^{]*\{[^}]*outline-offset: -2px;/,
+  );
 });
