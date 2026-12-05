@@ -1147,6 +1147,17 @@ export function OwnerDockView({ studio }: { studio: OwnerStudio }) {
       noScript={NO_SCRIPT}
       notices={notices}
       panel={panel}
+      panelLabel={
+        !ready
+          ? undefined
+          : fileOpen
+            ? 'Edit as file'
+            : checksOpen
+              ? 'Checks'
+              : section === 'history'
+                ? 'History'
+                : undefined
+      }
       stage={stage}
       stageHidden={!ready || section === 'history' || checksOpen || fileOpen}
       drawer={drawer}

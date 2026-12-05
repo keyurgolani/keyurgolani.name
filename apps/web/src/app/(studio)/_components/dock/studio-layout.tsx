@@ -16,6 +16,12 @@ export interface StudioLayoutProps {
   readonly tray?: ReactNode;
   readonly drawer?: ReactNode;
   readonly panel?: ReactNode;
+  /**
+   * What the panel holds (History, Edit as file, Checks): it scrolls, so with a name it's a group
+   * a keyboard can reach and scroll (B4a: the reflow cells). A group, not a region, as the
+   * section inside may be a region of that name already.
+   */
+  readonly panelLabel?: string;
   /** The stage stays mounted but out of sight, as History has it. */
   readonly stageHidden?: boolean;
   readonly notices?: ReactNode;
@@ -49,6 +55,7 @@ export function StudioLayout({
   tray,
   drawer,
   panel,
+  panelLabel,
   stageHidden = false,
   notices,
   status,
@@ -92,7 +99,14 @@ export function StudioLayout({
           </div>
         </div>
         {notices ? <div className="studio-dock-shell__notices">{notices}</div> : null}
-        {panel ? <div className="studio-dock-shell__panel">{panel}</div> : null}
+        {panel ? (
+          <div
+            className="studio-dock-shell__panel"
+            {...(panelLabel ? { role: 'group', 'aria-label': panelLabel, tabIndex: 0 } : {})}
+          >
+            {panel}
+          </div>
+        ) : null}
         <div className="studio-dock-shell__stage" hidden={stageHidden}>
           {stage}
         </div>
