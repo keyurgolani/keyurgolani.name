@@ -3271,6 +3271,12 @@ export const A11Y_CASES: readonly MetaCase[] = [
   bad('sliver', 'reflow-sliver.html', 'reflow', 'reflow|zoom|root-text', (page) =>
     reflowFindings(page, '/'),
   ),
+  // #301: a label its entrance holds transparent for 1.5 s after load, which then runs out past
+  // the window's start. Each condition reads once the page's finite animations have ended, so
+  // when a cell reads never decides whether late-entering text is judged.
+  bad('late-entrance', 'reflow-late-entrance.html', 'reflow', 'reflow|zoom|root-text', (page) =>
+    reflowFindings(page, '/'),
+  ),
   good('reflow', (page) => reflowFindings(page, '/')),
   // Each reflow condition's reload reads the page once its enhancements have mounted or failed,
   // and only then switches the root text (the coordinator, 7 Nov 2026, push 3, for row 50's

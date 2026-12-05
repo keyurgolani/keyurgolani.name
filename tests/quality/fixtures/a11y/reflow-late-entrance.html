@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A label that runs out past the window's start once its entrance ends, known-bad</title>
+    <!-- #301: a label set at the end of a narrow row, one line too long for it, so it runs out
+         past the window's start, where nothing scrolls to it. Its entrance holds it transparent
+         for 1.5 s after load (a delay with its fill backwards), as Obsidian Atelier's entrance
+         label was for about 1.2 s (rc.2's shard 280). A read inside that window skips it; a read
+         after its entrance ends finds it outside the viewport, in every reflow condition. -->
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        padding: 0 1rem;
+      }
+      .row {
+        display: flex;
+        justify-content: flex-end;
+        inline-size: 6rem;
+        white-space: nowrap;
+      }
+      .row span {
+        animation: enter 200ms 1500ms backwards;
+      }
+      @keyframes enter {
+        from {
+          opacity: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>A label after its entrance</h1>
+      <p class="row"><span id="late-label">A label that runs out past the window's start</span></p>
+      <p>The page's own words, which wrap at any width.</p>
+    </main>
+  </body>
+</html>
