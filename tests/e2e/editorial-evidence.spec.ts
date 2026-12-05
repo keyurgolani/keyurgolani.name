@@ -545,6 +545,52 @@ test(
   },
 );
 
+// v1.0.2-rc.1's shard 440: Swiss Signal's Index button still said expanded just after its sheet
+// closed, because its aria-expanded followed only the popover's toggle event, which comes a task after
+// the close. Contents here followed it the same way. Deterministic, not by luck: a microtask after each
+// hidePopover() call, the end of the close's own task, notes the link's aria-expanded.
+const EXPANDED_AT_CLOSE = `(() => {
+  const log = [];
+  Object.defineProperty(window, '__eeHideExpanded', { value: log });
+  const hide = HTMLElement.prototype.hidePopover;
+  HTMLElement.prototype.hidePopover = function (...args) {
+    const out = hide.apply(this, args);
+    queueMicrotask(() => {
+      const opener = document.querySelector('[data-ee-contents]');
+      log.push(opener ? String(opener.getAttribute('aria-expanded')) : 'no link');
+    });
+    return out;
+  };
+})();`;
+
+test(
+  "Enter on an entry closes the Contents sheet, and its link says it's closed in the same task",
+  { annotation: at('/') },
+  async ({ page }) => {
+    await page.addInitScript(EXPANDED_AT_CLOSE);
+    await load(page);
+    const contents = page.locator('[data-ee-contents]');
+    await expect(contents).toHaveAttribute('aria-expanded', 'false');
+    await contents.click();
+    const sheet = page.locator('.ee-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(contents).toHaveAttribute('aria-expanded', 'true');
+    const entry = sheet.locator('.ee-sheet__chapter-link').first();
+    await entry.focus();
+    await page.evaluate(() =>
+      (window as unknown as { __eeHideExpanded: string[] }).__eeHideExpanded.splice(0),
+    );
+    await page.keyboard.press('Enter');
+    await expect(sheet).toBeHidden();
+    const expanded = await page.evaluate(() =>
+      (window as unknown as { __eeHideExpanded: string[] }).__eeHideExpanded.splice(0),
+    );
+    expect(expanded.length, 'the sheet closed').toBeGreaterThan(0);
+    expect(expanded[0], "the link's aria-expanded at the end of the close task").toBe('false');
+    await expect(contents).toHaveAttribute('aria-expanded', 'false');
+  },
+);
+
 test(
   "a case study is a feature article: one h1, the issue's own stops, back matter, and a way on",
   { annotation: at(CASE) },
