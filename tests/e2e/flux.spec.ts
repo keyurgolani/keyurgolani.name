@@ -146,6 +146,51 @@ test(
   },
 );
 
+// v1.0.2-rc.1's shard 440: Swiss Signal's Index button still said expanded just after its sheet
+// closed, because its aria-expanded followed only the popover's toggle event, which comes a task after
+// the close. Index here followed it the same way. Deterministic, not by luck: a microtask after each
+// hidePopover() call, the end of the close's own task, notes the button's aria-expanded.
+const EXPANDED_AT_CLOSE = `(() => {
+  const log = [];
+  Object.defineProperty(window, '__fxHideExpanded', { value: log });
+  const hide = HTMLElement.prototype.hidePopover;
+  HTMLElement.prototype.hidePopover = function (...args) {
+    const out = hide.apply(this, args);
+    queueMicrotask(() => {
+      const opener = document.querySelector('[data-fx-open-index]');
+      log.push(opener ? String(opener.getAttribute('aria-expanded')) : 'no button');
+    });
+    return out;
+  };
+})();`;
+
+test(
+  "Enter on Close shuts the Index, and its button says it's closed in the same task",
+  { annotation },
+  async ({ page }) => {
+    await page.addInitScript(EXPANDED_AT_CLOSE);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const open = page.locator('[data-fx-open-index]');
+    const dialog = page.getByRole('dialog', { name: 'Index' });
+    const close = dialog.getByRole('button', { name: 'Close' });
+    await open.click();
+    await expect(close).toBeFocused();
+    await expect(open).toHaveAttribute('aria-expanded', 'true');
+    const taken = () =>
+      page.evaluate(() =>
+        (window as unknown as { __fxHideExpanded: string[] }).__fxHideExpanded.splice(0),
+      );
+    await taken();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    const expanded = await taken();
+    expect(expanded.length, 'the Index closed').toBeGreaterThan(0);
+    expect(expanded[0], "the button's aria-expanded at the end of the close task").toBe('false');
+    await expect(open).toHaveAttribute('aria-expanded', 'false');
+    await expect(open).toBeFocused();
+  },
+);
+
 test(
   'under reduced motion the strip shows only once the page has scrolled (MF1b)',
   { annotation },
