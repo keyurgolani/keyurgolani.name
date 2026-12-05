@@ -523,7 +523,8 @@ function attach(root: HTMLElement): () => void {
     );
     // The bar's button opens it natively (popovertarget), so Escape and a click outside are
     // the browser's; here it becomes modal while it shows. The page leaves inert before the
-    // popover hides (beforetoggle runs first, toggle after), so focus can go back to the button.
+    // popover hides (beforetoggle runs first, toggle after), so focus can go back to the button,
+    // and the button says it's closed then, in the close's own task, not a task later.
     const release = () => outside.forEach((el) => (el.inert = false));
     const shown = (open: boolean) => {
       outside.forEach((el) => (el.inert = open));
@@ -533,7 +534,9 @@ function attach(root: HTMLElement): () => void {
     };
     opener.setAttribute('aria-expanded', 'false');
     on(index, 'beforetoggle', (event) => {
-      if ((event as ToggleEvent).newState === 'closed') release();
+      if ((event as ToggleEvent).newState !== 'closed') return;
+      release();
+      opener.setAttribute('aria-expanded', 'false');
     });
     on(index, 'toggle', (event) => shown((event as ToggleEvent).newState === 'open'));
     on(close, 'click', () => index.hidePopover());
