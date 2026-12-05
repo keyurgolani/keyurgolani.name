@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { Icon } from '../split/icons';
 
 // More (⋯) in the dock shell's top bar (Studio v1.1, §5.1): Visitors can change, Reduced motion,
@@ -24,7 +24,8 @@ export interface MoreItem {
   readonly disabled?: boolean;
   /**
    * A line under it that says why it is as it is, its label left the same in every condition
-   * (Phase 4, B4a: the inventory cell), as Reduced motion's "Your system asks for it."
+   * (Phase 4, B4a: the inventory cell), as Reduced motion's "Your system asks for it.": the next
+   * list item, which describes its button.
    */
   readonly note?: string;
 }
@@ -67,14 +68,14 @@ export function MoreMenu({
       <div className="studio-more__panel">
         <ul className="studio-more__list">
           {items.map((item) => (
-            <li key={item.id} className="studio-more__item" data-item={item.id}>
-              {item.content ??
-                (item.href ? (
-                  <a className="studio-menu__item" href={item.href} onClick={close}>
-                    {item.label}
-                  </a>
-                ) : (
-                  <>
+            <Fragment key={item.id}>
+              <li className="studio-more__item" data-item={item.id}>
+                {item.content ??
+                  (item.href ? (
+                    <a className="studio-menu__item" href={item.href} onClick={close}>
+                      {item.label}
+                    </a>
+                  ) : (
                     <button
                       type="button"
                       className="studio-menu__item"
@@ -89,14 +90,16 @@ export function MoreMenu({
                     >
                       {item.label}
                     </button>
-                    {item.note ? (
-                      <span id={`studio-more-note-${item.id}`} className="studio-more__note">
-                        {item.note}
-                      </span>
-                    ) : null}
-                  </>
-                ))}
-            </li>
+                  ))}
+              </li>
+              {/* The note is the next list item, not words in this one: the item reads as its
+                  label alone whether the note shows or not (B4a: the inventory cell). */}
+              {item.note && !item.content && !item.href ? (
+                <li id={`studio-more-note-${item.id}`} className="studio-more__note">
+                  {item.note}
+                </li>
+              ) : null}
+            </Fragment>
           ))}
         </ul>
       </div>
