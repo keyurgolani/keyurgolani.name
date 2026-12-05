@@ -166,3 +166,23 @@ test("a section's own panel scrolls too (Edit as file, Checks, History), so, giv
     /\.studio-shell--workspace \.studio-dock-shell__panel:focus-visible[^{]*\{[^}]*outline-offset: -2px;/,
   );
 });
+
+test("a More item's note is a list item of its own after it, described by it, so the item's words are its label alone whether or not the note shows (B4a: the inventory cell under the system's reduced motion read Reduced motion's item as its label and note together)", () => {
+  const html = renderToStaticMarkup(
+    <MoreMenu
+      items={[
+        { id: 'motion', label: 'Reduced motion', pressed: true, note: 'Your system asks for it.' },
+        { id: 'x', label: 'Checks' },
+      ]}
+    />,
+  );
+  const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map(([, inner]) =>
+    inner!.replace(/<[^>]+>/g, ''),
+  );
+  assert.deepEqual(items, ['Reduced motion', 'Your system asks for it.', 'Checks']);
+  assert.match(
+    html,
+    /aria-describedby="studio-more-note-motion"[^>]*>Reduced motion<\/button><\/li>/,
+  );
+  assert.match(html, /<li id="studio-more-note-motion" class="studio-more__note">/);
+});
