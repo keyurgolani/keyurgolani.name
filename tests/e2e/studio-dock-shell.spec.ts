@@ -4,6 +4,7 @@ import { publish, seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
 import {
   currentSection,
+  editAsFile,
   openDockStudio,
   sections,
   toggleReducedMotionByKeyboard,
@@ -196,3 +197,29 @@ for (const [where, viewport] of [
     },
   );
 }
+
+test(
+  "History and Edit as file scroll in the shell's panel, a group named for each that the keyboard reaches and scrolls, and Content's drawer is a Tab stop too (B4a: the reflow cells at 320x568)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await seedDraft(app, 'Rowan Panel');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openDockStudio(page, app, secret.password);
+    const panel = page.locator('.studio-dock-shell__panel');
+    await editAsFile(page);
+    await expect(panel).toHaveAttribute('role', 'group');
+    await expect(panel).toHaveAttribute('aria-label', 'Edit as file');
+    await expect(panel).toHaveAttribute('tabindex', '0');
+    const go = (fragment: string) =>
+      page.evaluate((to) => {
+        window.location.hash = to;
+      }, fragment);
+    await go('history');
+    await expect(currentSection(page)).toHaveText('History');
+    await expect(panel).toHaveAttribute('aria-label', 'History');
+    await expect(panel).toHaveAttribute('tabindex', '0');
+    await go('content');
+    await expect(currentSection(page)).toHaveText('Content');
+    await expect(page.locator('aside.studio-drawer')).toHaveAttribute('tabindex', '0');
+  },
+);

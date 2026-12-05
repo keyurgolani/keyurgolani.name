@@ -141,3 +141,28 @@ test("Content's drawer scrolls, so it's a named region a keyboard can reach and 
     /\.studio-shell--workspace \.studio-drawer:focus-visible[^{]*\{[^}]*outline-offset: -2px;/,
   );
 });
+
+test("a section's own panel scrolls too (Edit as file, Checks, History), so, given its name, it's a group a keyboard can reach and scroll, its ring inside its edge, and with no name it takes no Tab stop (B4a: the owner's History and Edit as file reflow cells)", () => {
+  const html = (panelLabel?: string) =>
+    renderToStaticMarkup(
+      <StudioLayout
+        topBar={<header />}
+        stage={<p>frame</p>}
+        panel={<section aria-labelledby="h">History</section>}
+        {...(panelLabel ? { panelLabel } : {})}
+        status={{ polite: '', assertive: '' }}
+        noScript={null}
+      />,
+    );
+  // A group, not a region: the section inside may be a region of the same name already.
+  assert.match(
+    html('History'),
+    /<div class="studio-dock-shell__panel" role="group" aria-label="History" tabindex="0"><section/,
+  );
+  assert.match(html(), /<div class="studio-dock-shell__panel"><section/);
+  const css = readFileSync(new URL('../../studio.css', import.meta.url), 'utf8');
+  assert.match(
+    css,
+    /\.studio-shell--workspace \.studio-dock-shell__panel:focus-visible[^{]*\{[^}]*outline-offset: -2px;/,
+  );
+});
