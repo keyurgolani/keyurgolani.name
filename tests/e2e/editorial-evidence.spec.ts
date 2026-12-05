@@ -591,6 +591,56 @@ test(
   },
 );
 
+// Opening, the link says so before the sheet's toggle event too, so a close and a quick reopen never leave
+// it saying collapsed over an open sheet: a capture listener on the window, which runs before the sheet's
+// own, notes the link's aria-expanded as each toggle event arrives.
+const EXPANDED_AT_TOGGLE = `(() => {
+  const log = [];
+  Object.defineProperty(window, '__eeToggleExpanded', { value: log });
+  window.addEventListener(
+    'toggle',
+    (event) => {
+      if (!(event.target instanceof Element) || !event.target.matches('.ee-sheet')) return;
+      const opener = document.querySelector('[data-ee-contents]');
+      log.push(event.newState + ':' + (opener ? String(opener.getAttribute('aria-expanded')) : 'no link'));
+    },
+    true,
+  );
+})();`;
+
+test(
+  'the Contents link says whether the sheet is open before its toggle event, opening and closing',
+  { annotation: at('/') },
+  async ({ page }) => {
+    await page.addInitScript(EXPANDED_AT_TOGGLE);
+    await load(page);
+    const contents = page.locator('[data-ee-contents]');
+    await expect(contents).toHaveAttribute('aria-expanded', 'false');
+    const toggled = async () => {
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => (window as unknown as { __eeToggleExpanded: string[] }).__eeToggleExpanded.length,
+          ),
+        )
+        .toBeGreaterThan(0);
+      return page.evaluate(() =>
+        (window as unknown as { __eeToggleExpanded: string[] }).__eeToggleExpanded.splice(0),
+      );
+    };
+    await contents.click();
+    const sheet = page.locator('.ee-sheet');
+    await expect(sheet).toBeVisible();
+    expect(await toggled(), 'aria-expanded as the opening toggle arrives').toEqual(['open:true']);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    expect(await toggled(), 'aria-expanded as the closing toggle arrives').toEqual([
+      'closed:false',
+    ]);
+    await expect(contents).toHaveAttribute('aria-expanded', 'false');
+  },
+);
+
 test(
   "a case study is a feature article: one h1, the issue's own stops, back matter, and a way on",
   { annotation: at(CASE) },
