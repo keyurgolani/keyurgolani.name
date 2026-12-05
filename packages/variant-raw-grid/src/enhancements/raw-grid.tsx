@@ -122,6 +122,12 @@ function index(root: HTMLElement): () => void {
     sheet.popover = 'auto';
     sheet.showPopover();
   };
+  // Closing, the links say so in the close's own task: beforetoggle comes then, and a close can't be
+  // called off, while toggle comes a task later, so a read in between would find them expanded.
+  const closing = (event: Event) => {
+    if ((event as ToggleEvent).newState !== 'closed') return;
+    for (const each of openers) each.setAttribute('aria-expanded', 'false');
+  };
   const toggled = (event: Event) => {
     const isOpen = (event as ToggleEvent).newState === 'open';
     for (const each of openers) each.setAttribute('aria-expanded', String(isOpen));
@@ -152,6 +158,7 @@ function index(root: HTMLElement): () => void {
     each.setAttribute('aria-expanded', 'false');
     each.addEventListener('click', open);
   }
+  sheet.addEventListener('beforetoggle', closing);
   sheet.addEventListener('toggle', toggled);
   sheet.addEventListener('click', follow);
   sheet.addEventListener('focusout', leave);
@@ -161,6 +168,7 @@ function index(root: HTMLElement): () => void {
       each.removeAttribute('aria-expanded');
       each.removeEventListener('click', open);
     }
+    sheet.removeEventListener('beforetoggle', closing);
     sheet.removeEventListener('toggle', toggled);
     sheet.removeEventListener('click', follow);
     sheet.removeEventListener('focusout', leave);
