@@ -283,3 +283,30 @@ test(
     expect(frame.height, 'the frame keeps its room').toBeGreaterThan(viewport.height * 0.6);
   },
 );
+
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+]) {
+  test(
+    `on a phone More opens over Content's sheet, so every item in it takes a tap with the drawer open, at ${size.width}x${size.height} (B4a: found reaching Edit as file from Content)`,
+    { annotation: [STUDIO] },
+    async ({ page, app }) => {
+      await open(page, app, 'Rowan Over', size);
+      await page.evaluate(() => {
+        window.location.hash = 'content';
+      });
+      await expect(page.locator('aside.studio-drawer')).toBeVisible();
+      await more(page).locator(':scope > summary').click();
+      await expect(more(page)).toHaveAttribute('open', '');
+      const items = more(page).locator('.studio-more__list').locator('button, a, summary');
+      expect(await items.count()).toBeGreaterThan(0);
+      for (const item of await items.all()) {
+        // Undo and Redo with nothing to undo can't act, so they take no tap to test.
+        if (!(await item.isVisible()) || (await item.isDisabled())) continue;
+        // A trial click acts on nothing, but fails if the drawer is what a tap would reach.
+        await item.click({ trial: true, timeout: 3000 });
+      }
+    },
+  );
+}
