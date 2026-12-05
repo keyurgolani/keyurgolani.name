@@ -191,6 +191,55 @@ test(
   },
 );
 
+// Opening, the button says so before the dialog's toggle event too, so a close and a quick reopen never
+// leave it saying collapsed over an open Index: a capture listener on the window, which runs before the
+// Index's own, notes the button's aria-expanded as each toggle event arrives.
+const EXPANDED_AT_TOGGLE = `(() => {
+  const log = [];
+  Object.defineProperty(window, '__fxToggleExpanded', { value: log });
+  window.addEventListener(
+    'toggle',
+    (event) => {
+      if (!(event.target instanceof Element) || !event.target.matches('.fx-index')) return;
+      const opener = document.querySelector('[data-fx-open-index]');
+      log.push(event.newState + ':' + (opener ? String(opener.getAttribute('aria-expanded')) : 'no button'));
+    },
+    true,
+  );
+})();`;
+
+test(
+  'the Index button says whether the dialog is open before its toggle event, opening and closing',
+  { annotation },
+  async ({ page }) => {
+    await page.addInitScript(EXPANDED_AT_TOGGLE);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const open = page.locator('[data-fx-open-index]');
+    const dialog = page.getByRole('dialog', { name: 'Index' });
+    const toggled = async () => {
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => (window as unknown as { __fxToggleExpanded: string[] }).__fxToggleExpanded.length,
+          ),
+        )
+        .toBeGreaterThan(0);
+      return page.evaluate(() =>
+        (window as unknown as { __fxToggleExpanded: string[] }).__fxToggleExpanded.splice(0),
+      );
+    };
+    await open.click();
+    await expect(dialog).toBeVisible();
+    expect(await toggled(), 'aria-expanded as the opening toggle arrives').toEqual(['open:true']);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(await toggled(), 'aria-expanded as the closing toggle arrives').toEqual([
+      'closed:false',
+    ]);
+    await expect(open).toHaveAttribute('aria-expanded', 'false');
+  },
+);
+
 test(
   'under reduced motion the strip shows only once the page has scrolled (MF1b)',
   { annotation },
