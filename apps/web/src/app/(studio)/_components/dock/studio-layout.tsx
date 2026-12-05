@@ -96,8 +96,10 @@ export function StudioLayout({
         <div className="studio-dock-shell__stage" hidden={stageHidden}>
           {stage}
         </div>
+        {/* The drawer scrolls (a long Content list, a phone's sheet), so it's a named region a
+            keyboard can reach and scroll, as the trays' bodies are (B4a: Demo's reflow cell). */}
         {drawer ? (
-          <aside className="studio-drawer" aria-label="Content">
+          <aside className="studio-drawer" aria-label="Content" tabIndex={0}>
             {drawer}
           </aside>
         ) : null}

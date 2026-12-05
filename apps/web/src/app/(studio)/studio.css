@@ -1553,7 +1553,9 @@ body:has(> studio-load-late) .studio-load {
 }
 
 /* The Content drawer's rows: inside each row's edge, so the next row and the drawer's scroll edge
-   never cut the ring (Phase 4, B2: the focus perimeter cell). */
+   never cut the ring (Phase 4, B2: the focus perimeter cell). The drawer itself, a Tab stop as a
+   scroll region, meets the window's edge, so its ring is inside too (B4a). */
+.studio-shell--workspace .studio-drawer:focus-visible,
 .studio-shell--workspace .studio-drawer__entry:focus-visible,
 .studio-shell--workspace .studio-drawer__result:focus-visible {
   outline-offset: -2px;
