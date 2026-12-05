@@ -4887,10 +4887,12 @@ select.studio-list__add {
     box-shadow: 0 -12px 36px -14px rgb(0 0 0 / 0.4);
   }
 
+  /* Over Content's sheet (25), as a tray is: a menu opened over the drawer takes every tap. */
   .studio-more__panel {
     position: fixed;
     inset-block-start: 3.25rem;
     inset-inline: 0.5rem;
+    z-index: 30;
     max-inline-size: none;
     max-block-size: calc(100vh - 4rem);
     max-block-size: calc(100dvh - 4rem);
