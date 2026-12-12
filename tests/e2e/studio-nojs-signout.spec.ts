@@ -142,9 +142,12 @@ test(
     await signIn(page, app, secret.password);
     await page.goto('/studio');
     await shellReady(page);
-    // The other tab signs out natively: a form post, its own script never in it.
+    // The other tab signs out natively: a form post, its own script never in it. Its first reads
+    // land first: one still on its way as the post ends the session answers 401, and that tab
+    // goes to sign-in as session_ended, its session ended under it, before the 303 lands.
     const other = await context.newPage();
-    await other.goto('/studio', { waitUntil: 'domcontentloaded' });
+    await other.goto('/studio');
+    await shellReady(other);
     await other.evaluate(() =>
       document.querySelector<HTMLFormElement>('form.studio-sign-out')?.submit(),
     );
