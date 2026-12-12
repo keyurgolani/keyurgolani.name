@@ -125,7 +125,7 @@ export function Position({ prefix }: { readonly prefix: string }) {
       const inside = (node: Node | null) =>
         node !== null && (sheet.contains(node) || (button?.contains(node) ?? false));
       // The button says whether the sheet is open: its mark turns to a minus,
-      // and aria-expanded follows the popover's own toggle.
+      // and aria-expanded follows the popover, from its beforetoggle (below).
       const shown = (state: boolean) => {
         if (!button) return;
         button.setAttribute('aria-expanded', String(state));
@@ -141,6 +141,11 @@ export function Position({ prefix }: { readonly prefix: string }) {
         if (state && !sheet.contains(document.activeElement))
           sheet.querySelector<HTMLElement>('a[href]')?.focus();
       });
+      // The button says so in the open's or the close's own task: beforetoggle comes then, while
+      // toggle comes a task later, when Tab past the sheet's end has already given focus back to the
+      // button, and a close and a quick reopen would leave it saying collapsed over an open sheet.
+      // Nothing here calls an opening off; toggle says the same again.
+      on(sheet, 'beforetoggle', (event) => shown((event as ToggleEvent).newState === 'open'));
       cleanups.push(() => {
         button?.removeAttribute('data-open');
         button?.removeAttribute('aria-expanded');

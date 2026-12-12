@@ -2,7 +2,7 @@
   "name": "portfolio-monorepo",
   "private": true,
   "type": "module",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Self-hostable portfolio platform with pluggable visual variants",
   "packageManager": "pnpm@10.33.0+sha512.10568bb4a6afb58c9eb3630da90cc9516417abebd3fabbe6739f0ae795728da1491e9db5a544c76ad8eb7570f5c4bb3d6c637b2cb41bfdcdb47fa823c8649319",
   "engines": {
@@ -24,7 +24,7 @@
     "lint": "eslint --max-warnings=0 .",
     "typecheck": "pnpm -r typecheck && tsc -p tests --noEmit",
     "test": "pnpm -r test && pnpm test:scripts && pnpm test:quality && pnpm test:catalog-plan && pnpm test:variants-plan",
-    "test:scripts": "node --test 'ci/**/*.test.mjs' 'skills/**/*.test.mjs' 'tests/harness/**/*.test.mjs' 'tests/quality/**/*.test.mjs'",
+    "test:scripts": "node --test 'ci/**/*.test.mjs' 'skills/**/*.test.mjs' 'tests/harness/**/*.test.mjs' 'tests/quality/**/*.test.mjs' 'tests/external-variant/**/*.test.mjs'",
     "test:quality": "tsx --test 'tests/quality/**/*.test.ts'",
     "test:catalog-plan": "tsx --test 'tests/catalog/**/*.test.ts'",
     "test:variants-plan": "tsx --test 'tests/variants/**/*.test.ts'",

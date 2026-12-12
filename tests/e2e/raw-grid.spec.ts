@@ -673,6 +673,117 @@ test(
   },
 );
 
+// v1.0.2-rc.1's shard 440: Swiss Signal's Index button still said expanded just after its sheet
+// closed, because its aria-expanded followed only the popover's toggle event, which comes a task after
+// the close. The Index links here followed it the same way. Deterministic, not by luck: a microtask
+// after each hidePopover() call, the end of the close's own task, notes every Index link's aria-expanded.
+const EXPANDED_AT_CLOSE = `(() => {
+  const log = [];
+  Object.defineProperty(window, '__rgHideExpanded', { value: log });
+  const hide = HTMLElement.prototype.hidePopover;
+  HTMLElement.prototype.hidePopover = function (...args) {
+    const out = hide.apply(this, args);
+    queueMicrotask(() => {
+      const openers = [...document.querySelectorAll('[data-rg-index]')];
+      log.push(openers.map((each) => String(each.getAttribute('aria-expanded'))).join(' '));
+    });
+    return out;
+  };
+})();`;
+
+test(
+  "Enter on Close shuts the Index, and every Index link says it's closed in the same task",
+  { annotation },
+  async ({ page }) => {
+    await page.addInitScript(EXPANDED_AT_CLOSE);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const opener = page.locator('.rg-head__index a');
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    const index = page.locator('.rg-index');
+    await expect
+      .poll(() => index.evaluate((element) => element.matches(':popover-open')))
+      .toBe(true);
+    await expect(opener).toHaveAttribute('aria-expanded', 'true');
+    const openers = await page.locator('[data-rg-index]').count();
+    const taken = () =>
+      page.evaluate(() =>
+        (window as unknown as { __rgHideExpanded: string[] }).__rgHideExpanded.splice(0),
+      );
+    await index.locator('[data-rg-close]').focus();
+    await taken();
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() => index.evaluate((element) => element.matches(':popover-open')))
+      .toBe(false);
+    const expanded = await taken();
+    expect(expanded.length, 'the Index closed').toBeGreaterThan(0);
+    expect(expanded[0], "every Index link's aria-expanded at the end of the close task").toBe(
+      Array(openers).fill('false').join(' '),
+    );
+    await expect(opener).toHaveAttribute('aria-expanded', 'false');
+    await expect(opener).toBeFocused();
+  },
+);
+
+// Opening, the links say so before the index's toggle event too, so a close and a quick reopen never
+// leave them saying collapsed over an open index: a capture listener on the window, which runs before the
+// index's own, notes every Index link's aria-expanded as each toggle event arrives.
+const EXPANDED_AT_TOGGLE = `(() => {
+  const log = [];
+  Object.defineProperty(window, '__rgToggleExpanded', { value: log });
+  window.addEventListener(
+    'toggle',
+    (event) => {
+      if (!(event.target instanceof Element) || !event.target.matches('.rg-index')) return;
+      const openers = [...document.querySelectorAll('[data-rg-index]')];
+      log.push(event.newState + ':' + openers.map((each) => String(each.getAttribute('aria-expanded'))).join(','));
+    },
+    true,
+  );
+})();`;
+
+test(
+  'the Index links say whether the index is open before its toggle event, opening and closing',
+  { annotation },
+  async ({ page }) => {
+    await page.addInitScript(EXPANDED_AT_TOGGLE);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const opener = page.locator('.rg-head__index a');
+    const index = page.locator('.rg-index');
+    const openers = await page.locator('[data-rg-index]').count();
+    const all = (state: string) => Array(openers).fill(state).join(',');
+    const toggled = async () => {
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => (window as unknown as { __rgToggleExpanded: string[] }).__rgToggleExpanded.length,
+          ),
+        )
+        .toBeGreaterThan(0);
+      return page.evaluate(() =>
+        (window as unknown as { __rgToggleExpanded: string[] }).__rgToggleExpanded.splice(0),
+      );
+    };
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() => index.evaluate((element) => element.matches(':popover-open')))
+      .toBe(true);
+    expect(await toggled(), 'aria-expanded as the opening toggle arrives').toEqual([
+      `open:${all('true')}`,
+    ]);
+    await page.keyboard.press('Escape');
+    await expect
+      .poll(() => index.evaluate((element) => element.matches(':popover-open')))
+      .toBe(false);
+    expect(await toggled(), 'aria-expanded as the closing toggle arrives').toEqual([
+      `closed:${all('false')}`,
+    ]);
+    await expect(opener).toHaveAttribute('aria-expanded', 'false');
+  },
+);
+
 for (const width of [320, 390]) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });

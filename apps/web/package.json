@@ -1,6 +1,6 @@
 {
   "name": "@portfolio/web",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "scripts": {
     "build:registry": "tsx scripts/build-registry.ts",

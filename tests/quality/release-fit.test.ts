@@ -8,6 +8,7 @@ import {
   FULL_FIXED,
   fitReleaseCeiling,
   RELEASE_CEILING,
+  RELEASE_FIT_MINUTES,
   RELEASE_PACE,
   RELEASE_PARALLEL,
   RELEASE_TIMEOUT_MINUTES,
@@ -56,13 +57,30 @@ function times(overheadSeconds: number, pace?: number): ReleaseTimes {
   return { source: 'a made-up run', overheadSeconds, tests };
 }
 
-test('the release cap stays 120 minutes, 19 at a time across its three jobs, and the per-shard target is the one the inventory run measured fits to it: 5,041 s', () => {
-  assert.equal(RELEASE_TIMEOUT_MINUTES, 120);
+// v1.0.1-rc.3's shard 284/640 ran on a runner at about 1.8 times the run's median pace: 111 minutes
+// against 61. A shard at the ceiling takes 80 minutes at the median, so at that pace it takes about
+// 146, past a 120-minute timeout, and a candidate can't re-run a failed shard, since a re-run's
+// timing never counts. The cap is 180 minutes (the coordinator's ruling, 2026-11-30), while the
+// target stays fitted to 120 of them, so the plan keeps its shard count and a runner at up to 2.25
+// times the median pace finishes a shard at the ceiling.
+const RC3_SLOW_RUNNER_PACE = 111 / 61;
+
+test("rc-quality's cap is 180 minutes, 19 at a time across its three jobs, and the per-shard target is still the one the inventory run measured fits to 120 of them: 5,041 s, which a runner at rc.3's slow pace finishes within the cap", () => {
+  assert.equal(RELEASE_TIMEOUT_MINUTES, 180);
   assert.equal(releaseTimeoutMinutes(), RELEASE_TIMEOUT_MINUTES);
   assert.equal(RELEASE_PARALLEL, 19);
   assert.ok(RELEASE_PACE.source.trim().length > 0, 'RELEASE_PACE names its source');
+  assert.equal(RELEASE_FIT_MINUTES, 120);
+  assert.equal(RELEASE_CEILING, fitReleaseCeiling(RELEASE_PACE, RELEASE_FIT_MINUTES));
   assert.equal(RELEASE_CEILING, fitReleaseCeiling(RELEASE_PACE));
   assert.equal(RELEASE_CEILING, 5041);
+  // At the median pace a shard at the ceiling takes 80 minutes (the next test); at rc.3's slow
+  // runner's, it still ends within the cap.
+  assert.ok(80 * RC3_SLOW_RUNNER_PACE < RELEASE_TIMEOUT_MINUTES, String(80 * RC3_SLOW_RUNNER_PACE));
+  assert.ok(
+    80 * RC3_SLOW_RUNNER_PACE > 120,
+    "past the 120 minutes the cap was, as rc.3's shard was",
+  );
 });
 
 test("RELEASE_PACE is inventory run 43166869592's at its median shard, over the release weights that run measured: a shard at the ceiling takes 80 minutes at the median, and the runners' spread past it stays inside the 1.5x margin", () => {
@@ -93,9 +111,9 @@ test("RELEASE_PACE is inventory run 43166869592's at its median shard, over the 
       shard.jobSeconds,
   ).length;
   assert.ok(covered >= run.shards.length / 2, `${covered} of ${run.shards.length}`);
-  // A shard estimated at the ceiling takes the cap over the margin at that pace, and the slowest
-  // runner's pace, 1.5x the median, still ends it inside the cap.
-  const usable = Math.floor((RELEASE_TIMEOUT_MINUTES * 60) / TIMEOUT_MARGIN);
+  // A shard estimated at the ceiling takes the 120 minutes it's fitted to over the margin at that
+  // pace, and the inventory's slowest runner's pace, 1.5x the median, still ends it inside them.
+  const usable = Math.floor((RELEASE_FIT_MINUTES * 60) / TIMEOUT_MARGIN);
   const atCeiling =
     RELEASE_PACE.overheadSeconds + RELEASE_PACE.pace * (RELEASE_CEILING - FULL_FIXED);
   assert.ok(atCeiling <= usable, `${atCeiling} > ${usable}`);
@@ -103,7 +121,7 @@ test("RELEASE_PACE is inventory run 43166869592's at its median shard, over the 
   const slowestRunner =
     RELEASE_PACE.overheadSeconds +
     RELEASE_PACE.pace * fitted.spread.max * (RELEASE_CEILING - FULL_FIXED);
-  assert.ok(slowestRunner <= RELEASE_TIMEOUT_MINUTES * 60, String(slowestRunner));
+  assert.ok(slowestRunner <= RELEASE_FIT_MINUTES * 60, String(slowestRunner));
 });
 
 test("fitShardPace fits a run's slowest shard: rc.2's release run 42966517304, whose every shard its fixed part and estimate cover at that pace", () => {
@@ -194,8 +212,8 @@ test('a run file without its shards, or a shard without its estimate, fails to f
   }
 });
 
-test('a pace fits the target to the cap over the margin: a slower pace or a longer fixed part lowers it, and one that leaves no time throws', () => {
-  const usable = Math.floor((RELEASE_TIMEOUT_MINUTES * 60) / TIMEOUT_MARGIN);
+test('a pace fits the target to its 120 minutes over the margin: a slower pace or a longer fixed part lowers it, and one that leaves no time throws', () => {
+  const usable = Math.floor((RELEASE_FIT_MINUTES * 60) / TIMEOUT_MARGIN);
   assert.equal(usable, 4800);
   assert.equal(fitReleaseCeiling({ overheadSeconds: 600, pace: 1.25 }), FULL_FIXED + 3360);
   assert.equal(fitReleaseCeiling({ overheadSeconds: 600, pace: 0.8 }), FULL_FIXED + 5250);
@@ -207,14 +225,14 @@ test('a pace fits the target to the cap over the margin: a slower pace or a long
   assert.throws(() => fitReleaseCeiling({ overheadSeconds: 600, pace: 0 }), /can't fit a shard/);
 });
 
-test("given each test's measured time and a shard job's fixed part, the release plan's every shard stays within the 120-minute cap over the 1.5x margin, in the fewest shards that do, every test once, and its wall-clock at max-parallel 18 is its shards in matrix order", () => {
+test("given each test's measured time and a shard job's fixed part, the release plan's every shard stays within the 120 minutes it's fitted to over the 1.5x margin, in the fewest shards that do, every test once, and its wall-clock at max-parallel 18 is its shards in matrix order", () => {
   const run = times(600);
   const release = measuredRelease(run);
   assert.equal(release.usable, 4800);
   assert.ok(release.count > RELEASE_PARALLEL, 'more shards than slots, so the run goes in waves');
   for (const [at, seconds] of release.seconds.entries()) {
     assert.ok(seconds <= release.usable, `shard ${at + 1} at ${Math.round(seconds)}s`);
-    assert.ok(seconds <= RELEASE_TIMEOUT_MINUTES * 60 - 2400, 'a 40-minute margin under the cap');
+    assert.ok(seconds <= RELEASE_FIT_MINUTES * 60 - 2400, 'a 40-minute margin under the 120');
   }
   // The fewest that fit: one fewer leaves a shard over the target.
   const ceiling = fitReleaseCeiling({ overheadSeconds: run.overheadSeconds, pace: 1 });

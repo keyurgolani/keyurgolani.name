@@ -36,6 +36,12 @@ export function SheetControl() {
       if (pressedShut) pressedShut = false;
       else sheet.togglePopover();
     };
+    // The link says whether it's open in the open's or the close's own task: beforetoggle comes
+    // then, while toggle comes a task later, so a read in between, or a close and a quick reopen,
+    // would find it saying the other. Nothing here calls an opening off; toggle says it again.
+    const toggling = (event: Event) => {
+      opener.setAttribute('aria-expanded', String((event as ToggleEvent).newState === 'open'));
+    };
     const toggled = (event: Event) => {
       const isOpen = (event as ToggleEvent).newState === 'open';
       opener.setAttribute('aria-expanded', String(isOpen));
@@ -78,12 +84,14 @@ export function SheetControl() {
       sheet.hidePopover();
     };
     opener.addEventListener('click', open);
+    sheet.addEventListener('beforetoggle', toggling);
     sheet.addEventListener('toggle', toggled);
     sheet.addEventListener('click', follow);
     sheet.addEventListener('focusout', leave);
     opener.addEventListener('focusout', leave);
     return () => {
       opener.removeEventListener('click', open);
+      sheet.removeEventListener('beforetoggle', toggling);
       sheet.removeEventListener('toggle', toggled);
       sheet.removeEventListener('click', follow);
       sheet.removeEventListener('focusout', leave);

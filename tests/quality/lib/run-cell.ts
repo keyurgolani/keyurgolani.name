@@ -526,24 +526,19 @@ export async function audit(
   }
 }
 
-/** A cell test does a lot: its row's pass, or a swept cell's four. */
-const CELL_TIMEOUT_MS = 240_000;
-
 /**
- * The default row does the most: it reloads under every condition, the keyboard walk's included.
- * CI Linux ran its slowest cells to 252 s (inventory sample run 43621049594, at the release's two
- * workers), so it has 360 s, 1.25 times that with room. A row that walks the page by keyboard,
- * ringing each stop as the focus check reads it, does nearly as much: v1.0.1-rc.2's shard 547 ran
- * Editorial Evidence's 390x844 contrast-more cell 246 s (its default row 264 s) and timed it out
- * at 240 s, so every walking row has this budget.
+ * A cell test's own budget, whatever its row: its row's pass, or a swept cell's four. The default
+ * row does the most: it reloads under every condition, the keyboard walk's included, and CI Linux
+ * ran its slowest cells to 252 s (inventory sample run 43621049594, at the release's two workers),
+ * so it has 360 s, 1.25 times that with room. A row that walks the page by keyboard, ringing each
+ * stop as the focus check reads it, does nearly as much: v1.0.1-rc.2's shard 547 ran Editorial
+ * Evidence's 390x844 contrast-more cell 246 s (its default row 264 s) and timed it out at 240 s.
+ * A row with no walk ran past 240 s too, on a slow runner: v1.0.1-rc.3's shard 284 ran 111
+ * minutes against the run's median of 61, and timed out Terra Field's 390x844
+ * reduced-transparency cell, 132 s in rc.2. A candidate can't re-run a failed shard, since a
+ * re-run's timing never counts, so every cell test has the default row's budget.
  */
-const DEFAULT_ROW_TIMEOUT_MS = 360_000;
-
-/** A cell test's own budget: the default row's for a plain cell in a row that walks by keyboard, else the cell's. */
-const cellTimeoutMs = (cell: Cell, row: PreferenceRow) =>
-  !cell.sweep && requiredChecks(row.id, '', false).includes('keyboard')
-    ? DEFAULT_ROW_TIMEOUT_MS
-    : CELL_TIMEOUT_MS;
+const CELL_TIMEOUT_MS = 360_000;
 
 /** Where a swept page's init script keeps what localStorage held as the document began. */
 const STORAGE_AT_START = '__qualityStorageAtStart';
@@ -943,7 +938,7 @@ function cellExceptions(): Promise<readonly QualityException[]> {
 export async function runCell(run: CellRun, pass: typeof runPass = runPass) {
   const { cell, testInfo, expect } = run;
   // Its own budget, plus the time it waited for the isolation lock (lib/perf/isolation.ts).
-  setOwnTimeout(testInfo, cellTimeoutMs(cell, run.row));
+  setOwnTimeout(testInfo, CELL_TIMEOUT_MS);
   // First, so a cell that throws carries them too.
   testInfo.annotations.push(...cellAnnotations(cell));
   const passes: Pass[] = [];
