@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A batch member whose wait never looks, known-good</title>
+    <!--
+      The batch path's wait that never looked (1.0.2-rc.2 shard 318): a text
+      on a near-white gradient axe leaves to the sampler. Its first wait to
+      hold still gets no frame of its own before NODE_LIMIT_MS: the first
+      frame it asks for comes 2.5 s late, as a stalled page's, or a clock's
+      that jumps past the limit, would bring it. The page's own frames go on
+      as before, so the batch path's count of them sees plenty. A wait that
+      never looked has seen nothing move the text: it says nothing about
+      what moves it. In a batch the text takes its own path, whose wait
+      looks; on its own path, its wait runs once more, and looks. Either
+      way it is measured at rest. Dark text, far over 4.5:1: it passes.
+    -->
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 Arial,
+          'Liberation Sans',
+          Helvetica,
+          sans-serif;
+        color: #333;
+      }
+      main {
+        padding: 24px;
+      }
+      p {
+        background: linear-gradient(90deg, #fff, #f2f2f2);
+      }
+    </style>
+    <script>
+      // The sampler's waits read this frame source when it's set (contrast.ts stillnessScript).
+      // The first frame a wait asks for once the sampler's style is on comes past the limit.
+      let waits = 0;
+      window.__qualityRaf = (callback) => {
+        if (document.querySelector('style[data-quality-glyphs]') && ++waits === 1)
+          return setTimeout(() => requestAnimationFrame(callback), 2500);
+        return requestAnimationFrame(callback);
+      };
+    </script>
+  </head>
+  <body>
+    <main>
+      <p id="a">A text whose first wait never looks.</p>
+    </main>
+  </body>
+</html>

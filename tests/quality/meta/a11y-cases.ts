@@ -3783,6 +3783,12 @@ export const A11Y_CASES: readonly MetaCase[] = [
   // A member something starts moving after its wait, as a later member waits, is checked again
   // before it's read and shot, and takes its own path: it's measured at rest, as on its own.
   goodFile('batch-late', 'contrast-batch-late.html', 'contrast', contrastBothWays),
+  // A member whose wait gets no frame of its own before the limit, though the page's own frames
+  // run (1.0.2-rc.2 shard 318), never looked at what moves it: it takes its own path, whose wait
+  // looks, and is measured at rest, never left unresolved by an animation no wait saw.
+  goodFile('batch-unlooked', 'contrast-batch-unlooked.html', 'contrast', contrastBothWays),
+  // On its own path too: a wait that never looked waits once more, and the text is measured at rest.
+  goodFile('own-unlooked', 'contrast-batch-unlooked.html', 'contrast', contrastAlone),
   // And forty far-apart texts in one viewport cost a few round trips and shots, not fifteen and three each.
   {
     id: 'contrast/batch-round-trips',
