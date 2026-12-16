@@ -1917,6 +1917,23 @@ const firstUnscrolled = async (page: Page): Promise<Finding[]> => {
 };
 
 /**
+ * A list that scrolls, whose second group is folded unless the keyboard is on one of its rows, as
+ * Shell's index pane is. Focus on that group's last row unfolds it and scrolls the list to it; the
+ * blur folds it, and the list, with nothing left to scroll, goes back to its top. The page holds
+ * still with focus and without it, in two places.
+ */
+const FOLDS = (ring: string): string =>
+  built(
+    'A list that folds',
+    `.list { height: 160px; width: 400px; overflow: auto; }
+     ul { list-style: none; margin: 0; padding: 10px; }
+     .fold:not(:has(a:focus-visible)) { block-size: 0; padding-block: 0; overflow: hidden; }
+     .list a { display: block; height: 30px; color: #222; }
+     .list a:focus-visible { outline: ${ring}; }`,
+    `<div class="list"><ul><li><a href="#first">First row</a></li></ul>
+     <ul class="fold"><li style="height: 300px">A long row</li><li><a id="folded" href="#folded">Last row</a></li></ul></div>`,
+  );
+/**
  * A page that never comes to rest: from its link's focus on it scrolls to and fro, a pixel a
  * frame, so no two clips are of the same page, whatever its whole 2px ring is.
  */
@@ -1926,6 +1943,34 @@ const NEVER_RESTS = built(
   `<p><a id="adrift" href="#adrift">A link adrift</a></p>
   <script>document.getElementById('adrift').addEventListener('focus', () => { let at = 0; const step = () => { at = (at + 1) % 120; scrollTo(0, at < 60 ? at : 120 - at); requestAnimationFrame(step); }; step(); }, { once: true });</script>`,
 );
+
+/** A link with a faint 1px ring whose first blur alone scrolls the page 30px on, for good. */
+const SHIFTS_ONCE = built(
+  'A page its first blur moves',
+  'main { height: 3000px; padding-top: 12rem; } a { display: inline-block; padding: 0.5rem 2rem; color: #222; } a:focus-visible { outline: 1px solid #ccc; }',
+  `<p><a id="shifted" href="#shifted">A link its blur moves</a></p>
+  <script>document.getElementById('shifted').addEventListener('blur', () => scrollTo(0, 30), { once: true });</script>`,
+);
+
+/** A link with the ring given, on a page long enough to scroll. */
+const LONG = (ring: string): string =>
+  built(
+    'A long page',
+    `main { height: 3000px; padding-top: 12rem; } a { display: inline-block; padding: 0.5rem 2rem; color: #222; } a:focus-visible { outline: ${ring}; }`,
+    '<p><a id="long" href="#long">A link on a long page</a></p>',
+  );
+/** The focus check, with the page scrolled 30px on, once, as its `nth` clip is asked for. */
+const movedUnder =
+  (nth: number) =>
+  (page: Page): Promise<Finding[]> => {
+    const shot = page.screenshot.bind(page);
+    let asked = 0;
+    page.screenshot = async (options) => {
+      if (++asked === nth) await page.evaluate(() => scrollTo(0, 30));
+      return shot(options);
+    };
+    return focus(page);
+  };
 
 /** contrast-stuck.html with text at 1.00:1 the header covers until the sampler scrolls it clear. */
 const STUCK_FAINT_UNDER = withFixture(
@@ -2463,6 +2508,44 @@ export const A11Y_CASES: readonly MetaCase[] = [
     NEVER_RESTS,
     /^focus visible: unresolved: the page still scrolls/,
     onePerStop(focus, ['#adrift']),
+  ),
+  // A list that folds when focus leaves its row scrolls back by the blur alone, and focus puts
+  // it back: the page holds still both ways, so the row is judged, never unresolved.
+  {
+    ...goodFile('folds-on-blur', 'focus-snap.html', 'focus', focus),
+    input: 'a page of its own: a row with a 2px ring, in a scrolled list that folds on its blur',
+    run: () => onPage(FOLDS('2px solid #222'), focus),
+  },
+  builtCase(
+    'folds-on-blur-faint',
+    'focus',
+    'a page of its own: a row with a faint 1px ring, in a scrolled list that folds on its blur',
+    FOLDS('1px solid #ccc'),
+    /^focus (contrast|perimeter): /,
+    onePerStop(focus, ['#folded', '.list > ul:nth-child(1) > li > a']),
+  ),
+  // One its first blur moves for good isn't put back by focus: shot again, its ring alone changes.
+  builtCase(
+    'blur-shifts-once',
+    'focus',
+    'a page of its own: a link with a faint 1px ring, whose first blur scrolls the page 30px on',
+    SHIFTS_ONCE,
+    /^focus contrast: 0 of \d+ changed pixels/,
+    onePerStop(focus, ['#shifted']),
+  ),
+  // A page that moves as a clip is shot, the first or the second, then rests: both are shot again.
+  {
+    ...goodFile('moved-under-first', 'focus-snap.html', 'focus', focus),
+    input: 'a page of its own: a link with a 2px ring, on a page that moves under its first clip',
+    run: () => onPage(LONG('2px solid #222'), movedUnder(1)),
+  },
+  builtCase(
+    'moved-under-second',
+    'focus',
+    'a page of its own: a link with a faint 1px ring, on a page that moves under its second clip',
+    LONG('1px solid #ccc'),
+    /^focus contrast: 0 of \d+ changed pixels/,
+    onePerStop(movedUnder(2), ['#long']),
   ),
   // A full-height rail beside a link leaves no room to scroll it clear: its faint ring is
   // measured where it is, and fails, never passing out of the shot.
