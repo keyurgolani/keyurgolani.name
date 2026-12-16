@@ -683,12 +683,15 @@ test("a release run whose every shard is clean, and an inventory run however its
   const isUpload = (each: Step) => /^actions\/upload-artifact@/.test(each.uses ?? '');
   // A clean shard skips the uploads that wait on the pack calling it unclean.
   const cleanSkips = (each: Step) => /steps\.pack\.outputs\.clean != 'true'/.test(each.if ?? '');
+  // The verdict files' second upload runs only when their first failed.
+  const retries = (each: Step) =>
+    each.if === "${{ always() && steps.verdict-upload.outcome == 'failure' }}";
   const shardJobs = RELEASE_JOBS.map((job) => job.id);
   for (const id of shardJobs) {
     assert.deepEqual(
-      RELEASE[id]!.steps.filter((each) => isUpload(each) && !cleanSkips(each)).map(
-        (each) => each.with?.name,
-      ),
+      RELEASE[id]!.steps.filter(
+        (each) => isUpload(each) && !cleanSkips(each) && !retries(each),
+      ).map((each) => each.with?.name),
       ['verdict-quality-release-${{ matrix.shard }}'],
       `${id}: a clean shard's one artifact`,
     );
@@ -703,7 +706,9 @@ test("a release run whose every shard is clean, and an inventory run however its
   const inventoryJobs = ['inventory-1', 'inventory-2', 'inventory-3'];
   for (const id of inventoryJobs) {
     assert.deepEqual(
-      INVENTORY[id]!.steps.filter(isUpload).map((each) => each.with?.name),
+      INVENTORY[id]!.steps.filter((each) => isUpload(each) && !retries(each)).map(
+        (each) => each.with?.name,
+      ),
       ['verdict-inventory-${{ matrix.shard }}'],
       `${id}: a shard's one artifact`,
     );
