@@ -563,8 +563,9 @@ type Take = { readonly moved: false; readonly findings: Finding[] } | { readonly
  * shard 639).
  *
  * Two clips are compared only when the page's scroll, and that of every
- * ancestor of the stop, read the same before the first, between them, and
- * after the second. One that moved is waited for and shot again, TAKES
+ * ancestor of the stop, held still while each was shot, and the page was in
+ * the same place for both, or the blur alone moved it: focus puts it back
+ * just where it was. One that moved is waited for and shot again, TAKES
  * times at most: a stop on a page that never rests is unresolved, and
  * fails, whatever its clips show.
  *
@@ -601,6 +602,19 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
       (path) => (document.querySelector(path) as HTMLElement | null)?.focus(),
       active.path,
     );
+  /** The stop's `scroll` (Stop, probe.ts) now, read before the blur it sets off, if any. */
+  const scrollOf = (blur = false) =>
+    page.evaluate(
+      ([path, off]) => {
+        const scroll = [scrollX, scrollY];
+        for (let up = document.querySelector(path)?.parentElement; up; up = up.parentElement)
+          scroll.push(up.scrollLeft, up.scrollTop);
+        if (off) (document.activeElement as HTMLElement | null)?.blur();
+        return scroll;
+      },
+      [active.path, blur] as const,
+    );
+  const same = (one: readonly number[], other: readonly number[]) => String(one) === String(other);
   /** One pair of clips, shot where the page is, and what they show. */
   const shoot = async (cover: string | null): Promise<Take> => {
     const found = (findings: Finding[]): Take => ({ moved: false, findings });
@@ -619,19 +633,21 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
     await frames(page);
     const shot = () => page.screenshot({ clip, animations: 'disabled', caret: 'hide' });
     const focused = decodePng(await shot());
-    // Where the page is between the clips, read as the blur is set off: Stop's `scroll`.
-    const between = await page.evaluate((path) => {
-      const scroll = [scrollX, scrollY];
-      for (let up = document.querySelector(path)?.parentElement; up; up = up.parentElement)
-        scroll.push(up.scrollLeft, up.scrollTop);
-      (document.activeElement as HTMLElement | null)?.blur();
-      return scroll;
-    }, active.path);
+    // Where the page is once each clip is about to change or be shot: Stop's `scroll`.
+    const on = await scrollOf(true);
     await frames(page);
+    const off = await scrollOf();
     const blurred = decodePng(await shot());
     const after = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
-    if ([stop, after].some((read) => read && String(read.scroll) !== String(between)))
+    if ((stop && !same(stop.scroll, on)) || (after && !same(after.scroll, off)))
       return { moved: true };
+    if (after && !same(on, off)) {
+      // Still under each clip, in two places. That's the blur's doing, as where a list folds
+      // once focus leaves it, only if focus puts the page back just where it was.
+      await refocus();
+      await frames(page);
+      if (!same(await scrollOf(), on)) return { moved: true };
+    }
     // Shown only while it has focus, such as a skip link that leaves the viewport on blur: its
     // showing is the change, and focus stays off it. That's so only when the stop itself moved
     // or was clipped away, its own visibility and opacity intact, while what holds it stays
