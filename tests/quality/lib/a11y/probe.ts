@@ -93,6 +93,8 @@ export interface Stop {
    */
   readonly ownVisible: boolean;
   readonly focused: boolean;
+  /** The page's scroll, then each ancestor's, innermost first: [left, top] each, flat. */
+  readonly scroll: readonly number[];
 }
 
 export type ProbeRequest =
@@ -865,6 +867,9 @@ function probe(request: ProbeRequest): unknown {
         skipped = getComputedStyle(up).contentVisibility === 'hidden';
       const check = (el as HTMLElement).checkVisibility?.bind(el as HTMLElement);
       if (!skipped && check && check() && !check({ contentVisibilityAuto: true })) skipped = true;
+      const scroll = [scrollX, scrollY];
+      for (let up = el.parentElement; up; up = up.parentElement)
+        scroll.push(up.scrollLeft, up.scrollTop);
       return {
         box: boxOf(el),
         ...(fragments.length > 1 ? { fragments } : {}),
@@ -886,6 +891,7 @@ function probe(request: ProbeRequest): unknown {
         holderBox,
         ownVisible: own.visibility === 'visible' && Number(own.opacity) > 0 && !skipped,
         focused: doc.activeElement === el,
+        scroll,
       } satisfies Stop;
     }
     case 'named': {
