@@ -538,16 +538,41 @@ export function ringFindings(
   ];
 }
 
+/** How many times the focus check shoots a stop's two clips before a page that moves under them leaves it unresolved. */
+const TAKES = 3;
+/** The longest the focus check waits for the page's scroll to come to rest before it shoots again. */
+const STILL_LIMIT_MS = 5_000;
+
+/** A stop's findings from its clips, or why there are none to go by: how the page moved it. */
+type Take = { readonly findings: Finding[] } | { readonly moved: string };
+/** The page moved between a stop's clips, or never came to rest. */
+const SCROLLS =
+  "the page still scrolls under it, so its clips, with focus and without, aren't of the same place";
+/** The page moved a stop the walk read in view out of it. */
+const CARRIED_OFF = 'the page scrolled it out of the viewport before its clips were shot';
+
 /**
  * The focus check on the stop that has focus. It leaves focus where it
- * found it. A stuck header or dock over its ring is scrolled clear first
- * (covers.ts), since the clip would diff the cover; whether the cover hides
- * it from a visitor where Tab left it is the occlusion check's, which reads
- * the stop before this runs. One the page can't scroll it clear of, such
- * as a sticky head under a control at the very top, or a full-height rail
- * beside it, is part of what a visitor sees round the ring, so the ring is
- * measured where it is; one the scroll took out of view is unresolved, and
- * fails as such. The page goes back where Tab left it afterwards.
+ * found it. The ring is measured where Tab left it, as a visitor sees it.
+ * Only one that fails there, with a stuck header or dock over it
+ * (covers.ts), is scrolled clear and measured again, since the clip
+ * diffed the cover; whether the cover hides it from a visitor is the
+ * occlusion check's, which reads the stop before this runs. One the page
+ * can't scroll it clear of, such as a sticky head under a control at the
+ * very top, or a full-height rail beside it, is part of what a visitor sees
+ * round the ring, so what it measured where it was stands; one the scroll
+ * took out of view is unresolved, and fails as such. The page goes back
+ * where Tab left it afterwards, and the check waits for it to rest there:
+ * a page can answer a scroll that isn't a visitor's with one of its own, as
+ * a snap does, and would glide on under the walk's next stop (1.0.2-rc.3
+ * shard 639).
+ *
+ * Two clips are compared only when the page's scroll, the stop's own, and
+ * that of every ancestor of it, held still while each was shot, and the page
+ * was in the same place for both, or the blur alone moved it: focus puts it
+ * back just where it was. One that moved is waited for and shot again, TAKES
+ * times at most: a stop on a page that never rests, or that carries it out
+ * of the viewport, is unresolved, and fails, whatever its clips show.
  *
  * A stop the blur hides while what holds it stays shown, one that shows
  * only while it has focus, is its own indicator: it isn't refocused, which
@@ -573,28 +598,57 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
       actual: `unresolved: ${actual}`,
     },
   ];
-  // Where Tab left the page, which it goes back to however the check scrolled it.
-  const at = await page.evaluate(() => [scrollX, scrollY] as const);
-  const clearance = await clearOfStuckCovers(page, page.locator(active.path).first(), margin);
-  try {
-    // Scrolled clear, the stop is somewhere else in the viewport.
+  const refocus = () =>
+    page.evaluate(
+      (path) => (document.querySelector(path) as HTMLElement | null)?.focus(),
+      active.path,
+    );
+  /** The stop's `scroll` (Stop, probe.ts) now, read before the blur it sets off, if any. */
+  const scrollOf = (blur = false) =>
+    page.evaluate(
+      ([path, off]) => {
+        const scroll = [scrollX, scrollY];
+        for (let up = document.querySelector(path); up; up = up.parentElement)
+          scroll.push(up.scrollLeft, up.scrollTop);
+        if (off) (document.activeElement as HTMLElement | null)?.blur();
+        return scroll;
+      },
+      [active.path, blur] as const,
+    );
+  const same = (one: readonly number[], other: readonly number[]) => String(one) === String(other);
+  /** One pair of clips, shot where the page is, and what they show. */
+  const shoot = async (cover: string | null): Promise<Take> => {
+    const found = (findings: Finding[]): Take => ({ findings });
     const stop = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
     const box = stop?.box ?? active.box;
     const clip = clipAround(box, margin, viewport);
     if (!clip) {
-      return clearance.scrolled
-        ? unresolved(
-            `scrolling it clear of ${clearance.found}, fixed or sticky, took it out of the viewport`,
+      return cover
+        ? found(
+            unresolved(
+              `scrolling it clear of ${cover}, fixed or sticky, took it out of the viewport`,
+            ),
           )
-        : [];
+        : { moved: CARRIED_OFF };
     }
     await frames(page);
     const shot = () => page.screenshot({ clip, animations: 'disabled', caret: 'hide' });
     const focused = decodePng(await shot());
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    // Where the page is once each clip is about to change or be shot: Stop's `scroll`.
+    const on = await scrollOf(true);
     await frames(page);
+    const off = await scrollOf();
     const blurred = decodePng(await shot());
     const after = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
+    if ((stop && !same(stop.scroll, on)) || (after && !same(after.scroll, off)))
+      return { moved: SCROLLS };
+    if (after && !same(on, off)) {
+      // Still under each clip, in two places. That's the blur's doing, as where a list folds
+      // once focus leaves it, only if focus puts the page back just where it was.
+      await refocus();
+      await frames(page);
+      if (!same(await scrollOf(), on)) return { moved: SCROLLS };
+    }
     // Shown only while it has focus, such as a skip link that leaves the viewport on blur: its
     // showing is the change, and focus stays off it. That's so only when the stop itself moved
     // or was clipped away, its own visibility and opacity intact, while what holds it stays
@@ -624,20 +678,21 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
         held.y < viewport.height,
       );
       if (after && !after.ownVisible) {
-        return unresolved(
-          'the blur hid it by its own visibility, opacity, or a skipped content-visibility, so the clips show it appearing, not its ring',
+        return found(
+          unresolved(
+            'the blur hid it by its own visibility, opacity, or a skipped content-visibility, so the clips show it appearing, not its ring',
+          ),
         );
       }
-      return after && !after.holderShown && !grew
-        ? unresolved(
-            'the blur hid it with what holds it, so the clips show that opening, not its ring',
-          )
-        : [];
+      return found(
+        after && !after.holderShown && !grew
+          ? unresolved(
+              'the blur hid it with what holds it, so the clips show that opening, not its ring',
+            )
+          : [],
+      );
     }
-    await page.evaluate(
-      (path) => (document.querySelector(path) as HTMLElement | null)?.focus(),
-      active.path,
-    );
+    await refocus();
     const back = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
     const findings: Finding[] = ringFindings(
       focused,
@@ -655,11 +710,30 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
         ...unresolved("focus didn't come back to it after the blur, so the walk lost its place"),
       );
     }
-    return findings;
-  } finally {
-    await page.evaluate(([x, y]) => scrollTo({ left: x, top: y, behavior: 'instant' }), at);
-    await frames(page);
-  }
+    return found(findings);
+  };
+  const rests = () => restingFocus(page, { box: false, limit: STILL_LIMIT_MS });
+  /** The same once the page rests, shot again while it moves, or how it still does. */
+  const measure = async (cover: string | null = null): Promise<Take> => {
+    let taken = await shoot(cover);
+    for (let take = 1; take < TAKES && 'moved' in taken; take++) {
+      await refocus();
+      if (!(await rests())) return { moved: SCROLLS };
+      taken = await shoot(cover);
+    }
+    return taken;
+  };
+  const there = await measure();
+  if ('moved' in there) return unresolved(there.moved);
+  if (there.findings.length === 0) return [];
+  // Where Tab left the page, at rest, which it goes back to however the check scrolls it now.
+  const at = await page.evaluate(() => [scrollX, scrollY] as const);
+  const clearance = await clearOfStuckCovers(page, page.locator(active.path).first(), margin);
+  if (!clearance.scrolled) return there.findings;
+  const clear = await measure(clearance.found);
+  await page.evaluate(([x, y]) => scrollTo({ left: x, top: y, behavior: 'instant' }), at);
+  if (!(await rests())) return unresolved(SCROLLS);
+  return 'moved' in clear ? unresolved(clear.moved) : clear.findings;
 }
 
 export interface KeyboardOptions {
@@ -758,7 +832,7 @@ export const REST_LIMIT_MS = 2_000;
 
 /**
  * Waits, after a Tab whose stop reads hidden or out of view, until the focused element's box and
- * the scroll of the page and of every ancestor of it that scrolls have read the same for `hold`
+ * the scroll of the page, of it and of every ancestor of it that scrolls have read the same for `hold`
  * ms, polled every `poll` ms from here, up to `limit`. A smooth scroll-into-view, or a glide a
  * page drives itself, can stall on a loaded runner for longer than the walk's settle window and
  * go on to show the control. Polled from here, as scriptlessSettle() is, so it holds on a page
@@ -767,22 +841,23 @@ export const REST_LIMIT_MS = 2_000;
  */
 export async function restingFocus(
   page: Page,
-  { poll = SETTLE_POLL_MS, hold = REST_HOLD_MS, limit = REST_LIMIT_MS } = {},
+  { poll = SETTLE_POLL_MS, hold = REST_HOLD_MS, limit = REST_LIMIT_MS, box = true } = {},
 ): Promise<boolean> {
   const start = Date.now();
   let last: string | null = null;
   let since = start;
   for (;;) {
-    const read = await page.evaluate(() => {
+    const read = await page.evaluate((withBox) => {
       const focused = document.activeElement;
       const scroll: number[] = [scrollX, scrollY];
-      for (let at = focused?.parentElement ?? null; at; at = at.parentElement) {
+      for (let at = focused; at; at = at.parentElement) {
         if (at.scrollWidth > at.clientWidth || at.scrollHeight > at.clientHeight)
           scroll.push(at.scrollLeft, at.scrollTop);
       }
-      const box = focused && focused !== document.body ? focused.getBoundingClientRect() : null;
+      const box =
+        withBox && focused && focused !== document.body ? focused.getBoundingClientRect() : null;
       return JSON.stringify([scroll, box ? [box.x, box.y, box.width, box.height] : null]);
-    });
+    }, box);
     const now = Date.now();
     if (read !== last) {
       last = read;
