@@ -1972,6 +1972,58 @@ const movedUnder =
     return focus(page);
   };
 
+/** The focus check, with the page scrolled the link off it for good just before its box is read. */
+const carriedOff = (page: Page): Promise<Finding[]> => {
+  const evaluate = page.evaluate.bind(page) as (...given: unknown[]) => Promise<unknown>;
+  let gone = false;
+  page.evaluate = (async (...given: unknown[]) => {
+    if (!gone && typeof given[0] === 'string' && given[0].includes('"kind":"stop"')) {
+      gone = true;
+      await evaluate(() => scrollTo(0, 2000));
+    }
+    return evaluate(...given);
+  }) as typeof page.evaluate;
+  return focus(page);
+};
+/** A box of text that takes focus and scrolls, with a faint 1px ring. */
+const SCROLLS_ITSELF = built(
+  'A box that scrolls',
+  '#box { height: 120px; width: 400px; overflow: auto; color: #222; } #box:focus-visible { outline: 1px solid #ccc; }',
+  `<div id="box" tabindex="0" role="region" aria-label="A long text">${'<p>A line of the long text.</p>'.repeat(30)}</div>`,
+);
+/** The focus check, with that box's own text scrolled 33px on, once, as its second clip is asked for. */
+const scrolledWithin = (page: Page): Promise<Finding[]> => {
+  const shot = page.screenshot.bind(page);
+  let asked = 0;
+  page.screenshot = async (options) => {
+    if (++asked === 2) await page.evaluate(() => document.getElementById('box')!.scrollTo(0, 33));
+    return shot(options);
+  };
+  return focus(page);
+};
+/**
+ * A link with a whole ring, its top under a stuck panel where focus brings it, so the check scrolls
+ * it clear; put back where it was, the page scrolls to and fro from then on.
+ */
+const RESTLESS_AFTER = built(
+  'A page that won\u2019t settle again',
+  'h1 { margin: 0; } body { margin: 0; } main { height: 3000px; padding-top: 48px; } .panel { position: sticky; top: 48px; z-index: 2; height: 60px; background: #ddd; } #under { position: absolute; top: 510px; left: 50px; width: 600px; height: 40px; color: #222; }',
+  `<div class="panel">A stuck panel</div><a id="under" href="#under">A link under it</a>
+  <script>
+    document.getElementById('under').addEventListener('focus', () => scrollTo(0, 400), { once: true });
+    let cleared = false;
+    addEventListener('scroll', () => {
+      if (scrollY > 300 && scrollY < 400) cleared = true;
+      else if (cleared && scrollY === 400) {
+        cleared = null;
+        let at = 0;
+        const step = () => { at = (at + 1) % 120; scrollTo(0, 400 + (at < 60 ? at : 120 - at)); requestAnimationFrame(step); };
+        step();
+      }
+    });
+  </script>`,
+);
+
 /** contrast-stuck.html with text at 1.00:1 the header covers until the sampler scrolls it clear. */
 const STUCK_FAINT_UNDER = withFixture(
   'contrast-stuck.html',
@@ -2546,6 +2598,33 @@ export const A11Y_CASES: readonly MetaCase[] = [
     LONG('1px solid #ccc'),
     /^focus contrast: 0 of \d+ changed pixels/,
     onePerStop(movedUnder(2), ['#long']),
+  ),
+  // A stop the page carries out of the viewport before its clips isn't passed unmeasured, one that
+  // scrolls its own text under them is shot again, and a page that won't settle once the check has
+  // put it back leaves the stop unresolved.
+  builtCase(
+    'carried-off',
+    'focus',
+    'a page of its own: a link with a 2px ring, which the page scrolls out of view as it is read',
+    LONG('2px solid #222'),
+    /^focus visible: unresolved: the page scrolled it out of the viewport/,
+    onePerStop(carriedOff, ['#long']),
+  ),
+  builtCase(
+    'scrolls-itself',
+    'focus',
+    'a page of its own: a focusable box with a faint 1px ring, whose own text scrolls between its clips',
+    SCROLLS_ITSELF,
+    /^focus contrast: 0 of \d+ changed pixels/,
+    onePerStop(scrolledWithin, ['#box']),
+  ),
+  builtCase(
+    'restless-after',
+    'focus',
+    'a page of its own: a link scrolled clear of a stuck panel, on a page that never rests once put back',
+    RESTLESS_AFTER,
+    /^focus visible: unresolved: the page still scrolls/,
+    onePerStop(focus, ['#under']),
   ),
   // A full-height rail beside a link leaves no room to scroll it clear: its faint ring is
   // measured where it is, and fails, never passing out of the shot.
