@@ -630,6 +630,7 @@ test('rc-preflight reads only, holds no secret, reads no cache, keeps shard repo
     [
       ...PREFLIGHT_QUALITY.flatMap(() => [
         'verdict-quality-preflight-${{ matrix.shard }}',
+        'verdict-quality-preflight-retry-${{ matrix.shard }}',
         'reports-quality-preflight-${{ matrix.shard }}',
       ]),
       'reports-quality-preflight-verdict',
@@ -902,8 +903,8 @@ test("each release, preflight and inventory shard packs its verdict files after 
           steps
             .filter((s) => /^actions\/upload-artifact@/.test(s.uses ?? ''))
             .map((s) => s.with.name),
-          [`${name}\${{ matrix.shard }}`],
-          `${id} uploads its verdict files alone`,
+          [`${name}\${{ matrix.shard }}`, `${name}retry-\${{ matrix.shard }}`],
+          `${id} uploads its verdict files alone, and again only when that fails`,
         );
         continue;
       }

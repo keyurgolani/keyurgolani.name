@@ -462,11 +462,26 @@ jobs:
         id: pack
         if: ${{ always() && steps.scrub.outcome == 'success' }}
         run: node ci/release/shard-verdict.mjs pack reports "$RUNNER_TEMP/verdict"
+      # Storage can refuse an upload ("The server is busy" failed shard 633 of v1.0.2-rc.2, its
+      # every test passed), and a candidate can't re-run a shard. So a failed upload is tried once
+      # more, under a name of its own, since the failed one may still hold its name. The second
+      # isn't quiet: when it fails too, so does the shard. Were both to land, the merge refuses
+      # the shard as reported twice.
       - name: Upload the verdict files
+        id: verdict-upload
         if: ${{ always() && steps.pack.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verdict-quality-release-${{ matrix.shard }}
+          path: ${{ runner.temp }}/verdict/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the verdict files again
+        if: ${{ always() && steps.verdict-upload.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verdict-quality-release-retry-${{ matrix.shard }}
           path: ${{ runner.temp }}/verdict/
           if-no-files-found: ignore
           retention-days: 7
@@ -536,11 +551,26 @@ jobs:
         id: pack
         if: ${{ always() && steps.scrub.outcome == 'success' }}
         run: node ci/release/shard-verdict.mjs pack reports "$RUNNER_TEMP/verdict"
+      # Storage can refuse an upload ("The server is busy" failed shard 633 of v1.0.2-rc.2, its
+      # every test passed), and a candidate can't re-run a shard. So a failed upload is tried once
+      # more, under a name of its own, since the failed one may still hold its name. The second
+      # isn't quiet: when it fails too, so does the shard. Were both to land, the merge refuses
+      # the shard as reported twice.
       - name: Upload the verdict files
+        id: verdict-upload
         if: ${{ always() && steps.pack.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verdict-quality-release-${{ matrix.shard }}
+          path: ${{ runner.temp }}/verdict/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the verdict files again
+        if: ${{ always() && steps.verdict-upload.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verdict-quality-release-retry-${{ matrix.shard }}
           path: ${{ runner.temp }}/verdict/
           if-no-files-found: ignore
           retention-days: 7
@@ -607,11 +637,26 @@ jobs:
         id: pack
         if: ${{ always() && steps.scrub.outcome == 'success' }}
         run: node ci/release/shard-verdict.mjs pack reports "$RUNNER_TEMP/verdict"
+      # Storage can refuse an upload ("The server is busy" failed shard 633 of v1.0.2-rc.2, its
+      # every test passed), and a candidate can't re-run a shard. So a failed upload is tried once
+      # more, under a name of its own, since the failed one may still hold its name. The second
+      # isn't quiet: when it fails too, so does the shard. Were both to land, the merge refuses
+      # the shard as reported twice.
       - name: Upload the verdict files
+        id: verdict-upload
         if: ${{ always() && steps.pack.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verdict-quality-release-${{ matrix.shard }}
+          path: ${{ runner.temp }}/verdict/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the verdict files again
+        if: ${{ always() && steps.verdict-upload.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verdict-quality-release-retry-${{ matrix.shard }}
           path: ${{ runner.temp }}/verdict/
           if-no-files-found: ignore
           retention-days: 7
