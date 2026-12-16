@@ -1870,6 +1870,63 @@ const FOCUS_FAINT = withFixture(
   <script>document.getElementById('faint-lifted').addEventListener('focus', (event) => { const top = event.target.getBoundingClientRect().top + scrollY; scrollTo(0, top - 64 + 2); });</script>`,
 );
 
+/** focus-snap.html with both links' rings faint 1px ones, #ccc on white. */
+const SNAP_FAINT = withFixture(
+  'focus-snap.html',
+  '/* faint */',
+  'main a:focus-visible { outline: 1px solid #ccc; }',
+);
+/** focus-snap.html with the skip link in place all along, its whole ring over the edge of the panel below it: not its own indicator. */
+const SNAP_BESIDE = withFixture('focus-snap.html', 'top: -100px;', 'top: 10px;');
+/** focus-snap.html whose snap waits for focus to come back to a link, which the check gives it once both clips are shot. */
+const SNAP_LATE = withFixture(
+  'focus-snap.html',
+  'const PAUSE = 60;',
+  `const PAUSE = 1e6;
+  addEventListener('focusin', () => { if (!gliding && !SCENES.includes(scrollY)) glide(0); });`,
+);
+/** The focus check on the page's first two stops, with a finding if it leaves the page scrolling. */
+const leftAtRest = async (page: Page): Promise<Finding[]> => {
+  const findings = (await keyboardFindings(page, { focus: true, pressCeiling: 2 })).filter(
+    (each) => each.gate === 'focus',
+  );
+  const left = await page.evaluate(() => scrollY);
+  await frames(page, 300);
+  const now = await page.evaluate(() => scrollY);
+  return now === left
+    ? findings
+    : [...findings, { gate: 'meta', rule: 'gliding', actual: `left at ${left}, then at ${now}` }];
+};
+/** The focus check on the page's first stop alone, with a finding if the check scrolled the page. */
+const firstUnscrolled = async (page: Page): Promise<Finding[]> => {
+  await page.evaluate(() => {
+    document.documentElement.dataset.scrolls = '0';
+    addEventListener('scroll', () => {
+      const { dataset } = document.documentElement;
+      dataset.scrolls = String(Number(dataset.scrolls) + 1);
+    });
+  });
+  const findings = (await keyboardFindings(page, { focus: true, pressCeiling: 1 })).filter(
+    (each) => each.gate === 'focus',
+  );
+  await frames(page, 100);
+  const scrolls = await page.evaluate(() => Number(document.documentElement.dataset.scrolls));
+  return scrolls === 0
+    ? findings
+    : [...findings, { gate: 'meta', rule: 'scrolled', actual: `the check scrolled the page` }];
+};
+
+/**
+ * A page that never comes to rest: from its link's focus on it scrolls to and fro, a pixel a
+ * frame, so no two clips are of the same page, whatever its whole 2px ring is.
+ */
+const NEVER_RESTS = built(
+  'A page that never rests',
+  'main { height: 3000px; padding-top: 12rem; } a { display: inline-block; padding: 0.5rem 2rem; }',
+  `<p><a id="adrift" href="#adrift">A link adrift</a></p>
+  <script>document.getElementById('adrift').addEventListener('focus', () => { let at = 0; const step = () => { at = (at + 1) % 120; scrollTo(0, at < 60 ? at : 120 - at); requestAnimationFrame(step); }; step(); }, { once: true });</script>`,
+);
+
 /** contrast-stuck.html with text at 1.00:1 the header covers until the sampler scrolls it clear. */
 const STUCK_FAINT_UNDER = withFixture(
   'contrast-stuck.html',
@@ -2371,6 +2428,41 @@ export const A11Y_CASES: readonly MetaCase[] = [
     FOCUS_FAINT,
     /^focus contrast: /,
     onePerStop(focus, ['#faint-visible', '#faint-lifted', '#faint-turned']),
+  ),
+  // A page that answers the check's own scroll with a glide, as a snap does (1.0.2-rc.3 shard
+  // 639), is measured once it's at rest: a whole ring the glide was under passes, a faint one
+  // still fails, and on a page that never rests no ring is judged: the stop is unresolved. A
+  // stop that passes where Tab left it, a cover beside it or not, scrolls nothing, and one the
+  // check did scroll for leaves the page at rest for the walk's next stop.
+  goodFile('snap', 'focus-snap.html', 'focus', focus),
+  goodFile('snap-unscrolled', 'focus-snap.html', 'focus', firstUnscrolled),
+  {
+    ...goodFile('snap-beside-unscrolled', 'focus-snap.html', 'focus', firstUnscrolled),
+    input:
+      'tests/quality/fixtures/a11y/focus-snap.html, whose skip link stays in view without focus',
+    run: () => onPage(SNAP_BESIDE, firstUnscrolled),
+  },
+  {
+    ...goodFile('snap-left-at-rest', 'focus-snap.html', 'focus', leftAtRest),
+    input:
+      'tests/quality/fixtures/a11y/focus-snap.html, whose snap waits for focus to come back to the link',
+    run: () => onPage(SNAP_LATE, leftAtRest),
+  },
+  builtCase(
+    'snap-faint',
+    'focus',
+    'tests/quality/fixtures/a11y/focus-snap.html, whose two links have a 1px ring, #ccc on white',
+    SNAP_FAINT,
+    /^focus contrast: 0 of \d+ changed pixels/,
+    onePerStop(focus, ['#lifted', '#next']),
+  ),
+  builtCase(
+    'never-rests',
+    'focus',
+    'a page of its own: a link with a 2px ring, on a page that scrolls to and fro from its focus on',
+    NEVER_RESTS,
+    /^focus visible: unresolved: the page still scrolls/,
+    onePerStop(focus, ['#adrift']),
   ),
   // A full-height rail beside a link leaves no room to scroll it clear: its faint ring is
   // measured where it is, and fails, never passing out of the shot.
