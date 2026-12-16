@@ -93,7 +93,7 @@ export interface Stop {
    */
   readonly ownVisible: boolean;
   readonly focused: boolean;
-  /** The page's scroll, then each ancestor's, innermost first: [left, top] each, flat. */
+  /** The page's scroll, then its own and each ancestor's, innermost first: [left, top] each, flat. */
   readonly scroll: readonly number[];
 }
 
@@ -868,7 +868,7 @@ function probe(request: ProbeRequest): unknown {
       const check = (el as HTMLElement).checkVisibility?.bind(el as HTMLElement);
       if (!skipped && check && check() && !check({ contentVisibilityAuto: true })) skipped = true;
       const scroll = [scrollX, scrollY];
-      for (let up = el.parentElement; up; up = up.parentElement)
+      for (let up: Element | null = el; up; up = up.parentElement)
         scroll.push(up.scrollLeft, up.scrollTop);
       return {
         box: boxOf(el),
