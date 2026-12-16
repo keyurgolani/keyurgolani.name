@@ -2,11 +2,13 @@
 // finally failed. A test that passed on retry is a flake, not a failure, so
 // it gets none. Runs only under ci/run.mjs (`pnpm ci:browser`), which sets
 // the gate and the local command. Before that, under any run, each motion
-// stall rerun gets a warning and the job summary its count (stall-reruns.mjs).
+// stall rerun gets a warning and the job summary its count (stall-reruns.mjs),
+// and each view-transition drop rerun a warning (transition-drops.mjs).
 import path from 'node:path';
 import type { FullConfig, Reporter, Suite, TestCase } from '@playwright/test/reporter';
 import { currentGate, REPO_ROOT, reportsDir, writeFailureRecord } from '../../ci/lib/reports.mjs';
 import { reportStallReruns } from './stall-reruns.mjs';
+import { reportTransitionDrops } from './transition-drops.mjs';
 
 // Playwright colors its messages; records hold plain text.
 const ANSI = /\u001b\[[0-9;]*m/g;
@@ -38,6 +40,12 @@ export default class FailureRecordReporter implements Reporter {
       reportStallReruns(this.suite.allTests());
     } catch (error) {
       console.log(`warning: the stall reruns weren't reported: ${(error as Error).message}`);
+    }
+    // Every view transition a round trip reran for the browser's drop, the same way (#317).
+    try {
+      reportTransitionDrops(this.suite.allTests());
+    } catch (error) {
+      console.log(`warning: the drop reruns weren't reported: ${(error as Error).message}`);
     }
     const gate = currentGate();
     if (!gate) return;

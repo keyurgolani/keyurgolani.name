@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A page that glides on after a scroll, known-good</title>
+    <!--
+      Rings that pass, on a page that answers a scroll with one of its own, as Horizontal Cinema's
+      pin does (1.0.2-rc.3 shard 639). It has two scenes, at 0 and at 400: left between them, 60 ms
+      later its snap glides it on to the next one, the way it went, for 800 ms, whatever else
+      scrolls it meanwhile. A sticky panel lies at the edge of the skip link's clip, and over the
+      top of the next link's ring, which focus brings under it at 400. The check measures the skip
+      link where it is, and scrolls the page 11px to clear the other: the page glides on, and that
+      ring, and the last link's, are measured once it's at rest. Shot on the way, neither is where
+      its box was read. The known-bad case makes both faint 1px ones (a11y-cases.ts).
+    -->
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 Arial,
+          'Liberation Sans',
+          Helvetica,
+          sans-serif;
+        background: #fff;
+        color: #222;
+      }
+      .skip {
+        position: absolute;
+        top: -100px;
+        left: 50px;
+        z-index: 3;
+        box-sizing: border-box;
+        height: 35px;
+        padding: 5px 12px;
+        background: #222;
+        color: #fff;
+      }
+      .skip:focus {
+        top: 10px;
+      }
+      .panel {
+        position: sticky;
+        top: 48px;
+        z-index: 2;
+        height: 60px;
+        background: #ddd;
+      }
+      h1 {
+        margin: 0;
+      }
+      main {
+        height: 3000px;
+        padding-top: 48px;
+      }
+      .lifted,
+      .next {
+        position: absolute;
+        top: 510px;
+        left: 50px;
+        display: block;
+        width: 600px;
+        height: 40px;
+        color: #222;
+      }
+      .next {
+        top: 640px;
+      }
+      a:focus-visible {
+        outline: 2px solid #222;
+        outline-offset: 2px;
+      }
+      /* faint */
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#next">Skip to the link</a>
+    <main>
+      <div class="panel"><h1>Two scenes</h1></div>
+      <a class="lifted" id="lifted" href="#lifted">Under the panel</a>
+      <a class="next" id="next" href="#next">Next</a>
+    </main>
+    <script>
+      const SCENES = [0, 400];
+      const PAUSE = 60;
+      let rest = 0;
+      let timer;
+      let gliding = false;
+      const glide = (to) => {
+        gliding = true;
+        const from = scrollY;
+        const start = performance.now();
+        const step = () => {
+          const done = Math.min(1, (performance.now() - start) / 800);
+          scrollTo(0, from + (to - from) * done);
+          if (done < 1) return requestAnimationFrame(step);
+          rest = to;
+          gliding = false;
+        };
+        step();
+      };
+      addEventListener('scroll', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (gliding || SCENES.includes(scrollY)) return;
+          glide(scrollY > rest ? 400 : 0);
+        }, PAUSE);
+      });
+      // Focus brings the link to the second scene once, the top of its ring under the panel.
+      document.getElementById('lifted').addEventListener(
+        'focus',
+        () => {
+          rest = 400;
+          scrollTo(0, 400);
+        },
+        { once: true },
+      );
+    </script>
+  </body>
+</html>

@@ -1,7 +1,9 @@
 import { contractFixture } from '../../packages/variant-contract/src/node/fixtures';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
+import { withDropRerun } from '../harness/transition-drop';
 import { appFor } from './flux-shared';
+import { freshPage, pourBothWays, seen, stillCrossfade, watch } from './flux-wipe-watch';
 
 // Flux's wipe between home and a work's own page (FX-M5), the first browser
 // proof of K-4 (a)'s cross-document view transitions: following a link from
@@ -25,182 +27,22 @@ test.use({
   appOptions: appFor(contractFixture('complete')),
 });
 
-interface Seen {
-  readonly has: boolean;
-  /** Whether the page left was under the first ink when it went (data-fx-wipe, at pageswap). */
-  readonly covered?: string | null;
-  /** Whether the transition that revealed this page has finished. */
-  readonly done?: boolean;
-  readonly anims?: readonly {
-    readonly pseudo: string;
-    readonly name: string;
-    readonly props: readonly string[];
-  }[];
-}
-
-/** Records, on each page the tab reveals, its view transition and the animations it runs. */
-async function watch(page: Page) {
-  await page.addInitScript(() => {
-    const seen: { has: boolean; covered?: string | null; done?: boolean; anims?: unknown[] } = {
-      has: false,
-      covered: sessionStorage.getItem('fx-covered'),
-    };
-    (window as unknown as { __fxSeen: typeof seen }).__fxSeen = seen;
-    // Each page's swap and reveal, for a failure to say what the browser did.
-    const note = (what: string) =>
-      sessionStorage.setItem(
-        'fx-log',
-        `${sessionStorage.getItem('fx-log') ?? ''}${Date.now() % 100_000} ${location.pathname} ${what}; `,
-      );
-    addEventListener('click', () => note('press'), true);
-    (
-      window as unknown as {
-        navigation: {
-          addEventListener(
-            type: 'navigate',
-            listener: (
-              event: Event & { navigationType: string; destination: { sameDocument: boolean } },
-            ) => void,
-          ): void;
-        };
-      }
-    ).navigation.addEventListener('navigate', (event) => {
-      if (!event.destination.sameDocument) note(`navigate ${event.navigationType}`);
-    });
-    // Whether this document has opted in to cross-document transitions yet.
-    const optedIn = () =>
-      [...document.styleSheets].some((sheet) => {
-        try {
-          return [...sheet.cssRules].some((rule) => rule.cssText.startsWith('@view-transition'));
-        } catch {
-          return false;
-        }
-      });
-    addEventListener('pageswap', (event) => {
-      const swap = event as Event & {
-        viewTransition?: ViewTransition | null;
-        activation?: { navigationType?: string } | null;
-      };
-      note(
-        `pageswap ${swap.activation === null ? 'null' : (swap.activation?.navigationType ?? 'undefined')} vt=${Boolean(swap.viewTransition)} wipe=${document.querySelector<HTMLElement>('.fx')?.dataset.fxWipe ?? 'none'}`,
-      );
-      swap.viewTransition?.ready.catch((error: Error) =>
-        note(`old ready rejected ${error.name}: ${error.message}`),
-      );
-      const curtain = document.querySelector('.fx-wipe');
-      const covered =
-        document.querySelector<HTMLElement>('.fx')?.dataset.fxWipe === 'pour' &&
-        curtain !== null &&
-        getComputedStyle(curtain).clipPath === 'ellipse(140% 140% at 50% 100%)';
-      sessionStorage.setItem('fx-covered', String(covered));
-    });
-    addEventListener('pagereveal', (event) => {
-      const transition = (event as Event & { viewTransition?: ViewTransition | null })
-        .viewTransition;
-      note(
-        `pagereveal vt=${Boolean(transition)} optin=${optedIn()} hash=${location.hash} ready=${document.readyState}`,
-      );
-      if (!transition) return;
-      seen.has = true;
-      const end = () => {
-        seen.done = true;
-        note('finished');
-      };
-      transition.finished.then(end, end);
-      transition.ready.then(
-        () => {
-          seen.anims = document
-            .getAnimations()
-            .filter((animation) =>
-              (animation.effect as KeyframeEffect | null)?.pseudoElement?.startsWith(
-                '::view-transition',
-              ),
-            )
-            .map((animation) => {
-              const effect = animation.effect as KeyframeEffect;
-              const props = new Set(
-                effect
-                  .getKeyframes()
-                  .flatMap((frame) => Object.keys(frame))
-                  .filter(
-                    (key) => !['offset', 'computedOffset', 'easing', 'composite'].includes(key),
-                  ),
-              );
-              return {
-                pseudo: effect.pseudoElement,
-                name: (animation as CSSAnimation).animationName ?? '',
-                props: [...props],
-              };
-            });
-        },
-        () => (seen.anims = []),
-      );
-    });
-  });
-}
-
-const seen = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __fxSeen: Seen }).__fxSeen);
-
-/** Home, then a work's own page by the first link to one. */
-async function there(page: Page) {
-  await page.goto('/', { waitUntil: 'networkidle' });
-  await page.locator('main a[href*="/work/"]').first().click();
-  await page.waitForURL((url) => url.pathname.startsWith('/work/'));
-}
-
+// Each check that needs the transition runs its round trip through withDropRerun: when the browser
+// drops a transition the page never skipped (#317), once more from its first load in a fresh
+// context, annotated, and a drop on both runs fails (tests/harness/transition-drop.ts).
 test(
   'under no-preference the curtain pours its ink between home and a work, both ways',
   { annotation },
-  async ({ page }) => {
-    await watch(page);
-    await there(page);
-    await expect.poll(() => seen(page).then((s) => s.anims?.length ?? -1)).toBeGreaterThan(0);
-    let state = await seen(page);
-    expect(state.has).toBe(true);
-    const pour = (s: Seen) =>
-      s.anims?.find((each) => each.pseudo === '::view-transition-new(flux-wipe)');
-    const hold = (s: Seen) =>
-      s.anims?.find((each) => each.pseudo === '::view-transition-old(flux-wipe)');
-    expect(pour(state)?.name).toBe('flux-wipe-pour');
-    expect(pour(state)?.props).toContain('clipPath');
-    expect(hold(state)?.name).toBe('flux-wipe-hold');
-    // The link went at once (pour-first is off, POUR_FIRST): the page left was never under the
-    // ink before it went, and the ink plays and clears on the new page.
-    expect(state.covered).toBe('false');
-    // And back: the way on returns to the sheet that lists the work. Pressed once the arrival's
-    // transition is done: a press while it still runs gets no transition (the browser drops it),
-    // which isn't what this checks.
-    await expect.poll(() => seen(page).then((s) => s.done === true)).toBe(true);
-    await page.locator('.fx-case__back a').click();
-    await page.waitForURL((url) => url.pathname === '/');
-    await expect
-      .poll(() => seen(page).then((s) => s.anims?.length ?? -1))
-      .toBeGreaterThan(0)
-      .catch(async (error: Error) => {
-        const log = await page.evaluate(() => sessionStorage.getItem('fx-log'));
-        throw new Error(`${error.message}\nswaps and reveals: ${log}`);
-      });
-    state = await seen(page);
-    expect(pour(state)?.name).toBe('flux-wipe-pour');
-    expect(state.covered).toBe('false');
+  async ({ page, browser, app }) => {
+    await withDropRerun(page, pourBothWays, freshPage(browser, app.origin));
   },
 );
 
 test(
   'under reduced motion the transition is an opacity crossfade alone, the curtain still',
   { annotation },
-  async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await watch(page);
-    await there(page);
-    await expect.poll(() => seen(page).then((s) => s.anims !== undefined)).toBe(true);
-    const state = await seen(page);
-    expect(state.has).toBe(true);
-    expect(state.anims!.length).toBeGreaterThan(0);
-    expect(state.anims!.filter((each) => each.name === 'flux-wipe-pour')).toEqual([]);
-    for (const each of state.anims!)
-      expect(each.props, `${each.pseudo} ${each.name}`).toEqual(['opacity']);
+  async ({ page, browser, app }) => {
+    await withDropRerun(page, stillCrossfade, freshPage(browser, app.origin));
   },
 );
 

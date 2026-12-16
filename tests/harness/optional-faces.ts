@@ -37,9 +37,18 @@ function value(block: string, name: string): string | null {
   return found === undefined ? null : found.replace(/^"(.*)"$/, '$1');
 }
 
+/**
+ * The headers that put a request this module sends itself on a connection of its own, which closes,
+ * as the harness's request fixture does (#52). page.request and route.fetch() go through
+ * Playwright's shared agent, which keeps a socket alive until the server closes it idle, so a
+ * request could go out on one the server has just closed and fail with a socket hang up, as a
+ * quality cell's first request did (1.0.2-rc.2's shard 13).
+ */
+const OWN_CONNECTION = { connection: 'close' } as const;
+
 /** Every @font-face with font-display: optional in the stylesheets `route`'s HTML links. */
 export async function optionalFaces(page: Page, route = '/'): Promise<OptionalFace[]> {
-  const html = await (await page.request.get(route)).text();
+  const html = await (await page.request.get(route, { headers: OWN_CONNECTION })).text();
   const hrefs = [...html.matchAll(/<link\b[^>]*>/g)]
     .map(([tag]) => tag)
     .filter((tag) => /\brel="stylesheet"/.test(tag))
@@ -47,7 +56,7 @@ export async function optionalFaces(page: Page, route = '/'): Promise<OptionalFa
     .filter((href): href is string => href !== undefined);
   const faces: OptionalFace[] = [];
   for (const href of [...new Set(hrefs)]) {
-    const css = await (await page.request.get(href)).text();
+    const css = await (await page.request.get(href, { headers: OWN_CONNECTION })).text();
     for (const [, block] of css.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
       if (value(block!, 'font-display') !== 'optional') continue;
       const url = /url\("?([^")]+)"?\)/.exec(value(block!, 'src') ?? '')?.[1];
@@ -88,7 +97,9 @@ export async function pinFaces(
   await page.context().route(
     (url) => sheets.has(url.pathname),
     async (route) => {
-      const response = await route.fetch();
+      const response = await route.fetch({
+        headers: { ...(await route.request().allHeaders()), ...OWN_CONNECTION },
+      });
       const body = (await response.text()).replace(
         /font-display:\s*optional/g,
         'font-display: block',

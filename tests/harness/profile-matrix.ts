@@ -130,6 +130,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE'] as const;
 /** Every method a client can send a path, for the checks that compare two paths' answers. */
 const EVERY_METHOD = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'] as const;
+/**
+ * The experience-segment test's time for each request it sends (#316), so its budget follows its
+ * request count, which grows by 140 with each composition the registry gains. Over three times the
+ * 12.6 ms a request took on a loaded CI runner: PR #312's run 47462768744, where the test's trace
+ * shows 2,373 of its 2,388 requests sent when the default 30 s ran out, at 4.7 ms each in the server.
+ */
+const EXPERIENCE_REQUEST_MS = 40;
 
 /**
  * Studio paths in every spelling a request may use (#2): the pages the table
@@ -1221,6 +1228,15 @@ export function profileMatrix(profile: Profile, { secrets = [] }: MatrixOptions 
       expect(spellings.length, 'a segment for the fallback composition at least').toBeGreaterThan(
         0,
       );
+      const routes = listExperienceRoutes();
+      const markTargets = ['/no-such-page', '/no-such-page/work/tide-tables?view=all'];
+      const markMethods = ['GET', 'HEAD'] as const;
+      // Every spelling, and every segment with a trailing slash, to every method, each beside
+      // its counterpart, then each marked path beside its plain twin (#316).
+      const requests =
+        2 * (spellings.length + routes.length) * EVERY_METHOD.length +
+        2 * markTargets.length * markMethods.length;
+      test.setTimeout(Math.max(test.info().timeout, requests * EXPERIENCE_REQUEST_MS));
       for (const [target, unknown] of spellings) {
         for (const method of EVERY_METHOD) {
           const what = `${method} ${target}`;
@@ -1232,7 +1248,7 @@ export function profileMatrix(profile: Profile, { secrets = [] }: MatrixOptions 
           expect(await shape(response, target), what).toEqual(await shape(expected, unknown));
         }
       }
-      for (const { pattern } of listExperienceRoutes()) {
+      for (const { pattern } of routes) {
         const target = `${concrete(pattern)}/`;
         for (const method of EVERY_METHOD) {
           const what = `${method} ${target}`;
@@ -1248,8 +1264,8 @@ export function profileMatrix(profile: Profile, { secrets = [] }: MatrixOptions 
       // further than proxy.ts: a path no route matches is still the global
       // 404 page, not a segment's.
       const mark = { 'x-portfolio-experience': 'fallback' };
-      for (const target of ['/no-such-page', '/no-such-page/work/tide-tables?view=all']) {
-        for (const method of ['GET', 'HEAD'] as const) {
+      for (const target of markTargets) {
+        for (const method of markMethods) {
           const what = `${method} ${target} with a mark of the client's`;
           const options = { method, maxRedirects: 0 };
           const marked = await request.fetch(target, { ...options, headers: mark });

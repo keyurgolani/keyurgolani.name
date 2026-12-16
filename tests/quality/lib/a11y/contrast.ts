@@ -170,10 +170,12 @@ export const HOLDS = /^(?:transform|translate|rotate|scale|cssOffset|offset[A-Z]
  * scroll-driven one still changing at the limit, or a scroll-driven one at
  * rest whose values its inline pin can't hold for the shots; or the wait
  * itself failing (the element detached, its context gone), which fails
- * closed: a node the wait couldn't see come to rest is never sampled.
+ * closed: a node the wait couldn't see come to rest is never sampled. A
+ * wait that got no frame of its own before the limit never looked, so it
+ * names nothing (`unlooked`): its caller waits again (1.0.2-rc.2 shard 318).
  */
 export type Motion = {
-  readonly kind: 'infinite' | 'running' | 'scrolling' | 'unholdable' | 'failed';
+  readonly kind: 'infinite' | 'running' | 'scrolling' | 'unholdable' | 'failed' | 'unlooked';
   readonly name: string;
 } | null;
 
@@ -203,7 +205,9 @@ export type Motion = {
  * its rate under `__qualityRates_<key>` for releaseScript(). Null once it
  * rests and is pinned; else what still moves it: an infinite time-based
  * animation of anything else at once, or the first still running at the
- * limit. Runs in the browser.
+ * limit; or `unlooked` at the limit when none of its own frames came, so it
+ * never looked (a stalled page's, or a fake clock's that jumped past the
+ * limit, while the page's other frames ran). Runs in the browser.
  */
 export function stillnessScript(
   el: Element,
@@ -316,14 +320,26 @@ export function stillnessScript(
     const last = new Map<Animation, { progress: number | null | undefined; held: number }>();
     let left: Motion = null;
     let over = false;
+    // Whether a look ran: one that never did saw nothing, and names nothing that moves it.
+    let looked = false;
     const finish = (motion: Motion) => {
       over = true;
       clearTimeout(late);
       done(motion);
     };
-    const late = setTimeout(() => finish(left ?? { kind: 'running', name: 'unnamed' }), limit);
+    const late = setTimeout(
+      () =>
+        finish(
+          left ??
+            (looked
+              ? { kind: 'running', name: 'unnamed' }
+              : { kind: 'unlooked', name: 'no frame of its own' }),
+        ),
+      limit,
+    );
     const look = () => {
       if (over) return;
+      looked = true;
       left = null;
       const counted = document.getAnimations().filter((each) => guarded(each).length > 0);
       for (const animation of counted) {
@@ -1008,7 +1024,9 @@ export function stillUnresolved(motion: NonNullable<Motion>): string {
         ? `unresolved: it rests part-way through a scroll-driven animation, ${motion.name}, and the shots can't hold it where it rests`
         : motion.kind === 'failed'
           ? `unresolved: the wait for what moves it to come to rest failed (${motion.name}), so it was never seen at rest to sample`
-          : `unresolved: an animation, ${motion.name}, that moves or repaints it was still running after ${NODE_LIMIT_MS / 1000} s, so its glyphs never held still to sample`;
+          : motion.kind === 'unlooked'
+            ? `unresolved: its wait to hold still got no frame of its own within ${NODE_LIMIT_MS / 1000} s, twice, so it was never seen at rest to sample`
+            : `unresolved: an animation, ${motion.name}, that moves or repaints it was still running after ${NODE_LIMIT_MS / 1000} s, so its glyphs never held still to sample`;
 }
 
 /**
@@ -1886,9 +1904,16 @@ export async function batchPlanScript({
       .join('')}>`;
   for (const { at, el, motion, frames: seenFrames } of settled) {
     // A wait that ran out with fewer than the two frames it waits before it looks never looked:
-    // a throttled page's frame outlasted it. Its own path waits again.
-    if (motion?.kind === 'running' && seenFrames < 2) {
-      own(at, `its wait saw ${seenFrames} frame(s) before NODE_LIMIT_MS ran out`);
+    // a throttled page's frame outlasted it. So did one whose own frames never came though the
+    // page's did (1.0.2-rc.2 shard 318: a stalled page, or a fake clock that jumped past the
+    // limit, ran its limit before its first look). Its own path waits again.
+    if (motion?.kind === 'unlooked' || (motion?.kind === 'running' && seenFrames < 2)) {
+      own(
+        at,
+        motion.kind === 'unlooked'
+          ? 'its wait got no frame of its own before NODE_LIMIT_MS ran out'
+          : `its wait saw ${seenFrames} frame(s) before NODE_LIMIT_MS ran out`,
+      );
       continue;
     }
     // What still moves it at the limit leaves it unresolved, as on its own path.
@@ -2695,18 +2720,22 @@ export async function incompleteContrastFindings(
             }
         > => {
           if (again) await page.evaluate(pageRestScript, NODE_LIMIT_MS).catch(() => false);
-          const motion = await locator
-            .evaluate(
-              stillnessScript,
-              { limit: NODE_LIMIT_MS, moves: MOVES.source, paints: PAINTS.source, key },
-              { timeout: NODE_LIMIT_MS },
-            )
-            .catch((error: unknown): Motion => ({
-              kind: 'failed',
-              name: String(error instanceof Error ? error.message : error)
-                .split('\n')[0]!
-                .slice(0, 160),
-            }));
+          const still = () =>
+            locator
+              .evaluate(
+                stillnessScript,
+                { limit: NODE_LIMIT_MS, moves: MOVES.source, paints: PAINTS.source, key },
+                { timeout: NODE_LIMIT_MS },
+              )
+              .catch((error: unknown): Motion => ({
+                kind: 'failed',
+                name: String(error instanceof Error ? error.message : error)
+                  .split('\n')[0]!
+                  .slice(0, 160),
+              }));
+          let motion = await still();
+          // A wait that got no frame of its own (a stalled page) never looked: it waits once more.
+          if (motion?.kind === 'unlooked') motion = await still();
           if (motion && typeof motion === 'object' && 'kind' in motion)
             return stillUnresolved(motion);
           const sample = await locator

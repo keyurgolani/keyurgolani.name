@@ -714,14 +714,38 @@ test('rc-smoke starts the merged digest on each platform, natively, with read ac
   assert.ok(JSON.stringify(JOBS['rc-smoke'].steps).includes('docker/login-action@'));
 });
 
-test("no job or step of a candidate's or a final's run sets continue-on-error, so no check of the tag path can fail quietly", () => {
+test("no job or step of a candidate's or a final's run sets continue-on-error but each shard's verdict upload, which a strict second upload follows, so no check of the tag path can fail quietly", () => {
   const quiet = [...RC_JOBS, ...FINAL_JOBS, 'classify'].flatMap((id) => [
     ...(JOBS[id]['continue-on-error'] === undefined ? [] : [`${id}: continue-on-error`]),
     ...stepsOf(id)
       .filter((each) => each['continue-on-error'] !== undefined)
       .map((each) => `${id}, ${each.name ?? each.uses ?? each.run}: continue-on-error`),
   ]);
-  assert.deepEqual(quiet, []);
+  assert.deepEqual(
+    quiet,
+    QUALITY_JOBS.map((id) => `${id}, Upload the verdict files: continue-on-error`),
+  );
+  // Storage's "The server is busy" failed shard 633 of v1.0.2-rc.2, whose every test had passed.
+  // So the verdict files go up once more when their upload fails: the same action and files, under
+  // a name of their own, since the failed upload may still hold its name. The step is held whole,
+  // so its own failure fails the shard.
+  for (const id of QUALITY_JOBS) {
+    const steps = stepsOf(id);
+    const at = steps.findIndex((each) => each['continue-on-error'] !== undefined);
+    const first = steps[at];
+    assert.equal(first.id, 'verdict-upload', id);
+    assert.equal(first['continue-on-error'], true, id);
+    assert.deepEqual(
+      steps[at + 1],
+      {
+        name: 'Upload the verdict files again',
+        if: "${{ always() && steps.verdict-upload.outcome == 'failure' }}",
+        uses: first.uses,
+        with: { ...first.with, name: 'verdict-quality-release-retry-${{ matrix.shard }}' },
+      },
+      `${id}: a strict second upload right after the first`,
+    );
+  }
   // Every job of the file is one of the lists, so none escapes the check.
   assert.deepEqual(
     Object.keys(JOBS).filter(
@@ -753,6 +777,11 @@ test("rc-verify's two checks run unconditioned, and every step if: on a candidat
       [id, 'Failure summary', '${{ always() }}'],
       [id, 'Pack the verdict files', "${{ always() && steps.scrub.outcome == 'success' }}"],
       [id, 'Upload the verdict files', "${{ always() && steps.pack.outcome == 'success' }}"],
+      [
+        id,
+        'Upload the verdict files again',
+        "${{ always() && steps.verdict-upload.outcome == 'failure' }}",
+      ],
       [
         id,
         'Upload reports',
@@ -788,6 +817,7 @@ test("each quality shard's reports and verdict files keep seven days, so a run a
       uploads.map((s) => [s.with.name, s.with['retention-days']]),
       [
         ['verdict-quality-release-${{ matrix.shard }}', 7],
+        ['verdict-quality-release-retry-${{ matrix.shard }}', 7],
         ['reports-quality-release-${{ matrix.shard }}', 7],
       ],
       id,
