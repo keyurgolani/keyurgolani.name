@@ -938,11 +938,10 @@ export async function keyboardFindings(
   options: KeyboardOptions = {},
 ): Promise<Finding[]> {
   const findings: Finding[] = [];
-  const tabbables = await inPage<string[]>(page, { kind: 'tabbables' });
   await page.mouse.move(0, 0);
   await page.evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
-    window.scrollTo(0, 0);
+    window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
     // The sequential focus navigation starting point outlasts a blur and a scroll: Chromium keeps
     // it where focus last was, so a check that focused a control deep in the page would start the
     // walk past it. Focusing an element at the body's top sets it there; it stays where the
@@ -954,6 +953,11 @@ export async function keyboardFindings(
     start.blur();
     start.remove();
   });
+  // The controls Tab owes, as the page shows them where the walk starts, once it has painted there:
+  // a bar that shows only the current section's link marks it a frame after a scroll, and listed
+  // before that, the link it showed where the page was is owed and gone by the first Tab.
+  await frames(page, 50);
+  const tabbables = await inPage<string[]>(page, { kind: 'tabbables' });
   // Occluders count even with pointer-events: none: the probe walks the
   // paint stack, which forced pointer events put them in.
   if (options.occlusion) {
@@ -1054,13 +1058,20 @@ export async function keyboardFindings(
       continue;
     }
     if (options.occlusion && !active.hitsItself && (await layersCover(page, active))) {
-      findings.push({
-        gate: 'occlusion',
-        rule: 'obscured',
-        path: active.path,
-        expected: 'the point at its center hits it',
-        actual: `${active.hit || 'nothing'} is there`,
-      });
+      // Judged again once the page holds still, as one out of view is: what covers it may be on its
+      // way off it, and the two shots layersCover() compares differ by what moves between them too.
+      await restingFocus(page);
+      const again = await inPage<Active>(page, { kind: 'active' });
+      if (!again.none && again.path === active.path) active = again;
+      if (!active.hitsItself && (await layersCover(page, active))) {
+        findings.push({
+          gate: 'occlusion',
+          rule: 'obscured',
+          path: active.path,
+          expected: 'the point at its center hits it',
+          actual: `${active.hit || 'nothing'} is there`,
+        });
+      }
     }
     // On a framed page, a frame's ring is its own document's, inside it, which a clip of
     // the frame here can't tell from the frame's content: its composition cells check
@@ -1175,6 +1186,8 @@ export async function overlayFindings(
       )
         break;
     }
+    // Two frames more, for what follows it: focus going in, or a dialog its control spoke ahead of.
+    await frames(page);
     const opened = (
       await inPage<{ path: string; modal: boolean }[]>(page, { kind: 'overlays' })
     ).filter((each) => !before.has(each.path));

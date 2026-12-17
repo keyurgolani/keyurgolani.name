@@ -52,7 +52,7 @@ import { loadThresholds, viewportSize } from '../../../../quality/thresholds';
 import { axeFor } from '../axe';
 import { frames, type Finding } from './interaction';
 import { decodePng, parseCssColor, type Image } from '../pixels';
-import { inPage } from './probe';
+import { inPage, type Box } from './probe';
 import { ENHANCEMENT_PENDING } from '../../../../packages/variant-contract/src/settle';
 
 const thresholds = loadThresholds();
@@ -1689,6 +1689,26 @@ async function stillShot(
 }
 
 /**
+ * The box of the element `path` names, once two reads two frames apart agree, up to SETTLE_MS: the
+ * scroll that brings it into view can set it gliding, and a clip cut from a box read before it
+ * rests shows what is beside it. `still` says whether two did.
+ */
+async function restingBox(page: Page, path: string): Promise<{ box: Box | null; still: boolean }> {
+  const read = async () => {
+    await frames(page);
+    return inPage<Box | null>(page, { kind: 'box', path });
+  };
+  const until = Date.now() + SETTLE_MS;
+  let box = await read();
+  for (;;) {
+    const next = await read();
+    if (JSON.stringify(next) === JSON.stringify(box)) return { box, still: true };
+    box = next;
+    if (Date.now() >= until) return { box, still: false };
+  }
+}
+
+/**
  * Whether anything shows through the element `path` names: every ancestor
  * is filled with one color, then another, with everything beside them and
  * their own pseudo-elements faded out, and a pixel inside the element's
@@ -1704,10 +1724,7 @@ async function seeThrough(
     .first()
     .scrollIntoViewIfNeeded({ timeout: 2_000 })
     .catch(() => undefined);
-  const box = await inPage<{ x: number; y: number; width: number; height: number } | null>(page, {
-    kind: 'box',
-    path,
-  });
+  const { box, still } = await restingBox(page, path);
   const viewport = page.viewportSize()!;
   if (!box) return { through: false, settled: true };
   const x = Math.max(0, Math.ceil(box.x + inset));
@@ -1716,7 +1733,7 @@ async function seeThrough(
   const height = Math.min(viewport.height, Math.floor(box.y + box.height - inset)) - y;
   if (width < 2 || height < 2) return { through: false, settled: true };
   const shots: Uint8Array[] = [];
-  let settled = true;
+  let settled = still;
   for (const fill of UNDER) {
     await page.evaluate(
       ({ at, color }) => {

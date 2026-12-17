@@ -74,7 +74,7 @@ import { loadThresholds } from '../../../../quality/thresholds';
 import { blend, contrast, decodePng, encodePng, parseCssColor, pixel, type Image } from '../pixels';
 import type { AxeResults } from '../records';
 import { nodeSelector } from '../records';
-import { clearOfStuckCovers, stuckCoverScript } from './covers';
+import { clearOfStuckCovers, stuckCoverScript, twoFrames } from './covers';
 import type { Finding } from './interaction';
 
 const thresholds = loadThresholds();
@@ -2691,6 +2691,8 @@ export async function incompleteContrastFindings(
         await locator
           .evaluate(snapIntoViewScript, { frames: SNAP_SETTLE_FRAMES }, { timeout: NODE_LIMIT_MS })
           .catch(() => undefined);
+        // Read where that scroll painted: a header or dock can come or go with it.
+        await twoFrames(page);
         // A stuck header or dock over it isn't its background: scroll it clear, or say so.
         const cover = await clearOfStuckCovers(page, locator);
         if (cover.still) {
@@ -2886,6 +2888,8 @@ export async function incompleteContrastFindings(
       },
       { key, near },
     );
+    // Both paths put the page back where it was: painted there too, for whatever reads it next.
+    await twoFrames(page);
   }
   return findings;
 }
