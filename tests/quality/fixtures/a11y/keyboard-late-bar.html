@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A bar that names the section in view, known-good</title>
+    <!--
+      Flux's bar at a phone's width: of its links, one to a section, only the current section's shows.
+      An observer marks the section in view, so the link that shows changes a frame after a scroll.
+      The walk starts at the page's top, where the first one shows and Tab reaches it. Listed straight
+      after a scroll back to the top, the bar still shows the last one, which is gone by the first Tab.
+      The known-bad case adds a script that skips the link the bar shows at the top (a11y-cases.ts).
+    -->
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 Arial,
+          'Liberation Sans',
+          Helvetica,
+          sans-serif;
+        background: #fff;
+        color: #222;
+      }
+      nav {
+        position: fixed;
+        inset: auto 0 0;
+        padding: 12px;
+        background: #fff;
+        border-top: 1px solid #222;
+      }
+      nav a:not([data-current]) {
+        display: none;
+      }
+      section {
+        box-sizing: border-box;
+        height: 100vh;
+        padding: 48px;
+      }
+      a {
+        color: #222;
+      }
+      :focus-visible {
+        outline: 2px solid #222;
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <nav aria-label="Sections">
+      <a id="to-one" href="#one" data-current>One</a>
+      <a id="to-two" href="#two">Two</a>
+      <a id="to-three" href="#three">Three</a>
+    </nav>
+    <main>
+      <section id="one">
+        <h1>One</h1>
+        <p><a id="in-one" href="#one">A link in one</a></p>
+      </section>
+      <section id="two">
+        <h2>Two</h2>
+        <p><a id="in-two" href="#two">A link in two</a></p>
+      </section>
+      <section id="three">
+        <h2>Three</h2>
+        <p><a id="in-three" href="#three">A link in three</a></p>
+      </section>
+    </main>
+    <script>
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const now = entries.find((each) => each.isIntersecting);
+          if (!now) return;
+          for (const link of document.querySelectorAll('nav a'))
+            link.toggleAttribute('data-current', link.hash === `#${now.target.id}`);
+        },
+        { rootMargin: '-50% 0px -50% 0px' },
+      );
+      for (const section of document.querySelectorAll('section')) observer.observe(section);
+    </script>
+    <!-- skip -->
+  </body>
+</html>

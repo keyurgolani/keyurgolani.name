@@ -1584,6 +1584,150 @@ const SUMMARY_SKIPPED = withFixture(
   "<script>document.getElementById('record-summary').addEventListener('focus', () => document.getElementById('last').focus());</script>",
 );
 
+/** keyboard-late-bar.html with a script that moves focus past the link the bar shows at the top. */
+const LATE_BAR_SKIPPED = withFixture(
+  'keyboard-late-bar.html',
+  '<!-- skip -->',
+  "<script>document.getElementById('to-one').addEventListener('focus', () => document.getElementById('in-one').focus());</script>",
+);
+/**
+ * The walk on a page an earlier check left at its end and puts back at its top in the same task the
+ * walk lists its controls in, so a list taken with no wait is taken before the frame that follows
+ * the scroll, however fast the runner is, and Tab comes after it.
+ */
+const keyboardPutBack = async (page: Page): Promise<Finding[]> => {
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await frames(page, 50);
+  const evaluate = page.evaluate.bind(page) as (...given: unknown[]) => Promise<unknown>;
+  let listed = false;
+  page.evaluate = (async (...given: unknown[]) => {
+    if (listed || typeof given[0] !== 'string' || !given[0].includes('"kind":"tabbables"'))
+      return evaluate(...given);
+    listed = true;
+    const list = await evaluate(`(scrollTo(0, 0), ${given[0]})`);
+    await frames(page, 50);
+    return list;
+  }) as typeof page.evaluate;
+  return keyboardAt(page);
+};
+
+/**
+ * A link a stuck header covers as it takes focus, which the page's own script then brings down, in
+ * five frames from 200 ms on, to rest with its top at `to`: clear of the header's 120px, or not.
+ */
+const glidesClear = (to: number) =>
+  built(
+    'A link that comes out from under a header',
+    'body { margin: 0; } header { position: fixed; inset: 0 0 auto; z-index: 1; height: 120px; background: #222; } main { padding-top: 400px; } #under { position: absolute; top: 40px; left: 48px; color: #222; }',
+    `<p><a href="#first">A link in the clear</a></p><a id="under" href="#under">A link under it</a><header></header>
+  <script>document.getElementById('under').addEventListener('focus', ({ target }) => { let step = 0; const glide = () => { target.style.top = 40 + ((${to} - 40) * ++step) / 5 + 'px'; if (step < 5) requestAnimationFrame(glide); }; setTimeout(glide, 200); }, { once: true });</script>`,
+  );
+/** A link under a grain at 3%, whose own stripes run for half a second once it takes focus. */
+const GRAIN_OVER_MOTION = built(
+  'A link whose stripes run',
+  'a { display: inline-block; padding: 24px 48px; color: #222; background: repeating-linear-gradient(90deg, #fff 0 24px, #999 24px 48px); } .grain { position: fixed; inset: 0; pointer-events: none; opacity: 0.03; background: #000; }',
+  `<p><a id="striped" href="#striped">A striped link</a></p><div class="grain"></div>
+  <script>document.getElementById('striped').addEventListener('focus', ({ target }) => { const end = performance.now() + 500; let at = 0; const run = () => { target.style.backgroundPositionX = (at += 7) + 'px'; if (performance.now() < end) requestAnimationFrame(run); }; run(); }, { once: true });</script>`,
+);
+
+/**
+ * A control whose dialog the page opens when `come()` is called, once the control has been asked:
+ * `at` what it does in that task, and `later` what follows two frames on. Escape closes it, and
+ * focus goes back, unless `stays`; Tab stays on its one control.
+ */
+const comingDialog = (title: string, at: string, later: string, stays = false) =>
+  built(
+    title,
+    '[role=dialog] { border: 1px solid #222; padding: 12px; background: #fff; }',
+    `<p><button type="button" id="open" aria-haspopup="dialog" aria-expanded="false">Open it</button></p>
+  <div role="dialog" aria-label="A dialog" id="dialog" hidden><button type="button" id="inside">Inside</button></div>
+  <script>
+    const [opener, dialog, inside] = ['open', 'dialog', 'inside'].map((id) => document.getElementById(id));
+    const say = (open) => opener.setAttribute('aria-expanded', String(open));
+    let asked = false;
+    opener.addEventListener('click', () => { asked = dialog.hidden; });
+    globalThis.come = () => {
+      if (!asked) return;
+      asked = false;
+      ${at}
+      requestAnimationFrame(() => requestAnimationFrame(() => { ${later} }));
+    };
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key === 'Tab') event.preventDefault();
+      if (${String(stays)} || event.key !== 'Escape') return;
+      dialog.hidden = true;
+      say(false);
+      opener.focus();
+    });
+  </script>`,
+  );
+/** Its dialog shows, and focus goes in two frames later. */
+const LATE_FOCUS = comingDialog(
+  'A dialog whose focus follows it',
+  'dialog.hidden = false; say(true);',
+  'inside.focus();',
+);
+/** Its control says it's open, and the dialog, which Escape doesn't close, shows two frames later. */
+const LATE_DIALOG = comingDialog(
+  'A dialog that follows its control',
+  'say(true);',
+  'dialog.hidden = false; inside.focus();',
+  true,
+);
+/** The overlay check, with the dialog coming in the same task that looks for one. */
+const overlaysAsTheyCome = (page: Page): Promise<Finding[]> => {
+  const evaluate = page.evaluate.bind(page) as (...given: unknown[]) => Promise<unknown>;
+  page.evaluate = (async (...given: unknown[]) =>
+    typeof given[0] === 'string' && given[0].includes('"kind":"overlays"')
+      ? evaluate(`(globalThis.come(), ${given[0]})`)
+      : evaluate(...given)) as typeof page.evaluate;
+  return overlays(page);
+};
+
+/** A surface of `fill` below the fold, which the scroll that brings it into view sets gliding 60px. */
+const arrivingSurface = (fill: string) =>
+  built(
+    'A surface that arrives',
+    `body { margin: 0; background: #345; } main { padding: 1600px 48px; } [data-ui-slot='surface'] { width: 400px; height: 200px; background: ${fill}; transform: translateY(60px); }`,
+    `<section data-ui-slot="surface"><h2>A surface</h2></section>
+  <script>addEventListener('scroll', () => { const surface = document.querySelector('[data-ui-slot=surface]'); let left = 60; const glide = () => { surface.style.transform = 'translateY(' + (left -= 6) + 'px)'; if (left > 0) requestAnimationFrame(glide); }; glide(); }, { once: true });</script>`,
+  );
+
+/**
+ * A paragraph below the fold, and a fixed panel that shows `when` the page is at its top or away
+ * from it, as a frame after each scroll finds it, from 48px down by `height`.
+ */
+const scrolledPanel = (title: string, when: 'top' | 'away', height: string) =>
+  built(
+    title,
+    `body { margin: 0; font: 16px/24px Arial, sans-serif; } h1 { margin: 0; font-size: 16px; line-height: 24px; } .band { margin: 1600px 0; inline-size: 20ch; background: linear-gradient(90deg, #fff, #f6f6f6); color: #222; } .panel { position: fixed; inset: 48px 0 auto; block-size: ${height}; background: #222; }`,
+    `<p class="band">A paragraph three lines long, below the fold, which is read once it shows.</p><div class="panel"${when === 'away' ? ' hidden' : ''}></div>
+  <script>const panel = document.querySelector('.panel'); addEventListener('scroll', () => requestAnimationFrame(() => { panel.hidden = (scrollY > 10) !== ${String(when === 'away')}; }));</script>`,
+  );
+/** It covers the viewport at the top, with no room beside it, and goes with the scroll. */
+const PANEL_GOES = scrolledPanel('A panel that goes with the scroll', 'top', '90vh');
+/** It comes with the scroll, over the middle of the viewport, with room under it. */
+const PANEL_COMES = scrolledPanel('A panel that comes with the scroll', 'away', '60vh');
+/** A paragraph below the fold, on a page that notes, each frame, where the frame before it stood. */
+const NOTES_SCROLL = built(
+  'A page that notes its scroll',
+  '.band { margin: 1600px 0; background: linear-gradient(90deg, #fff, #f6f6f6); color: #222; }',
+  '<p class="band">A paragraph below the fold.</p><script>let last = 0; globalThis.noted = 0; const note = () => { globalThis.noted = last; last = scrollY; requestAnimationFrame(note); }; note();</script>',
+);
+/** The sampler, `check`, with a finding when it hands the page back before the page has painted where it put it. */
+const handedBackPainted =
+  (check: (page: Page) => Promise<Finding[]>) =>
+  async (page: Page): Promise<Finding[]> => {
+    const findings = await check(page);
+    const { at, noted } = await page.evaluate(() => ({
+      at: scrollY,
+      noted: (globalThis as unknown as { noted: number }).noted,
+    }));
+    return at === noted
+      ? findings
+      : [...findings, { gate: 'meta', rule: 'unpainted', actual: `at ${at}, painted at ${noted}` }];
+  };
+
 /** contrast-stuck.html with text at 1.00:1 that nothing covers. */
 const STUCK_FAINT = withFixture(
   'contrast-stuck.html',
@@ -2576,6 +2720,19 @@ export const A11Y_CASES: readonly MetaCase[] = [
     /^keyboard reachable: Tab never reached it \(#record-summary\)$/,
     keyboardAt,
   ),
+  // A bar that shows only the current section's link, as Flux's does at a phone's width, marks it a
+  // frame after a scroll. The walk lists its controls once the page is at its top and has painted:
+  // listed straight after the scroll back, the link the bar showed below is owed, and gone by the
+  // first Tab (local run, 17 Dec 2026). One the bar does show there, and Tab skips, still fails.
+  goodFile('late-bar', 'keyboard-late-bar.html', 'keyboard', keyboardPutBack),
+  builtCase(
+    'late-bar-skipped',
+    'keyboard',
+    'tests/quality/fixtures/a11y/keyboard-late-bar.html, with a script that moves focus past the link its bar shows at the top',
+    LATE_BAR_SKIPPED,
+    /^keyboard reachable: Tab never reached it \(#to-one\)$/,
+    keyboardPutBack,
+  ),
   good('keyboard', keyboard),
   bad('no-indicator', 'focus-none.html', 'focus', 'visible', focus),
   bad('faint-indicator', 'focus-faint.html', 'focus', 'contrast', focus),
@@ -2919,6 +3076,36 @@ export const A11Y_CASES: readonly MetaCase[] = [
     input: 'tests/quality/fixtures/a11y/occlusion-grain.html',
     run: () => onPage('occlusion-grain.html', occlusion),
   },
+  // A stop that reads covered is judged again once the page holds still: one the page brings out
+  // from under its header after focus passes, and so does one under a grain whose own stripes ran
+  // between the two shots that tell whether the grain hides it. One that comes to rest under the
+  // header still fails.
+  {
+    id: 'occlusion/glides-clear',
+    gate: 'occlusion',
+    input:
+      'a link under a fixed header as it takes focus, which the page then brings down clear of it',
+    expect: 'pass',
+    browser: true,
+    run: () => onPage(glidesClear(200), occlusion),
+  },
+  builtCase(
+    'glides-short',
+    'occlusion',
+    'the same link, which comes to rest still under the header',
+    glidesClear(60),
+    /^occlusion obscured: /,
+    onePerStop(occlusion, ['#under']),
+  ),
+  {
+    id: 'occlusion/grain-over-motion',
+    gate: 'occlusion',
+    input:
+      'a link under a grain at 3%, its own stripes running for half a second from its focus on',
+    expect: 'pass',
+    browser: true,
+    run: () => onPage(GRAIN_OVER_MOTION, occlusion),
+  },
   good('occlusion', occlusion),
   {
     ...bad('no-escape', 'dialog-escape.html', 'keyboard', 'escape', overlays),
@@ -2936,6 +3123,25 @@ export const A11Y_CASES: readonly MetaCase[] = [
     ...bad('slow', 'dialog-slow.html', 'keyboard', 'escape', overlays),
     id: 'keyboard/dialog-slow',
   },
+  // What a control opens is read two frames after it first shows, or its control says so: focus that
+  // goes in a frame later is in it, and a dialog that shows a frame after its control says it's open
+  // is checked as a dialog, not taken for a disclosure and shut.
+  {
+    id: 'keyboard/dialog-late-focus',
+    gate: 'keyboard',
+    input: 'a dialog that shows as the check looks for it, focus going in two frames later',
+    expect: 'pass',
+    browser: true,
+    run: () => onPage(LATE_FOCUS, overlaysAsTheyCome),
+  },
+  builtCase(
+    'dialog-late',
+    'keyboard',
+    "a control that says it's open as the check looks, its dialog, which Escape doesn't close, two frames later",
+    LATE_DIALOG,
+    /^keyboard escape: /,
+    overlaysAsTheyCome,
+  ),
   builtCase(
     'too-many-triggers',
     'runner',
@@ -3732,6 +3938,27 @@ export const A11Y_CASES: readonly MetaCase[] = [
   goodFile('edge-jitter', 'transparency-edge-jitter.html', 'transparency', transparencyFindings, {
     features: TRANSPARENCY,
   }),
+  // A surface the scroll to it sets gliding is read where it comes to rest: its box, read straight
+  // after the scroll, is 60px from there, and the fills show beside it. A see-through one that
+  // arrives the same way still fails.
+  {
+    id: 'transparency/arrival',
+    gate: 'transparency',
+    input:
+      'an opaque surface below the fold, which glides 60px into place once the page scrolls to it',
+    expect: 'pass',
+    browser: true,
+    run: () => onPage(arrivingSurface('#fff'), transparencyFindings, { features: TRANSPARENCY }),
+  },
+  builtCase(
+    'arrival-see-through',
+    'transparency',
+    'the same surface, filled at 60%',
+    arrivingSurface('rgb(255 255 255 / 0.6)'),
+    /^transparency opaque: /,
+    transparencyFindings,
+    { features: TRANSPARENCY },
+  ),
   // The same ring beside a text field in the surface, as the primitives page's decision dialog
   // and Kinetic Cosmos's index have them: a screenshot that hides the caret by writing a style on
   // every input mustn't pass for the surface moving, so it settles, inside one fill's settle time
@@ -3817,6 +4044,46 @@ export const A11Y_CASES: readonly MetaCase[] = [
     /^contrast text: unresolved: /,
     contrast,
   ),
+  // A fixed panel that comes or goes with the scroll is read as it stands once the page has painted
+  // where the sampler scrolled it: one that went covers nothing, and one that came is scrolled clear
+  // of, as a header is. Both elements go their own path, not the batch's, which waits already.
+  {
+    id: 'contrast/panel-goes',
+    gate: 'contrast',
+    input:
+      'text below the fold, on a page whose fixed panel, over all but 48px of it, goes with the scroll',
+    expect: 'pass',
+    browser: true,
+    run: () => onPage(PANEL_GOES, contrastAlone),
+  },
+  {
+    id: 'contrast/panel-comes',
+    gate: 'contrast',
+    input:
+      'text below the fold, on a page whose fixed panel comes with the scroll, over where the text lands',
+    expect: 'pass',
+    browser: true,
+    run: () => onPage(PANEL_COMES, contrastAlone),
+  },
+  // Once it's done, the sampler puts the page back where it was, and waits for that to paint: what
+  // follows the scroll, such as Flux's bar, is then as the next check finds it.
+  {
+    id: 'contrast/put-back-painted',
+    gate: 'contrast',
+    input:
+      'a page that notes where it painted, back at its top after its text below the fold is read by the batch',
+    expect: 'pass',
+    browser: true,
+    run: () => onPage(NOTES_SCROLL, handedBackPainted(contrast)),
+  },
+  {
+    id: 'contrast/put-back-painted-alone',
+    gate: 'contrast',
+    input: 'the same page, its text read on its own path',
+    expect: 'pass',
+    browser: true,
+    run: () => onPage(NOTES_SCROLL, handedBackPainted(contrastAlone)),
+  },
   // What a cover hides is a text's glyphs, not its element's box (row 152): a fixed bar over a paragraph's first
   // line leaves its text unresolved; so does one over its later lines where its box, a pixel tall, is clear of it;
   // a block whose short line is clear of a bar over its box's empty corner is read, and passes.
