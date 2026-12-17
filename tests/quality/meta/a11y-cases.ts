@@ -1985,6 +1985,72 @@ const carriedOff = (page: Page): Promise<Finding[]> => {
   }) as typeof page.evaluate;
   return focus(page);
 };
+/** focus-arrival.html with its last link's ring a faint 1px one, #ccc on white. */
+const ARRIVAL_FAINT = withFixture(
+  'focus-arrival.html',
+  '/* faint */',
+  '#last:focus-visible { outline: 1px solid #ccc; }',
+);
+/**
+ * The focus check, with the page taken back to its top, once, and to the first link again in the
+ * same task its box is read in, so that read comes before the frame that brings the link into
+ * place, however fast the runner is.
+ */
+const readMidArrival = (page: Page): Promise<Finding[]> => {
+  const evaluate = page.evaluate.bind(page) as (...given: unknown[]) => Promise<unknown>;
+  let read = false;
+  page.evaluate = (async (...given: unknown[]) => {
+    if (read || typeof given[0] !== 'string' || !given[0].includes('"kind":"stop"'))
+      return evaluate(...given);
+    read = true;
+    const at = await evaluate(() => scrollY);
+    await evaluate(() => scrollTo(0, 0));
+    await frames(page);
+    return evaluate(`(scrollTo(0, ${String(at)}), ${given[0]})`);
+  }) as typeof page.evaluate;
+  return focus(page);
+};
+/**
+ * The focus check, with a finding for each stop whose box it read before the page had painted two
+ * frames since Tab: what the scroll to it moves, such as an arrival, isn't in place until then.
+ */
+const paintedFirst = async (page: Page): Promise<Finding[]> => {
+  const evaluate = page.evaluate.bind(page) as (...given: unknown[]) => Promise<unknown>;
+  let tabbed = false;
+  let unpainted = 0;
+  page.evaluate = (async (...given: unknown[]) => {
+    const request = typeof given[0] === 'string' ? given[0] : '';
+    if (tabbed && request.includes('"kind":"stop"')) {
+      tabbed = false;
+      if (!(await evaluate(() => 'painted' in document.documentElement.dataset))) unpainted += 1;
+    }
+    const answer = await evaluate(...given);
+    if (request.includes('"kind":"active"')) {
+      tabbed = true;
+      await evaluate(() => {
+        const { dataset } = document.documentElement;
+        delete dataset.painted;
+        requestAnimationFrame(() => requestAnimationFrame(() => (dataset.painted = '')));
+      });
+    }
+    return answer;
+  }) as typeof page.evaluate;
+  const findings = await focus(page);
+  return unpainted === 0
+    ? findings
+    : [...findings, { gate: 'meta', rule: 'unpainted', actual: `${unpainted} boxes read early` }];
+};
+/**
+ * A link that never holds still, with a whole ring and no scroll: from its focus on it goes to and
+ * fro, a pixel a frame, so its ring is never where its box was read.
+ */
+const NEVER_STILL = built(
+  'A link that never holds still',
+  'main { padding-top: 12rem; } a { display: inline-block; padding: 0.5rem 2rem; color: #222; }',
+  `<p><a id="swaying" href="#swaying">A swaying link</a></p>
+  <script>document.getElementById('swaying').addEventListener('focus', ({ target }) => { let at = 0; const step = () => { at = (at + 1) % 120; target.style.translate = (at < 60 ? at : 120 - at) + 'px'; requestAnimationFrame(step); }; step(); }, { once: true });</script>`,
+);
+
 /** A box of text that takes focus and scrolls, with a faint 1px ring. */
 const SCROLLS_ITSELF = built(
   'A box that scrolls',
@@ -2625,6 +2691,32 @@ export const A11Y_CASES: readonly MetaCase[] = [
     RESTLESS_AFTER,
     /^focus visible: unresolved: the page still scrolls/,
     onePerStop(focus, ['#under']),
+  ),
+  // A link that comes into place with the scroll that brings it into view (1.0.2-rc.4 shard 511)
+  // is measured where the page paints it: its box is read once the page has painted, and one read
+  // before that is shot again. A faint ring still fails there, and one that never holds still is
+  // unresolved, as a page that never rests is.
+  goodFile('arrival', 'focus-arrival.html', 'focus', paintedFirst),
+  {
+    ...goodFile('read-mid-arrival', 'focus-arrival.html', 'focus', readMidArrival),
+    input:
+      "tests/quality/fixtures/a11y/focus-arrival.html, whose first link's box is read before the frame that brings it into place",
+  },
+  builtCase(
+    'arrival-faint',
+    'focus',
+    'tests/quality/fixtures/a11y/focus-arrival.html, whose last link has a 1px ring, #ccc on white',
+    ARRIVAL_FAINT,
+    /^focus contrast: 0 of \d+ changed pixels/,
+    onePerStop(focus, ['#last']),
+  ),
+  builtCase(
+    'never-still',
+    'focus',
+    'a page of its own: a link with a 2px ring that sways from its focus on, on a page at rest',
+    NEVER_STILL,
+    /^focus visible: unresolved: it still moves/,
+    onePerStop(focus, ['#swaying']),
   ),
   // A full-height rail beside a link leaves no room to scroll it clear: its faint ring is
   // measured where it is, and fails, never passing out of the shot.
