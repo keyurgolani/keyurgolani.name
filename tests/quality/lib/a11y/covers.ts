@@ -210,8 +210,8 @@ export interface Clearance {
   readonly still: string | null;
 }
 
-/** Two frames, for a scroll to paint before a screenshot. */
-const twoFrames = (page: Page) =>
+/** Two frames, for a scroll to paint before a screenshot, or a read of what follows it. */
+export const twoFrames = (page: Page) =>
   page
     .evaluate(
       () =>

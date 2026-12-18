@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Links that arrive with the page's scroll, known-good</title>
+    <!--
+      Whole rings on links that stand aside until their scene is in view, and come into place as the
+      scroll brings it in, as Horizontal Cinema's scenes do (1.0.2-rc.4 shard 511). Focus scrolls
+      the page to a link in one jump. A scroll-driven animation is worked out again at the next
+      frame, so until then the link's box is still 28px to the right of where that frame paints it,
+      with the page's scroll already at rest. Read then, its ring is looked for where it never is.
+      The known-bad case makes the last link's ring a faint 1px one (a11y-cases.ts).
+    -->
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 Arial,
+          'Liberation Sans',
+          Helvetica,
+          sans-serif;
+        background: #fff;
+        color: #222;
+      }
+      main {
+        padding: 48px;
+      }
+      section {
+        padding-top: 1400px;
+      }
+      section:last-child {
+        padding-bottom: 600px;
+      }
+      section > div {
+        animation: arrive linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 38%;
+      }
+      a {
+        display: block;
+        box-sizing: border-box;
+        width: 270px;
+        height: 47px;
+        padding: 10px 0;
+        color: #222;
+      }
+      a:focus-visible {
+        outline: 2px solid #222;
+        outline-offset: 2px;
+      }
+      @keyframes arrive {
+        from {
+          transform: translateX(28px);
+        }
+        to {
+          transform: none;
+        }
+      }
+      /* faint */
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Scenes that arrive</h1>
+      <section>
+        <div><a id="second" href="#second">The second scene</a></div>
+      </section>
+      <section>
+        <div><a id="third" href="#third">The third scene</a></div>
+      </section>
+      <section>
+        <div><a id="last" href="#last">The last scene</a></div>
+      </section>
+    </main>
+  </body>
+</html>
