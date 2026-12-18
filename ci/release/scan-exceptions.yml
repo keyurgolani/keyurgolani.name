@@ -12,4 +12,34 @@
 #     reason: Only the server's outbound TLS uses it, and the fixed apk isn't in the base image yet.
 #     owner: keyurgolani
 #     expires: 2026-12-31
-exceptions: []
+exceptions:
+  - id: CVE-2026-38753
+    package: busybox
+    reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
+    owner: keyurgolani
+    expires: 2027-01-01
+  - id: CVE-2026-38753
+    package: busybox-binsh
+    reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
+    owner: keyurgolani
+    expires: 2027-01-01
+  - id: CVE-2026-38753
+    package: ssl_client
+    reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
+    owner: keyurgolani
+    expires: 2027-01-01
+  - id: CVE-2026-38754
+    package: busybox
+    reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
+    owner: keyurgolani
+    expires: 2027-01-01
+  - id: CVE-2026-38754
+    package: busybox-binsh
+    reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
+    owner: keyurgolani
+    expires: 2027-01-01
+  - id: CVE-2026-38754
+    package: ssl_client
+    reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
+    owner: keyurgolani
+    expires: 2027-01-01
