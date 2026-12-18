@@ -548,6 +548,8 @@ type Take = { readonly findings: Finding[] } | { readonly moved: string };
 /** The page moved between a stop's clips, or never came to rest. */
 const SCROLLS =
   "the page still scrolls under it, so its clips, with focus and without, aren't of the same place";
+/** The stop moved between its box's read and its clip, with no scroll: an arrival, or a sway. */
+const SWAYS = "it still moves, with the page's scroll at rest, so its ring isn't where its box was";
 /** The page moved a stop the walk read in view out of it. */
 const CARRIED_OFF = 'the page scrolled it out of the viewport before its clips were shot';
 
@@ -573,6 +575,13 @@ const CARRIED_OFF = 'the page scrolled it out of the viewport before its clips w
  * back just where it was. One that moved is waited for and shot again, TAKES
  * times at most: a stop on a page that never rests, or that carries it out
  * of the viewport, is unresolved, and fails, whatever its clips show.
+ *
+ * A stop can move with no scroll, too. One a scroll-driven animation brings
+ * into place is worked out again only at the frame after the scroll, so its
+ * box, read before that, is where it's never painted, the scroll already at
+ * rest (1.0.2-rc.4 shard 511). So its box is read once the page has painted,
+ * and read again with its clip shot: one that moved in between is waited for
+ * and shot again, and one that never holds still is unresolved.
  *
  * A stop the blur hides while what holds it stays shown, one that shows
  * only while it has focus, is its own indicator: it isn't refocused, which
@@ -603,15 +612,16 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
       (path) => (document.querySelector(path) as HTMLElement | null)?.focus(),
       active.path,
     );
-  /** The stop's `scroll` (Stop, probe.ts) now, read before the blur it sets off, if any. */
-  const scrollOf = (blur = false) =>
+  /** The stop's `scroll` and its box's sides (Stop, probe.ts) now, read before the blur it sets off, if any. */
+  const placeOf = (blur = false) =>
     page.evaluate(
       ([path, off]) => {
+        const el = document.querySelector(path);
         const scroll = [scrollX, scrollY];
-        for (let up = document.querySelector(path); up; up = up.parentElement)
-          scroll.push(up.scrollLeft, up.scrollTop);
+        for (let up = el; up; up = up.parentElement) scroll.push(up.scrollLeft, up.scrollTop);
+        const r = el?.getBoundingClientRect();
         if (off) (document.activeElement as HTMLElement | null)?.blur();
-        return scroll;
+        return { scroll, box: r ? [r.x, r.y, r.width, r.height] : [] };
       },
       [active.path, blur] as const,
     );
@@ -619,6 +629,8 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
   /** One pair of clips, shot where the page is, and what they show. */
   const shoot = async (cover: string | null): Promise<Take> => {
     const found = (findings: Finding[]): Take => ({ findings });
+    // What the scroll that brought it here moves with it is in place only once the page has painted.
+    await frames(page);
     const stop = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
     const box = stop?.box ?? active.box;
     const clip = clipAround(box, margin, viewport);
@@ -631,23 +643,23 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
           )
         : { moved: CARRIED_OFF };
     }
-    await frames(page);
     const shot = () => page.screenshot({ clip, animations: 'disabled', caret: 'hide' });
     const focused = decodePng(await shot());
-    // Where the page is once each clip is about to change or be shot: Stop's `scroll`.
-    const on = await scrollOf(true);
+    // Where the page and the stop are once each clip is about to change or be shot.
+    const on = await placeOf(true);
     await frames(page);
-    const off = await scrollOf();
+    const off = await placeOf();
     const blurred = decodePng(await shot());
     const after = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
-    if ((stop && !same(stop.scroll, on)) || (after && !same(after.scroll, off)))
+    if ((stop && !same(stop.scroll, on.scroll)) || (after && !same(after.scroll, off.scroll)))
       return { moved: SCROLLS };
-    if (after && !same(on, off)) {
+    if (stop && !same([box.x, box.y, box.width, box.height], on.box)) return { moved: SWAYS };
+    if (after && !same(on.scroll, off.scroll)) {
       // Still under each clip, in two places. That's the blur's doing, as where a list folds
       // once focus leaves it, only if focus puts the page back just where it was.
       await refocus();
       await frames(page);
-      if (!same(await scrollOf(), on)) return { moved: SCROLLS };
+      if (!same((await placeOf()).scroll, on.scroll)) return { moved: SCROLLS };
     }
     // Shown only while it has focus, such as a skip link that leaves the viewport on blur: its
     // showing is the change, and focus stays off it. That's so only when the stop itself moved
@@ -712,13 +724,14 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
     }
     return found(findings);
   };
-  const rests = () => restingFocus(page, { box: false, limit: STILL_LIMIT_MS });
+  const rests = (box = false) => restingFocus(page, { box, limit: STILL_LIMIT_MS });
   /** The same once the page rests, shot again while it moves, or how it still does. */
   const measure = async (cover: string | null = null): Promise<Take> => {
     let taken = await shoot(cover);
     for (let take = 1; take < TAKES && 'moved' in taken; take++) {
       await refocus();
-      if (!(await rests())) return { moved: SCROLLS };
+      const sways = taken.moved === SWAYS;
+      if (!(await rests(sways))) return { moved: sways ? SWAYS : SCROLLS };
       taken = await shoot(cover);
     }
     return taken;
@@ -925,11 +938,10 @@ export async function keyboardFindings(
   options: KeyboardOptions = {},
 ): Promise<Finding[]> {
   const findings: Finding[] = [];
-  const tabbables = await inPage<string[]>(page, { kind: 'tabbables' });
   await page.mouse.move(0, 0);
   await page.evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
-    window.scrollTo(0, 0);
+    window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
     // The sequential focus navigation starting point outlasts a blur and a scroll: Chromium keeps
     // it where focus last was, so a check that focused a control deep in the page would start the
     // walk past it. Focusing an element at the body's top sets it there; it stays where the
@@ -941,6 +953,11 @@ export async function keyboardFindings(
     start.blur();
     start.remove();
   });
+  // The controls Tab owes, as the page shows them where the walk starts, once it has painted there:
+  // a bar that shows only the current section's link marks it a frame after a scroll, and listed
+  // before that, the link it showed where the page was is owed and gone by the first Tab.
+  await frames(page, 50);
+  const tabbables = await inPage<string[]>(page, { kind: 'tabbables' });
   // Occluders count even with pointer-events: none: the probe walks the
   // paint stack, which forced pointer events put them in.
   if (options.occlusion) {
@@ -1041,13 +1058,20 @@ export async function keyboardFindings(
       continue;
     }
     if (options.occlusion && !active.hitsItself && (await layersCover(page, active))) {
-      findings.push({
-        gate: 'occlusion',
-        rule: 'obscured',
-        path: active.path,
-        expected: 'the point at its center hits it',
-        actual: `${active.hit || 'nothing'} is there`,
-      });
+      // Judged again once the page holds still, as one out of view is: what covers it may be on its
+      // way off it, and the two shots layersCover() compares differ by what moves between them too.
+      await restingFocus(page);
+      const again = await inPage<Active>(page, { kind: 'active' });
+      if (!again.none && again.path === active.path) active = again;
+      if (!active.hitsItself && (await layersCover(page, active))) {
+        findings.push({
+          gate: 'occlusion',
+          rule: 'obscured',
+          path: active.path,
+          expected: 'the point at its center hits it',
+          actual: `${active.hit || 'nothing'} is there`,
+        });
+      }
     }
     // On a framed page, a frame's ring is its own document's, inside it, which a clip of
     // the frame here can't tell from the frame's content: its composition cells check
@@ -1162,6 +1186,8 @@ export async function overlayFindings(
       )
         break;
     }
+    // Two frames more, for what follows it: focus going in, or a dialog its control spoke ahead of.
+    await frames(page);
     const opened = (
       await inPage<{ path: string; modal: boolean }[]>(page, { kind: 'overlays' })
     ).filter((each) => !before.has(each.path));
