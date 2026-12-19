@@ -159,12 +159,14 @@ grype ghcr.io/<owner>/<repo>@sha256:<digest> --platform linux/arm64
 exceptions:
   - id: CVE-2026-12345
     package: openssl
+    platform: linux/arm64
+    version: 3.5.1-r0
     reason: Only the server's outbound TLS uses it, and the fixed apk isn't in the base image yet.
     owner: keyurgolani
     expires: 2026-12-31
 ```
 
-An entry matches a finding by its id, or one of the aliases Grype lists, in the named package. It needs all five fields, and `expires` is a date no more than 90 days out. Once that date passes, the entry fails every scan, and the unit tests too, whether or not the finding is still there, so an exception is renewed with a reason or removed. It never quietly outlives its reason.
+An entry matches a finding by its id, or one of the aliases Grype lists, in the named package. It needs all five fields, and `expires` is a date no more than 90 days out. It may also name a `platform`, one the release scans (`linux/amd64` or `linux/arm64`, from Grype's own report of the image), and a `version`, the package's version exactly as Grype reports it. Then it covers that finding only on that platform and at that version: an arm64-only fix that's late, such as busybox's on Alpine's aarch64 mirror for v1.0.2, never lets the same finding through on amd64, or at a version the reason doesn't speak for. A dependency finding has no platform, so an entry that names one never covers it. Once that date passes, the entry fails every scan, and the unit tests too, whether or not the finding is still there, so an exception is renewed with a reason or removed. It never quietly outlives its reason.
 
 ## Owner steps
 
