@@ -888,39 +888,45 @@ async function snapFromStart(page: Page): Promise<void> {
 }
 
 /**
- * A wheel notch as its event came: the page's scroll then (`at`), in the three frames before it and
- * in the two after, beside where the snap comes to rest on scene 1 (`top`), and the set-ups it took.
+ * An input as its event came: the page's scroll then (`at`), in the three frames before it and in
+ * the two after, beside where the snap comes to rest on scene 1 (`top`), and the set-ups it took.
  */
 type NotchRead = { tries: number; top: number; at: number; before: number[]; after: number[] };
 
+/** What's sent inside the snap's glide: a wheel notch of `wheel` px, or a key pressed. */
+type GlideInput = { readonly wheel: number } | { readonly key: string };
+
 /**
- * How many set-ups a notch gets to land inside the glide: after the round trip, many come once the
- * glide has arrived.
+ * How many set-ups an input gets to land inside the glide: after the round trip, many come once
+ * the glide has arrived.
  */
 const NOTCH_TRIES = 8;
 
 /**
- * From rest at the strip's start, the snap's glide set out, then a wheel notch of `by` px the way it
- * goes, read as its event comes. The glide eases over its first frames and then reaches its scene in
- * a single frame, so a scroll apart from the frames before can be the page already there: the notch
- * counts as one inside the glide only if at its event the page has moved since the frame before and
- * is still short of where the snap rests on scene 1, read first from a plain snap. One that comes as
- * the glide arrives, or after, is a fresh step on from that scene, not the take-over the guard means,
- * so the strip goes back to its start and the notch is sent again, up to NOTCH_TRIES set-ups. One
- * that never lands inside the glide fails as that, with the last read.
+ * From rest at the strip's start, the snap's glide set out, then `input`, read as its event comes.
+ * The input counts as one inside the glide only if `inside` holds of that read, beside where the
+ * snap rests on scene 1, read first from a plain snap. One that comes as the glide arrives, or
+ * after, is a fresh step on from that scene, not the take-over the test means, so the strip goes
+ * back to its start and the input is sent again, up to NOTCH_TRIES set-ups. One that never lands
+ * inside the glide fails as that, with the last read.
  */
-async function notchInGlide(page: Page, by: number): Promise<NotchRead> {
+async function inGlide(
+  page: Page,
+  input: GlideInput,
+  inside: (read: NotchRead) => boolean,
+): Promise<NotchRead> {
   await snapFromStart(page);
   await expectAt(page, 1);
   await page.waitForTimeout(400);
   const top = (await read(page)).scrollY;
+  const event = 'wheel' in input ? 'wheel' : 'keydown';
   let last: NotchRead | undefined;
   for (let tries = 1; tries <= NOTCH_TRIES; tries++) {
     await notchFromStart(page);
     // The watch starts before the glide sets out and resolves in the frame it first moves, so the
-    // notch comes as early in the glide as the round trip allows.
+    // input comes as early in the glide as the round trip allows.
     await page.evaluate(
-      () =>
+      (event) =>
         new Promise<void>((done) => {
           const notch = {
             at: null as number | null,
@@ -930,7 +936,7 @@ async function notchInGlide(page: Page, by: number): Promise<NotchRead> {
           (window as unknown as { __notch?: typeof notch }).__notch = notch;
           const seen: number[] = [];
           addEventListener(
-            'wheel',
+            event,
             () => {
               notch.at = window.scrollY;
               notch.before = [...seen];
@@ -951,8 +957,10 @@ async function notchInGlide(page: Page, by: number): Promise<NotchRead> {
           };
           requestAnimationFrame(frame);
         }),
+      event,
     );
-    await page.mouse.wheel(0, by);
+    if ('wheel' in input) await page.mouse.wheel(0, input.wheel);
+    else await page.keyboard.press(input.key);
     const notch = (await (
       await page.waitForFunction(
         () => {
@@ -964,14 +972,30 @@ async function notchInGlide(page: Page, by: number): Promise<NotchRead> {
       )
     ).jsonValue()) as Omit<NotchRead, 'tries' | 'top'>;
     last = { tries, top, ...notch };
-    const moving = notch.before.length > 0 && notch.at !== notch.before[notch.before.length - 1];
-    if (moving && notch.at < top - 1) {
-      test.info().annotations.push({ type: 'notch', description: JSON.stringify(last) });
+    if (notch.before.length > 0 && inside(last)) {
+      test.info().annotations.push({ type: event, description: JSON.stringify(last) });
       return last;
     }
   }
+  const what = 'wheel' in input ? `a ${input.wheel} px notch` : input.key;
   throw new Error(
-    `a ${by} px notch never landed inside the snap's glide in ${NOTCH_TRIES} set-ups (the last read ${JSON.stringify(last)})`,
+    `${what} never landed inside the snap's glide in ${NOTCH_TRIES} set-ups (the last read ${JSON.stringify(last)})`,
+  );
+}
+
+/**
+ * A notch is inside the glide while the page is still short of scene 1, was short of it in the
+ * frames before, and has moved on since the last of them, the way the glide goes. A wheel event
+ * comes at the start of a frame, and the compositor can apply its scroll before it: the glide can
+ * reach its scene between that frame and the event, or have reached it already and a notch back
+ * taken it off again, so a page short of the scene at the event isn't enough. Inside the glide
+ * Chromium never steps the page back for a notch against it (see above), so one that has is late.
+ */
+function notchInGlide(page: Page, by: number): Promise<NotchRead> {
+  return inGlide(
+    page,
+    { wheel: by },
+    ({ at, before, top }) => at > before[before.length - 1]! && Math.max(at, ...before) < top - 1,
   );
 }
 
@@ -1021,13 +1045,34 @@ async function moveBackInGlide(page: Page, by: number): Promise<void> {
   ).toBe(true);
 }
 
+/** How far an arrow key scrolls the page, in px: Chromium's step. */
+const KEY_STEP = 40;
+
+/**
+ * ArrowDown's own scroll takes the glide over and goes a step on from where it found the page, at
+ * most a frame of the glide after its event: inside the glide once it has set out and while that
+ * step still ends short of scene 1. Past it, the page has got to the scene, and the rest of the
+ * step is a fresh one on from there, which travels on to the next scene as a notch there does. A
+ * key's event comes between frames, often with the page where the frame before had it, so the
+ * frame of the glide is read from the frames before.
+ */
+function keyInGlide(page: Page): Promise<NotchRead> {
+  return inGlide(page, { key: 'ArrowDown' }, ({ at, before, top }) => {
+    const late = before[before.length - 1] ?? at;
+    const early = before[before.length - 2] ?? late;
+    const frame = Math.max(at - late, late - early);
+    return Math.max(at, late) > 200 && at + frame + KEY_STEP < top - 1;
+  });
+}
+
 test(
   "the pin's snap, taken over by a key's scroll inside its glide, finishes on the scene ahead",
   { annotation, tag },
   async ({ page }) => {
-    await snapFromStart(page);
-    await page.keyboard.press('ArrowDown');
-    await expectRestsOn(page, 1);
+    const key = await keyInGlide(page);
+    await expectRestsOn(page, 1).catch((error: Error) => {
+      throw new Error(`${error.message}\n\nthe key as its event came: ${JSON.stringify(key)}`);
+    });
   },
 );
 
@@ -1048,14 +1093,18 @@ test(
 
 // A guard, not a pin: the snap before the rework finishes there too, so it keeps the rework from
 // reading the unapplied notch as a turn. A notch back once the snap has arrived turns the strip back
-// (the slow wheel's last notch, and the notch that comes as the snap arrives back on a scene).
+// (the slow wheel's last notch, and the notch that comes as the snap arrives back on a scene), so the
+// notch counts only when its event comes inside the glide, as notchInGlide reads it. On a slow
+// machine a notch sent as the glide sets out can come once it has arrived: #334's flake, where the
+// stage's own snap also cut the glide short at about half way (styles.css, its follow-up).
 test(
   "the pin's snap, a wheel notch against it during its eased frames, finishes on scene 1 and stays",
   { annotation, tag },
   async ({ page }) => {
-    await snapFromStart(page);
-    await page.mouse.wheel(0, -40);
-    await expectRestsOn(page, 1);
+    const notch = await notchInGlide(page, -40);
+    await expectRestsOn(page, 1).catch((error: Error) => {
+      throw new Error(`${error.message}\n\nthe notch as its event came: ${JSON.stringify(notch)}`);
+    });
   },
 );
 
