@@ -28,7 +28,8 @@
 //   drawn across its width there (the revised ruling, option 1: every
 //   scheme's focus colour sits just over 3:1 on its worst surface).
 // - occlusion: at each stop, the point at its center hits it, a descendant,
-//   or its label (2.4.11).
+//   or its label (2.4.11). One that reads covered is read again once the
+//   page holds still with focus still on it, and only that read clears it.
 // - overlays: each control that opens a dialog or menu, from the keyboard.
 //   Focus moves in and Tab keeps it in (containment), Escape closes it
 //   (escape), focus goes back to the control (focus-return), and
@@ -1060,16 +1061,27 @@ export async function keyboardFindings(
     if (options.occlusion && !active.hitsItself && (await layersCover(page, active))) {
       // Judged again once the page holds still, as one out of view is: what covers it may be on its
       // way off it, and the two shots layersCover() compares differ by what moves between them too.
-      await restingFocus(page);
+      // Only that second read can clear it, and only when the page did hold still and focus is
+      // still on it: a read of a page still moving, or of the box of a stop focus has left, says
+      // nothing of what covered this one, so the first read stands, as it did before the second
+      // read was added (item (b) after 1.0.2).
+      const rested = await restingFocus(page);
       const again = await inPage<Active>(page, { kind: 'active' });
-      if (!again.none && again.path === active.path) active = again;
-      if (!active.hitsItself && (await layersCover(page, active))) {
+      const same = !again.none && again.path === active.path;
+      if (rested && same) active = again;
+      if (!(rested && same) || (!active.hitsItself && (await layersCover(page, active)))) {
         findings.push({
           gate: 'occlusion',
           rule: 'obscured',
           path: active.path,
           expected: 'the point at its center hits it',
-          actual: `${active.hit || 'nothing'} is there`,
+          actual: `${active.hit || 'nothing'} is there${
+            rested && same
+              ? ''
+              : same
+                ? ` as it takes focus, and the page didn't hold still within ${REST_LIMIT_MS} ms for it to be read again`
+                : ', as it takes focus, and focus left it before it could be read again'
+          }`,
         });
       }
     }
