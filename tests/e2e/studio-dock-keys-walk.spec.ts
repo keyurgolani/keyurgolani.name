@@ -166,3 +166,20 @@ for (const id of Object.keys(FIRST_PARTY_PINS).sort()) {
     },
   );
 }
+
+test(
+  "a Tab stop the page makes once edit mode is on steps out of the order: the frame stays one Tab stop, where it was (PR #336's draft run)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    const frame = await open(page, app, 'pull-request');
+    const stop = frame.locator('[tabindex="0"]');
+    const field = await stop.getAttribute('data-studio-field');
+    // As a composition's script that runs once edit mode is on does: Pull Request's review makes
+    // its tabs a tab list, its current tab a Tab stop.
+    await frame.evaluate(() => {
+      for (const link of document.querySelectorAll('a[href]')) link.setAttribute('tabindex', '0');
+    });
+    await expect(stop).toHaveCount(1);
+    await expect(stop).toHaveAttribute('data-studio-field', field!);
+  },
+);

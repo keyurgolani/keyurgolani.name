@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { BOXES_PER_SECOND } from './protocol';
 import { nextPiece, startEditMode, targetOf, textNodeFor } from './frame-edit';
-import { el, FakeDocument, type FakeElement } from './test-support/fake-dom';
+import { el, FakeDocument, type FakeElement, FakeMutationObserver } from './test-support/fake-dom';
 
 // The frame's edit mode (Studio v1.1, §5.4.2), against a stand-in window and document: what a
 // marked piece is, how the roving keys move between pieces, and what a click, a key, a focus, a
@@ -23,6 +23,8 @@ class FakeWindow {
   readonly performance = { now: () => this.clock };
   hover = true;
   readonly observed: FakeElement[] = [];
+  /** What edit mode hears the page change with: the test flushes the document to give it. */
+  readonly MutationObserver = FakeMutationObserver;
   constructor(readonly document: FakeDocument) {
     document.onFocus = (target) => this.fire('focusin', { target });
   }
@@ -748,4 +750,73 @@ test("the arrows leave the page's form controls but where they type: a checkbox 
   assert.equal(key('ArrowDown').defaultPrevented, false, 'a list box keeps its arrows');
   count.focus();
   assert.equal(key('ArrowUp').defaultPrevented, false, 'a number field steps its number');
+});
+
+/** Each element of `document` whose tabindex is "0": the frame's Tab stops. */
+const tabStops = (document: FakeDocument) =>
+  document.all().filter((element) => element.getAttribute('tabindex') === '0');
+
+test("a Tab stop the page makes once edit mode is on steps out of the order, the frame's stays where it was, and the page's value comes back with edit mode off (PR #336)", (t) => {
+  const { mode, document, name, bare, space, label } = setup(t);
+  mode.set(true);
+  assert.deepEqual(tabStops(document), [name]);
+  // A composition's script that runs late: a tab list's current tab, a scroll region.
+  bare.setAttribute('tabindex', '0');
+  space.setAttribute('tabindex', '0');
+  document.flush();
+  assert.deepEqual(tabStops(document), [name], 'the frame is still one Tab stop, on its own');
+  assert.equal(bare.getAttribute('tabindex'), '-1');
+  assert.equal(space.getAttribute('tabindex'), '-1');
+  mode.set(false);
+  assert.equal(bare.getAttribute('tabindex'), '0', "the page's own, given back");
+  assert.equal(space.getAttribute('tabindex'), '0');
+  assert.equal(label.getAttribute('tabindex'), '3');
+  assert.equal(name.getAttribute('tabindex'), null);
+});
+
+test("edit mode's own moves are no page change: what comes back with edit mode off is the page's own", (t) => {
+  const { mode, document, key, name, tagline, label, bare } = setup(t);
+  mode.set(true);
+  name.focus();
+  key('ArrowDown');
+  document.flush();
+  assert.equal(document.activeElement, tagline);
+  assert.deepEqual(tabStops(document), [tagline]);
+  key('End');
+  key('Home');
+  document.flush();
+  assert.equal(tabStops(document).length, 1);
+  mode.set(false);
+  assert.equal(name.getAttribute('tabindex'), null);
+  assert.equal(tagline.getAttribute('tabindex'), null);
+  assert.equal(label.getAttribute('tabindex'), '3');
+  assert.equal(bare.getAttribute('tabindex'), null);
+});
+
+test('a control the page adds once edit mode is on joins the stops in document order, out of the Tab order, and leaves as it came', (t) => {
+  const { mode, document, key, name, highlight, section, outside } = setup(t);
+  mode.set(true);
+  const late = el('button', {}, 'Copy');
+  section.append(late);
+  document.flush();
+  assert.equal(late.getAttribute('tabindex'), '-1');
+  assert.deepEqual(tabStops(document), [name]);
+  highlight.focus();
+  key('ArrowDown');
+  assert.equal(document.activeElement, late, 'after the last piece, before the footer');
+  key('ArrowDown');
+  assert.equal(document.activeElement, outside.children[0]);
+  mode.set(false);
+  assert.equal(late.getAttribute('tabindex'), null);
+});
+
+test('an element whose tabindex the page keeps taking back is left to the page, so edit mode and the page never trade it without end', (t) => {
+  const { mode, document, name, bare } = setup(t);
+  mode.set(true);
+  for (let round = 0; round < 60; round += 1) {
+    bare.setAttribute('tabindex', '0');
+    document.flush();
+  }
+  assert.equal(bare.getAttribute('tabindex'), '0');
+  assert.equal(name.getAttribute('tabindex'), '0', "the frame's stop stays where it was");
 });

@@ -1,7 +1,8 @@
 // A stand-in DOM for the frame's edit mode (frame-edit.test.ts, frame-channel.test.ts): elements
 // with attributes, a parent, text, a box, an inline style and focus, and a document that finds
 // them by the selectors edit mode uses: a tag, `[name]` and `[name="value"]`, compounded and
-// listed with commas. Tests alone import it.
+// listed with commas. A FakeMutationObserver hears a document's attribute changes and added
+// elements, given to it when the test flushes the document. Tests alone import it.
 
 /** One compound selector: a tag or none, and attribute tests. */
 function compound(element: FakeElement, selector: string): boolean {
@@ -87,10 +88,21 @@ export class FakeElement {
     return this.nodes.map((node) => node.textContent).join('');
   }
   append(...nodes: Array<FakeElement | FakeText | string>): this {
+    const added: Array<FakeElement | FakeText> = [];
     for (const node of nodes) {
       const child = typeof node === 'string' ? new FakeText(node) : node;
       child.parent = this;
       this.nodes.push(child);
+      added.push(child);
+    }
+    if (this.document) {
+      for (const child of added) if (child instanceof FakeElement) this.document.adopt(child);
+      this.document.changed({
+        type: 'childList',
+        target: this,
+        addedNodes: added,
+        removedNodes: [],
+      });
     }
     return this;
   }
@@ -101,10 +113,15 @@ export class FakeElement {
     return this.attributes.has(name);
   }
   setAttribute(name: string, value: string): void {
+    const oldValue = this.getAttribute(name);
     this.attributes.set(name, String(value));
+    this.document?.changed({ type: 'attributes', target: this, attributeName: name, oldValue });
   }
   removeAttribute(name: string): void {
+    if (!this.attributes.has(name)) return;
+    const oldValue = this.getAttribute(name);
     this.attributes.delete(name);
+    this.document?.changed({ type: 'attributes', target: this, attributeName: name, oldValue });
   }
   matches(selector: string): boolean {
     return matches(this, selector);
@@ -129,13 +146,72 @@ export class FakeElement {
   }
 }
 
+/** A change a FakeMutationObserver hears, as a MutationRecord has it. */
+export interface FakeRecord {
+  readonly type: 'attributes' | 'childList';
+  readonly target: FakeElement;
+  readonly attributeName?: string;
+  readonly oldValue?: string | null;
+  readonly addedNodes?: ReadonlyArray<FakeElement | FakeText>;
+  readonly removedNodes?: ReadonlyArray<FakeElement | FakeText>;
+}
+
+/** A MutationObserver over a FakeDocument: what it hears waits for the document's flush. */
+export class FakeMutationObserver {
+  queue: FakeRecord[] = [];
+  filter: readonly string[] | null = null;
+  document: FakeDocument | null = null;
+  constructor(private readonly callback: (records: FakeRecord[], observer: unknown) => void) {}
+  observe(target: FakeDocument, options: { attributeFilter?: string[] } = {}): void {
+    this.document = target;
+    this.filter = options.attributeFilter ?? null;
+    target.observers.add(this);
+  }
+  disconnect(): void {
+    this.document?.observers.delete(this);
+    this.queue = [];
+  }
+  takeRecords(): FakeRecord[] {
+    const taken = this.queue;
+    this.queue = [];
+    return taken;
+  }
+  hear(record: FakeRecord): void {
+    if (record.type === 'attributes' && this.filter && !this.filter.includes(record.attributeName!))
+      return;
+    this.queue.push({ addedNodes: [], removedNodes: [], ...record });
+  }
+  deliver(): void {
+    const records = this.takeRecords();
+    if (records.length > 0) this.callback(records, this);
+  }
+}
+
 /** A document over `root`, which knows the focused element and tells `onFocus` of each focus. */
 export class FakeDocument {
   activeElement: FakeElement | null = null;
   readyState = 'complete';
   onFocus: (element: FakeElement) => void = () => {};
+  readonly observers = new Set<FakeMutationObserver>();
   constructor(readonly root: FakeElement) {
     for (const element of this.all()) element.document = this;
+  }
+  /** An element added to the document, and what's inside it, are the document's. */
+  adopt(element: FakeElement): void {
+    element.document = this;
+    element.children.forEach((child) => this.adopt(child));
+  }
+  changed(record: FakeRecord): void {
+    for (const observer of this.observers) observer.hear(record);
+  }
+  /** Gives each observer what it heard, as a microtask would, until nothing more is heard. */
+  flush(): void {
+    for (let round = 0; round < 1000; round += 1) {
+      const pending = [...this.observers].filter((observer) => observer.queue.length > 0);
+      if (pending.length === 0) return;
+      for (const observer of pending) observer.deliver();
+    }
+    throw new Error('the observers never settled');
   }
   all(): FakeElement[] {
     const out: FakeElement[] = [];

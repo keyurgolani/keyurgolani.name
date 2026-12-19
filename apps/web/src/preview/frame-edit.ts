@@ -75,6 +75,8 @@ function ownKeys(element: Element): 'all' | 'caret' | null {
 /** What edit mode's stops are, in document order. */
 const STOPS = `${FIELD},${ITEM},${SECTION},${CONTROL_STOP}`;
 const OUTLINE = '2px dashed currentColor';
+/** How often the page may take an element's tabindex back from edit mode before it's left to the page. */
+const MAX_RETAKEN = 50;
 
 /** The attribute and the value a target's element is found by: its field's, else its item's, else its section's. */
 const keyOf = (target: EditTarget): readonly [string, string] =>
@@ -215,10 +217,89 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
   let boxedAt = Number.NEGATIVE_INFINITY;
   let trailing: ReturnType<typeof setTimeout> | undefined;
   let observer: ResizeObserver | null = null;
+  /** The stop that holds the frame's one Tab stop, while edit mode is on. */
+  let current: Element | null = null;
+  /** Hears the page change its Tab stops while edit mode is on (heard, below). */
+  let watcher: MutationObserver | null = null;
+  /** The tabindex values edit mode wrote that the watcher hasn't heard yet, each element's in order. */
+  const written = new Map<Element, string[]>();
+  /** How many times the page took each element's tabindex back while edit mode was on. */
+  const retaken = new Map<Element, number>();
   const now = () => win.performance.now();
 
+  /** Gives `element` the tabindex `value` where it hasn't it, so the watcher hears it as edit mode's. */
+  const write = (element: Element, value: string) => {
+    if (element.getAttribute('tabindex') === value) return;
+    if (watcher) written.set(element, [...(written.get(element) ?? []), value]);
+    element.setAttribute('tabindex', value);
+  };
+
   const rove = (stop: Element) => {
-    for (const each of stops) each.setAttribute('tabindex', each === stop ? '0' : '-1');
+    current = stop;
+    for (const each of stops) write(each, each === stop ? '0' : '-1');
+  };
+
+  /** The page's stops in document order, each element's own tabindex kept to give back. */
+  const gather = (): Element[] => {
+    stops = [...win.document.querySelectorAll(STOPS)].filter((each) => stopKind(each) !== null);
+    const others = [...win.document.querySelectorAll(FOCUSABLE)];
+    for (const element of new Set([...stops, ...others])) {
+      if (!saved.has(element)) saved.set(element, element.getAttribute('tabindex'));
+    }
+    return others;
+  };
+
+  /** The frame's stop as edit mode starts: its first field the page shows, what a Tab into the frame is for. */
+  const firstStop = () =>
+    stops.find((each) => each.matches(FIELD) && shown(each)) ?? stops.find(shown) ?? stops[0];
+
+  /**
+   * What the page did to its Tab stops while edit mode is on, as a composition's script that runs
+   * once edit mode is on does: Pull Request's review makes its tabs a tab list, its current tab a
+   * Tab stop (PR #336's draft run). A value the page gives is the one to give back; the frame
+   * stays one Tab stop, on the stop it had; a control the page adds or takes away joins or leaves
+   * the stops. An element whose tabindex the page keeps taking back is left to it.
+   */
+  const heard = (records: MutationRecord[]) => {
+    if (!on) return;
+    let changed = false;
+    const before = new Map<Element, (string | null)[]>();
+    for (const record of records) {
+      if (record.type === 'childList') {
+        const nodes = [...record.addedNodes, ...record.removedNodes];
+        if (nodes.some((node) => node.nodeType === 1)) changed = true;
+      } else if (record.attributeName === 'tabindex') {
+        const element = record.target as Element;
+        before.set(element, [...(before.get(element) ?? []), record.oldValue]);
+      }
+    }
+    let taken = false;
+    for (const [element, olds] of before) {
+      // What each write left: the value the next one found, and the last one's, what's there now.
+      const values = [...olds.slice(1), element.getAttribute('tabindex')];
+      const mine = written.get(element) ?? [];
+      for (const value of values) {
+        if (mine.length > 0 && mine[0] === value) {
+          mine.shift();
+          continue;
+        }
+        saved.set(element, value);
+        retaken.set(element, (retaken.get(element) ?? 0) + 1);
+        taken = true;
+      }
+      if (mine.length > 0) written.set(element, mine);
+      else written.delete(element);
+    }
+    if (!changed && !taken) return;
+    const others = changed ? gather() : [...win.document.querySelectorAll(FOCUSABLE)];
+    const settle = (element: Element, value: string) => {
+      if ((retaken.get(element) ?? 0) <= MAX_RETAKEN) write(element, value);
+    };
+    for (const other of others) if (!stops.includes(other)) settle(other, '-1');
+    const stop = current?.isConnected && stops.includes(current) ? current : firstStop();
+    if (!stop) return;
+    current = stop;
+    for (const each of stops) settle(each, each === stop ? '0' : '-1');
   };
 
   const unhover = () => {
@@ -232,18 +313,28 @@ export function startEditMode(win: Window, send: Send, options: EditModeOptions 
     if (next === on) return;
     on = next;
     if (on) {
-      stops = [...win.document.querySelectorAll(STOPS)].filter((each) => stopKind(each) !== null);
-      const others = [...win.document.querySelectorAll(FOCUSABLE)];
-      for (const element of new Set([...stops, ...others])) {
-        saved.set(element, element.getAttribute('tabindex'));
-      }
-      for (const other of others) other.setAttribute('tabindex', '-1');
-      // The frame's stop is its first field the page shows: what a Tab into the frame is for.
-      const first =
-        stops.find((each) => each.matches(FIELD) && shown(each)) ?? stops.find(shown) ?? stops[0];
+      for (const other of gather()) write(other, '-1');
+      const first = firstStop();
       if (first) rove(first);
+      const Watcher = (win as unknown as { MutationObserver?: typeof MutationObserver })
+        .MutationObserver;
+      if (typeof Watcher === 'function') {
+        watcher = new Watcher(heard);
+        watcher.observe(win.document, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ['tabindex'],
+          attributeOldValue: true,
+        });
+      }
       return;
     }
+    watcher?.disconnect();
+    watcher = null;
+    written.clear();
+    retaken.clear();
+    current = null;
     for (const [element, value] of saved) {
       if (value === null) element.removeAttribute('tabindex');
       else element.setAttribute('tabindex', value);
