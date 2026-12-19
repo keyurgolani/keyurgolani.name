@@ -45,6 +45,20 @@
 # tag pushes. No job reads or writes a cache: setup-node and setup-buildx
 # run with their caches off, the installs are fresh, and no build names
 # cache-from or cache-to.
+#
+# A transport blip at a checkout or a setup-node that outlasts the action's
+# own retries fails its job, and a tag-path job that fails loses the
+# candidate or the final: a candidate can't re-run a shard (timing-rerun,
+# tests/quality/lib/perf/timing.ts). So every checkout and setup-node a tag
+# run reaches is tried once quietly, under a timeout of its own, and when
+# that fails, once more in the same attempt, strictly: a checkout five
+# minutes later, a setup-node a minute later. rc-quality-1 says what failed
+# four of v1.0.2-rc.5's shards. A try stops at 10 and 5 minutes in the
+# shards, and at 3 and 2 in every other job, whose checkouts took 18 seconds
+# at most and setup-nodes 5 in v1.0.2-rc.6 and the tag runs before it. Each
+# job's timeout-minutes is its own budget plus the most its tries and waits
+# take: 11 minutes, or 16 with setup-node. A try its timeout stops may leave
+# its process behind, and the second try runs beside it.
 name: release
 
 on:
@@ -297,14 +311,29 @@ jobs:
     name: classify
     if: ${{ github.ref_type == 'tag' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 16
     outputs:
       kind: ${{ steps.tag.outputs.kind }}
       version: ${{ steps.tag.outputs.version }}
       rc-tag: ${{ steps.tag.outputs.rc-tag }}
       image: ${{ steps.tag.outputs.image }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout is tried again when it fails, in the same attempt (the header
+      # says why), each try stopped at 3 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/release/
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: ci/release/
@@ -322,12 +351,29 @@ jobs:
     needs: [classify]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 16
     permissions:
       contents: read # check out the helper, and compare the commit with main
       actions: read # read ci's runs on the commit
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout is tried again when it fails, in the same attempt (the header
+      # says why), each try stopped at 3 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            ci/release/
+            quality/release/
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -364,17 +410,44 @@ jobs:
     needs: [classify, rc-verify]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 36
     outputs:
       count: ${{ steps.count.outputs.count }}
       shards1: ${{ steps.count.outputs.shards1 }}
       shards2: ${{ steps.count.outputs.shards2 }}
       shards3: ${{ steps.count.outputs.shards3 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout and setup-node are tried again when they fail, in the same attempt
+      # (the header says why), each try stopped at 3 and 2 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -789,12 +862,39 @@ jobs:
     needs: [classify, rc-quality-plan, rc-quality-1, rc-quality-2, rc-quality-3]
     if: ${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-plan.result == 'success' && (needs.rc-quality-1.result == 'success' || (needs.rc-quality-1.result == 'skipped' && needs.rc-quality-plan.outputs.shards1 == '[]')) && (needs.rc-quality-2.result == 'success' || (needs.rc-quality-2.result == 'skipped' && needs.rc-quality-plan.outputs.shards2 == '[]')) && (needs.rc-quality-3.result == 'success' || (needs.rc-quality-3.result == 'skipped' && needs.rc-quality-plan.outputs.shards3 == '[]')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 31
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout and setup-node are tried again when they fail, in the same attempt
+      # (the header says why), each try stopped at 3 and 2 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -842,16 +942,44 @@ jobs:
     needs: [classify, rc-verify]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 61
     env:
       REHEARSAL_IMAGE: portfolio:rehearsal
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout and setup-node are tried again when they fail, in the same attempt
+      # (the header says why), each try stopped at 3 and 2 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Every tag, for the previous release the previous-digest row builds.
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -893,7 +1021,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 56
     permissions:
       contents: read # check out the tagged commit
       packages: write # push the platform's index to GHCR
@@ -903,7 +1031,21 @@ jobs:
     env:
       IMAGE: ${{ needs.classify.outputs.image }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout is tried again when it fails, in the same attempt (the header
+      # says why), each try stopped at 3 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -960,7 +1102,7 @@ jobs:
     needs: [classify, rc-build]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 26
     permissions:
       contents: read # check out the helpers
       packages: write # push the merged index, and its attestation, to GHCR
@@ -972,7 +1114,22 @@ jobs:
       IMAGE: ${{ needs.classify.outputs.image }}
       REPORTS: reports/release
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout is tried again when it fails, in the same attempt (the header
+      # says why), each try stopped at 3 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/release/
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: ci/release/
@@ -1021,7 +1178,7 @@ jobs:
     needs: [classify, rc-merge]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 46
     permissions:
       contents: read # check out the commit and the previous release's lockfile
       packages: read # pull the candidate from GHCR while the package is private
@@ -1031,12 +1188,40 @@ jobs:
       REPORTS: reports/release
       INVENTORY: inventory/release
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout and setup-node are tried again when they fail, in the same attempt
+      # (the header says why), each try stopped at 3 and 2 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The previous final release's lockfile is the dependency baseline.
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -1127,15 +1312,42 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 46
     permissions:
       contents: read # check out the commit
       packages: read # pull the merged index from GHCR while the package is private
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout and setup-node are tried again when they fail, in the same attempt
+      # (the header says why), each try stopped at 3 and 2 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -1173,12 +1385,27 @@ jobs:
     needs: [classify, rc-merge, rc-scan, rc-smoke, rc-quality-verdict, rc-rehearsal]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 21
     permissions:
       contents: read # check out the helper
       packages: write # add the candidate tag on GHCR
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout is tried again when it fails, in the same attempt (the header
+      # says why), each try stopped at 3 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/release/
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: ci/release/
@@ -1205,11 +1432,26 @@ jobs:
     needs: [classify, rc-merge, rc-scan, rc-tag]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 21
     permissions:
       contents: write # create the pre-release
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout is tried again when it fails, in the same attempt (the header
+      # says why), each try stopped at 3 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/release/
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: ci/release/
@@ -1304,7 +1546,7 @@ jobs:
     needs: [classify]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'final' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 16
     permissions:
       contents: read # check out the tags
       actions: read # read the candidate's release runs
@@ -1313,10 +1555,25 @@ jobs:
       source-ref: ${{ steps.check.outputs.source-ref }}
       targets: ${{ steps.check.outputs.targets }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout is tried again when it fails, in the same attempt (the header
+      # says why), each try stopped at 3 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Every tag, to find the candidates and the releases already out.
+          fetch-depth: 0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Refuse unless the newest candidate on this commit passed its scan
         id: check
@@ -1331,7 +1588,7 @@ jobs:
     needs: [classify, promote-verify]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'final' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 46
     permissions:
       contents: read # check out the helpers
       packages: read # read the candidate from GHCR while the package is private
@@ -1342,10 +1599,37 @@ jobs:
       IMAGE: ${{ needs.classify.outputs.image }}
       REPORTS: reports/release
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout and setup-node are tried again when they fail, in the same attempt
+      # (the header says why), each try stopped at 3 and 2 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -1432,7 +1716,7 @@ jobs:
     needs: [classify, promote-verify, promote-scan]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'final' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 26
     # One promotion at a time, across every final tag, so two never race
     # for latest. GitHub keeps one pending job per group, so a third final
     # pushed while one runs and one waits cancels the waiting one: re-run
@@ -1452,12 +1736,40 @@ jobs:
       # The package the self-host files and the release notes' readers pull.
       PUBLISHED: ghcr.io/keyurgolani/portfolio
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout and setup-node are tried again when they fail, in the same attempt
+      # (the header says why), each try stopped at 3 and 2 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Every tag, to read the targets again just before moving them.
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 2
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -1545,11 +1857,26 @@ jobs:
     needs: [classify, promote-verify, promote-scan, promote]
     if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'final' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 21
     permissions:
       contents: write # create the release
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Its checkout is tried again when it fails, in the same attempt (the header
+      # says why), each try stopped at 3 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/release/
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: ci/release/
