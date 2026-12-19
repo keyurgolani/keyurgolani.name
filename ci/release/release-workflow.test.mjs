@@ -693,13 +693,17 @@ test('rc-smoke starts the merged digest on each platform, natively, with read ac
   assert.equal(job['runs-on'], '${{ matrix.runner }}');
   const smoke = job.steps.find((each) => each.run === 'pnpm ci:image');
   assert.ok(smoke, 'rc-smoke runs pnpm ci:image as a step of its own');
-  // Neither leg is optional: the smoke runs on each, unconditioned, and only the reports'
-  // steps run always().
+  // Neither leg is optional: the smoke runs on each, unconditioned, the second checkout and
+  // setup-node run only when the first failed, and only the reports' steps run always().
   assert.equal(smoke.if, undefined);
   assert.equal(job['continue-on-error'], undefined);
   assert.deepEqual(
     job.steps.filter((each) => each.if !== undefined).map((each) => [each.name, each.if]),
     [
+      ['Wait before checking out again', "${{ steps.checkout.outcome == 'failure' }}"],
+      ['Check out again', "${{ steps.checkout.outcome == 'failure' }}"],
+      ['Wait before setting up Node again', "${{ steps.setup-node.outcome == 'failure' }}"],
+      ['Set up Node again', "${{ steps.setup-node.outcome == 'failure' }}"],
       ['Failure summary', '${{ always() }}'],
       ['Upload reports', '${{ always() }}'],
     ],
@@ -714,8 +718,81 @@ test('rc-smoke starts the merged digest on each platform, natively, with read ac
   assert.ok(JSON.stringify(JOBS['rc-smoke'].steps).includes('docker/login-action@'));
 });
 
-test("no job or step of a candidate's or a final's run sets continue-on-error but each shard's first checkout, setup-node and verdict upload, which a strict second try follows, so no check of the tag path can fail quietly", () => {
-  const quiet = [...RC_JOBS, ...FINAL_JOBS, 'classify'].flatMap((id) => [
+// Every job a tag run starts: classify, then a candidate's or a final's.
+const TAG_JOBS = [...RC_JOBS, ...FINAL_JOBS, 'classify'];
+
+// On 12-18 at 20:00-20:04Z, git-transport errors (HTTP/2 CANCEL, early EOF, bad pack header, 503)
+// outlasted the checkout's own three tries, about a minute, and failed shards 292, 293, 294 and 296
+// of v1.0.2-rc.5 before any test; shard 297's, begun at 20:04:29, passed. The same day a stalled
+// download held setup-node in quality-pr (16/16) of ci run 50384695018 to its 30-minute timeout
+// with Node already in place. A candidate can't re-run a shard (timing-rerun,
+// tests/quality/lib/perf/timing.ts), and any job of the tag path that fails loses the candidate or
+// the final, so each checkout and setup-node is tried again inside the job's one attempt.
+//
+// Each try's timeout. Over v1.0.2-rc.6's 123 shards a checkout took 14 seconds at p99, and one
+// stalled 326 seconds before its own retry got through, and a setup-node took 10 at most: a
+// shard's tries stop at 10 and 5 minutes. Every other job's checkouts took 18 seconds at most and
+// its setup-nodes 5, in v1.0.2-rc.6 and, for the jobs rc.6 hadn't reached, v1.0.1-rc.4, v1.0.0 and
+// v1.0.1: theirs stop at 3 and 2.
+const RETRIED = [
+  {
+    action: 'actions/checkout',
+    id: 'checkout',
+    wait: 'Wait before checking out again',
+    again: 'Check out again',
+    seconds: 300,
+    minutes: { shard: 10, other: 3 },
+  },
+  {
+    action: 'actions/setup-node',
+    id: 'setup-node',
+    wait: 'Wait before setting up Node again',
+    again: 'Set up Node again',
+    seconds: 60,
+    minutes: { shard: 5, other: 2 },
+  },
+];
+
+/** The minutes each of `id`'s tries of `minutes` stops at. */
+const tryMinutes = (id, minutes) => (QUALITY_JOBS.includes(id) ? minutes.shard : minutes.other);
+
+/** The retried actions `id` uses. */
+const retriedIn = (id) => RETRIED.filter(({ action }) => uses(id, action).length > 0);
+
+/** The step conditions of `id`'s waits and second tries, in step order. */
+const retryConditions = (id) =>
+  retriedIn(id).flatMap(({ id: own, wait, again }) => {
+    const failed = `\${{ steps.${own}.outcome == 'failure' }}`;
+    return [
+      [id, wait, failed],
+      [id, again, failed],
+    ];
+  });
+
+// The minutes each job has for its own work, with the most its tries and waits can take on top: a
+// shard's 120, the ceiling it's fitted to (RELEASE_FIT_MINUTES, tests/quality/lib/release-fit.ts),
+// and every other job's timeout-minutes before its tries were doubled.
+const OWN_MINUTES = {
+  'rc-verify': 5,
+  'rc-quality-plan': 20,
+  ...Object.fromEntries(QUALITY_JOBS.map((id) => [id, 120])),
+  'rc-quality-verdict': 15,
+  'rc-rehearsal': 45,
+  'rc-build': 45,
+  'rc-merge': 15,
+  'rc-scan': 30,
+  'rc-smoke': 30,
+  'rc-tag': 10,
+  'rc-release': 10,
+  'promote-verify': 5,
+  'promote-scan': 30,
+  promote: 10,
+  'promote-release': 10,
+  classify: 5,
+};
+
+test("no job or step of a candidate's or a final's run sets continue-on-error but each first checkout and setup-node, and each shard's verdict upload, which a strict second try follows, so no check of the tag path can fail quietly", () => {
+  const quiet = TAG_JOBS.flatMap((id) => [
     ...(JOBS[id]['continue-on-error'] === undefined ? [] : [`${id}: continue-on-error`]),
     ...stepsOf(id)
       .filter((each) => each['continue-on-error'] !== undefined)
@@ -723,10 +800,13 @@ test("no job or step of a candidate's or a final's run sets continue-on-error bu
   ]);
   assert.deepEqual(
     quiet,
-    QUALITY_JOBS.flatMap((id) => [
-      `${id}, ${uses(id, 'actions/checkout')[0].uses}: continue-on-error`,
-      `${id}, ${uses(id, 'actions/setup-node')[0].uses}: continue-on-error`,
-      `${id}, Upload the verdict files: continue-on-error`,
+    TAG_JOBS.flatMap((id) => [
+      ...RETRIED.flatMap(({ action }) =>
+        uses(id, action)
+          .slice(0, 1)
+          .map((first) => `${id}, ${first.uses}: continue-on-error`),
+      ),
+      ...(QUALITY_JOBS.includes(id) ? [`${id}, Upload the verdict files: continue-on-error`] : []),
     ]),
   );
   // Storage's "The server is busy" failed shard 633 of v1.0.2-rc.2, whose every test had passed.
@@ -759,43 +839,28 @@ test("no job or step of a candidate's or a final's run sets continue-on-error bu
   );
 });
 
-// On 12-18 at 20:00-20:04Z, git-transport errors (HTTP/2 CANCEL, early EOF, bad pack header, 503)
-// outlasted the checkout's own three tries, about a minute, and failed shards 292, 293, 294 and 296
-// of v1.0.2-rc.5 before any test; shard 297's, begun at 20:04:29, passed. The same day a stalled
-// download held setup-node in quality-pr (16/16) of ci run 50384695018 to its 30-minute timeout
-// with Node already in place. A candidate can't re-run a shard (timing-rerun,
-// tests/quality/lib/perf/timing.ts), so each is tried again inside the job's one attempt.
-const RETRIED = [
-  {
-    action: 'actions/checkout',
-    id: 'checkout',
-    wait: 'Wait before checking out again',
-    again: 'Check out again',
-    seconds: 300,
-    minutes: 10,
-  },
-  {
-    action: 'actions/setup-node',
-    id: 'setup-node',
-    wait: 'Wait before setting up Node again',
-    again: 'Set up Node again',
-    seconds: 60,
-    minutes: 5,
-  },
-];
-
-test("each shard's checkout and setup-node are tried again in the job's one attempt, after a wait, by a strict step of the same action and inputs, each try under a timeout of its own", () => {
-  for (const id of QUALITY_JOBS) {
+test("every checkout and setup-node of the tag path is tried again in the job's one attempt, after a wait, by a strict step of the same action and inputs, each try under a timeout of its own", () => {
+  // Every job of the tag path checks out but the one that only re-runs a run.
+  assert.deepEqual(
+    TAG_JOBS.filter((id) => uses(id, 'actions/checkout').length === 0),
+    ['rc-promote-rerun'],
+  );
+  assert.deepEqual(
+    Object.keys(OWN_MINUTES).sort(),
+    TAG_JOBS.filter((id) => id !== 'rc-promote-rerun').sort(),
+  );
+  for (const id of TAG_JOBS) {
     const steps = stepsOf(id);
-    for (const { action, id: own, wait, again, seconds, minutes } of RETRIED) {
+    for (const { action, id: own, wait, again, seconds, minutes } of retriedIn(id)) {
       const tries = uses(id, action);
       assert.equal(tries.length, 2, `${id}: ${action} twice`);
       const [first, second] = tries;
       const at = steps.indexOf(first);
       const failed = `\${{ steps.${own}.outcome == 'failure' }}`;
+      const limit = tryMinutes(id, minutes);
       assert.equal(first.id, own, id);
       assert.equal(first['continue-on-error'], true, id);
-      assert.equal(first['timeout-minutes'], minutes, `${id}: a stalled ${action} stops`);
+      assert.equal(first['timeout-minutes'], limit, `${id}: a stalled ${action} stops`);
       assert.deepEqual(
         steps.slice(at + 1, at + 3),
         [
@@ -803,7 +868,7 @@ test("each shard's checkout and setup-node are tried again in the job's one atte
           {
             name: again,
             if: failed,
-            'timeout-minutes': minutes,
+            'timeout-minutes': limit,
             uses: first.uses,
             with: first.with,
           },
@@ -812,20 +877,26 @@ test("each shard's checkout and setup-node are tried again in the job's one atte
       );
       assert.equal(second, steps[at + 2], id);
     }
-    // Both open the job, checkout first, and the install comes after them.
+    // They open the job, checkout first, and setup-node, where the job has one, right after.
+    if (retriedIn(id).length === 0) continue;
     const firstOf = (action) => steps.indexOf(uses(id, action)[0]);
     assert.equal(firstOf('actions/checkout'), 0, id);
-    assert.equal(firstOf('actions/setup-node'), 3, id);
-    assert.equal(steps[6].name, 'Install, with no cache', id);
+    if (uses(id, 'actions/setup-node').length > 0) {
+      assert.equal(firstOf('actions/setup-node'), 3, id);
+    }
+    if (QUALITY_JOBS.includes(id)) assert.equal(steps[6].name, 'Install, with no cache', id);
     // The retry is the job's own: no step reads the attempt or asks for a re-run.
     assert.doesNotMatch(JSON.stringify(JOBS[id]), /run_attempt|RUN_ATTEMPT|rerun/i, id);
-    // Every try at its timeout and every wait still leave the 120 minutes a shard is fitted to
-    // (RELEASE_FIT_MINUTES, tests/quality/lib/release-fit.ts) inside the job's timeout.
-    const worst = RETRIED.reduce(
-      (sum, { seconds, minutes }) => sum + 2 * minutes + seconds / 60,
+    // Every try at its timeout and every wait still leave the job its own minutes inside its
+    // timeout.
+    const worst = retriedIn(id).reduce(
+      (sum, { seconds, minutes }) => sum + 2 * tryMinutes(id, minutes) + seconds / 60,
       0,
     );
-    assert.ok(120 + worst < JOBS[id]['timeout-minutes'], `${id}: ${worst} minutes of retries`);
+    assert.ok(
+      OWN_MINUTES[id] + worst <= JOBS[id]['timeout-minutes'],
+      `${id}: ${OWN_MINUTES[id]} minutes of its own and ${worst} of tries and waits`,
+    );
   }
 });
 
@@ -835,22 +906,23 @@ test("rc-verify's two checks run unconditioned, and every step if: on a candidat
       .filter((each) => each.run !== undefined)
       .map((each) => [each.run, each.if]),
     [
+      ['sleep 300', "${{ steps.checkout.outcome == 'failure' }}"],
       ['node ci/release/verify-scope.mjs', undefined],
       ['node ci/release/verify-rc.mjs', undefined],
     ],
   );
-  // The only step conditions of the tag path: the reports', the shards' verdict files' and the scans' own.
-  const conditioned = [...RC_JOBS, ...FINAL_JOBS, 'classify'].flatMap((id) =>
+  // The only step conditions of the tag path: the second tries', the reports', the shards' verdict
+  // files' and the scans' own.
+  const conditioned = TAG_JOBS.flatMap((id) =>
     stepsOf(id)
       .filter((each) => each.if !== undefined)
       .map((each) => [id, each.name ?? each.uses ?? each.run, each.if]),
   );
   assert.deepEqual(conditioned, [
+    ...retryConditions('rc-verify'),
+    ...retryConditions('rc-quality-plan'),
     ...QUALITY_JOBS.flatMap((id) => [
-      [id, 'Wait before checking out again', "${{ steps.checkout.outcome == 'failure' }}"],
-      [id, 'Check out again', "${{ steps.checkout.outcome == 'failure' }}"],
-      [id, 'Wait before setting up Node again', "${{ steps.setup-node.outcome == 'failure' }}"],
-      [id, 'Set up Node again', "${{ steps.setup-node.outcome == 'failure' }}"],
+      ...retryConditions(id),
       [id, 'Scrub reports', '${{ always() }}'],
       [id, 'Failure summary', '${{ always() }}'],
       [id, 'Pack the verdict files', "${{ always() && steps.scrub.outcome == 'success' }}"],
@@ -866,9 +938,14 @@ test("rc-verify's two checks run unconditioned, and every step if: on a candidat
         "${{ always() && steps.scrub.outcome == 'success' && steps.pack.outputs.clean != 'true' }}",
       ],
     ]),
+    ...retryConditions('rc-quality-verdict'),
     ['rc-quality-verdict', 'Failure summary', '${{ always() }}'],
     ['rc-quality-verdict', 'Upload reports', '${{ always() }}'],
+    ...retryConditions('rc-rehearsal'),
     ['rc-rehearsal', 'Upload reports', '${{ always() }}'],
+    ...retryConditions('rc-build'),
+    ...retryConditions('rc-merge'),
+    ...retryConditions('rc-scan'),
     ['rc-scan', 'Install Grype', '${{ !cancelled() }}'],
     ['rc-scan', 'Find the dependency baseline', '${{ !cancelled() }}'],
     [
@@ -878,9 +955,17 @@ test("rc-verify's two checks run unconditioned, and every step if: on a candidat
     ],
     ['rc-scan', 'Upload reports', '${{ always() }}'],
     ['rc-scan', 'Upload the inventory', '${{ always() }}'],
+    ...retryConditions('rc-smoke'),
     ['rc-smoke', 'Failure summary', '${{ always() }}'],
     ['rc-smoke', 'Upload reports', '${{ always() }}'],
+    ...retryConditions('rc-tag'),
+    ...retryConditions('rc-release'),
+    ...retryConditions('promote-verify'),
+    ...retryConditions('promote-scan'),
     ['promote-scan', 'Upload reports', '${{ always() }}'],
+    ...retryConditions('promote'),
+    ...retryConditions('promote-release'),
+    ...retryConditions('classify'),
   ]);
 });
 
