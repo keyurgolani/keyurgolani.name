@@ -1622,6 +1622,25 @@ const glidesClear = (to: number) =>
     `<p><a href="#first">A link in the clear</a></p><a id="under" href="#under">A link under it</a><header></header>
   <script>document.getElementById('under').addEventListener('focus', ({ target }) => { let step = 0; const glide = () => { target.style.top = 40 + ((${to} - 40) * ++step) / 5 + 'px'; if (step < 5) requestAnimationFrame(glide); }; setTimeout(glide, 200); }, { once: true });</script>`,
   );
+/**
+ * A link a band of the page covers as it takes focus, the band 85% opaque, so the check reads the
+ * pixels under it. Half a second on, the page either moves focus to the link after it and scrolls
+ * the band 80px up off the link's place (`moves`), or takes the band away and sets the link swaying
+ * for good (`sways`): the read after the wait is of another stop's box, or of a page still moving.
+ */
+const LEFT_UNDER = (then: 'moves' | 'sways') =>
+  built(
+    'A link a band covers as it takes focus',
+    'body { margin: 0; } main { height: 3000px; } .band { position: absolute; inset: 280px 0 auto; height: 80px; background: rgb(34 34 34 / 0.85); } #under { position: absolute; top: 300px; left: 48px; color: #222; } #after { position: absolute; top: 600px; left: 48px; color: #222; }',
+    `<a id="under" href="#under">A link under the band</a><a id="after" href="#after">The link after it</a><div class="band"></div>
+  <script>document.getElementById('under').addEventListener('focus', ({ target }) => setTimeout(() => {
+    ${
+      then === 'moves'
+        ? "scrollBy(0, 80); document.getElementById('after').focus({ preventScroll: true });"
+        : "document.querySelector('.band').remove(); let at = 0; const step = () => { at = (at + 1) % 120; target.style.translate = (at < 60 ? at : 120 - at) + 'px'; requestAnimationFrame(step); }; step();"
+    }
+  }, 500), { once: true });</script>`,
+  );
 /** A link under a grain at 3%, whose own stripes run for half a second once it takes focus. */
 const GRAIN_OVER_MOTION = built(
   'A link whose stripes run',
@@ -3095,6 +3114,25 @@ export const A11Y_CASES: readonly MetaCase[] = [
     'the same link, which comes to rest still under the header',
     glidesClear(60),
     /^occlusion obscured: /,
+    onePerStop(occlusion, ['#under']),
+  ),
+  // The second read clears a stop only when the page held still and focus is still on it. One whose
+  // page moves focus on, and the band off its place, keeps its first read, as does one whose page
+  // never holds still once the band has gone: each fails, never passing on a read of another box.
+  builtCase(
+    'focus-moves-on',
+    'occlusion',
+    'a page of its own: a link an 85% band covers as it takes focus, after which the page moves focus on and scrolls the band 80px off its place',
+    LEFT_UNDER('moves'),
+    /^occlusion obscured: .* focus left it before it could be read again$/,
+    onePerStop(occlusion, ['#under']),
+  ),
+  builtCase(
+    'never-rests-under',
+    'occlusion',
+    'a page of its own: a link an 85% band covers as it takes focus, after which the band goes and the link sways for good',
+    LEFT_UNDER('sways'),
+    /^occlusion obscured: .* the page didn't hold still within \d+ ms for it to be read again$/,
     onePerStop(occlusion, ['#under']),
   ),
   {
