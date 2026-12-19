@@ -6,6 +6,7 @@ import { ownerApp } from '../harness/profile-matrix';
 import {
   currentSection,
   inFrame,
+  loadStudio,
   markFrame,
   openDockStudio,
   openEntry,
@@ -451,7 +452,7 @@ test(
     await seedDraft(app, 'Rowan Site Finding', BLOCKED);
     await signIn(page, app, secret.password);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/studio#content');
+    await loadStudio(page, '#content');
     await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
     await showProblems(page).click();
     await expect(page.getByRole('region', { name: 'Checks' })).toBeVisible();
@@ -482,7 +483,7 @@ test(
     await seedDraft(app, 'Rowan Away', SITE, BLANK_BODY('Rowan Away'));
     await signIn(page, app, secret.password);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/studio#content');
+    await loadStudio(page, '#content');
     await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
     const { first } = findingsOf(page);
     await showProblems(page).focus();

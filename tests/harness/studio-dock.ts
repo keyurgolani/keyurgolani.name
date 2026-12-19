@@ -6,6 +6,17 @@ import { command, signIn } from './preview-grants';
 // The dock shell's helpers (Studio v1.1): sign in and open it, reach a section, and read the
 // save state and the status region, as the owner sees them.
 
+/**
+ * Loads /studio at `hash` (as "#content") as a new document. A hash alone, on a /studio page that
+ * is still hydrating, is lost under load: Next's router writes the URL it read as it started, with
+ * no fragment, over it as it commits, so the shell stays on Look, and a reload then loads that
+ * URL (PR #336's draft run). From another document the fragment is in the router's URL too.
+ */
+export async function loadStudio(page: Page, hash: string): Promise<void> {
+  await page.goto('about:blank');
+  await page.goto(`/studio${hash}`);
+}
+
 /** Signs in and opens the dock shell, at `hash` if given (as "#history"). */
 export async function openDockStudio(
   page: Page,
@@ -14,10 +25,9 @@ export async function openDockStudio(
   hash = '',
 ): Promise<void> {
   await signIn(page, app, password);
-  await page.goto(`/studio${hash}`);
-  // Signing in lands on /studio, so a hash alone is a move within the page, which the shell can
-  // miss under load before it listens (it then stays on Look): a load reads the hash for sure.
-  if (hash !== '') await page.reload();
+  // Signing in lands on /studio.
+  if (hash === '') await page.goto('/studio');
+  else await loadStudio(page, hash);
   await expect(page.locator('.studio-dock-shell')).toBeVisible();
 }
 

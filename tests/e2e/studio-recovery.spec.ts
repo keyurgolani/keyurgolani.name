@@ -71,6 +71,10 @@ test(
   { annotation: [STUDIO] },
   async ({ context, app }) => {
     const draft = await seedDraft(app, 'Rowan Twin');
+    // This test is the journal's: Studio v1.1 autosaves text after a pause, and a save drops the
+    // tab's entry, so both tabs' draft.save is held off and what each types stays unsaved, in the
+    // journal. Under load the first tab's save landed before the duplicate's check (PR #336).
+    await context.route('**/api/studio/draft.save', (route) => route.abort('failed'));
     const first = await context.newPage();
     await signIn(first, app, secret.password);
     await first.goto('/studio#content');
