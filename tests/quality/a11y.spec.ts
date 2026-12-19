@@ -194,8 +194,22 @@ test.describe("the host's focus ring on a phone", () => {
       expect(await page.evaluate(() => document.activeElement?.textContent)).toBe(
         'Go to the home page',
       );
+      // Since Studio v1.1 (§5.8) the ring is the dock shell's, in its focus color, `--st-focus`
+      // on .studio, which studio-sign-in-look.spec.ts holds to 3:1 on the ground; before, it
+      // was the text's color.
+      const shellFocus = await page.evaluate(() => {
+        const main = document.querySelector('main.studio-chrome')!;
+        if (getComputedStyle(main).getPropertyValue('--st-focus').trim() === '') return null;
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--st-focus)';
+        main.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      expect(shellFocus, "the dock shell's focus color, on Studio's pages").not.toBeNull();
       const ring = await outline(page);
-      expect(ring).toEqual({ style: 'solid', width: '2px', color: ring.text, text: ring.text });
+      expect(ring).toEqual({ style: 'solid', width: '2px', color: shellFocus, text: ring.text });
     },
   );
 });
