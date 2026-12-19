@@ -1727,24 +1727,47 @@ const scrolledPanel = (title: string, when: 'top' | 'away', height: string) =>
 const PANEL_GOES = scrolledPanel('A panel that goes with the scroll', 'top', '90vh');
 /** It comes with the scroll, over the middle of the viewport, with room under it. */
 const PANEL_COMES = scrolledPanel('A panel that comes with the scroll', 'away', '60vh');
-/** A paragraph below the fold, on a page that notes, each frame, where the frame before it stood. */
+/**
+ * A paragraph below the fold, on a page that notes, each frame, where the frame before it stood,
+ * and the furthest down a frame has stood.
+ */
 const NOTES_SCROLL = built(
   'A page that notes its scroll',
   '.band { margin: 1600px 0; background: linear-gradient(90deg, #fff, #f6f6f6); color: #222; }',
-  '<p class="band">A paragraph below the fold.</p><script>let last = 0; globalThis.noted = 0; const note = () => { globalThis.noted = last; last = scrollY; requestAnimationFrame(note); }; note();</script>',
+  '<p class="band">A paragraph below the fold.</p><script>let last = 0; globalThis.noted = 0; globalThis.furthest = 0; const note = () => { globalThis.noted = last; globalThis.furthest = Math.max(globalThis.furthest, last); last = scrollY; requestAnimationFrame(note); }; note();</script>',
 );
-/** The sampler, `check`, with a finding when it hands the page back before the page has painted where it put it. */
+/**
+ * The sampler, `check`, with a finding when it hands the page back before the page has painted
+ * where it put it, and one when no frame it painted had the paragraph in view: a sampler that
+ * never scrolls leaves the page at its top, where it painted, so the hand-back alone proves
+ * nothing (Sourcery on #331, item (e) after 1.0.2).
+ */
 const handedBackPainted =
   (check: (page: Page) => Promise<Finding[]>) =>
   async (page: Page): Promise<Finding[]> => {
     const findings = await check(page);
-    const { at, noted } = await page.evaluate(() => ({
+    const { at, noted, furthest, top } = await page.evaluate(() => ({
       at: scrollY,
       noted: (globalThis as unknown as { noted: number }).noted,
+      furthest: (globalThis as unknown as { furthest: number }).furthest,
+      // How far down the page must stand for the paragraph's top to be in view.
+      top: document.querySelector('.band')!.getBoundingClientRect().top + scrollY - innerHeight,
     }));
-    return at === noted
-      ? findings
-      : [...findings, { gate: 'meta', rule: 'unpainted', actual: `at ${at}, painted at ${noted}` }];
+    return [
+      ...findings,
+      ...(at === noted
+        ? []
+        : [{ gate: 'meta', rule: 'unpainted', actual: `at ${at}, painted at ${noted}` }]),
+      ...(furthest > top
+        ? []
+        : [
+            {
+              gate: 'meta',
+              rule: 'unscrolled',
+              actual: `no frame was painted with the paragraph in view: the furthest stood at ${furthest}, and it shows past ${Math.round(top)}`,
+            },
+          ]),
+    ];
   };
 
 /** contrast-stuck.html with text at 1.00:1 that nothing covers. */
