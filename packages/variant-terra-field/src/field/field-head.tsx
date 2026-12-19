@@ -1,5 +1,6 @@
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { chromeIds, type Field, type HomeModel } from '../model';
+import { entryMarks } from '../parts';
 
 // A destination's field head (TF-M5): the destination opens on its own
 // ground on the page's axis, its word at headline size and its short
@@ -43,8 +44,13 @@ export function FieldHead({
             <nav className="tf-fieldhead__nav" aria-labelledby={ids.fieldTitle(field.id)}>
               <ul className="tf-fieldhead__index tf-compact" role="list">
                 {field.index.map((entry) => (
-                  <li key={entry.id}>
-                    <a href={entry.href} lang={entry.lang} dir={entry.dir}>
+                  <li key={entry.id} {...entryMarks(input, entry.id, entry.title).item}>
+                    <a
+                      href={entry.href}
+                      lang={entry.lang}
+                      dir={entry.dir}
+                      {...entryMarks(input, entry.id, entry.title).text}
+                    >
                       {entry.title}
                     </a>
                   </li>

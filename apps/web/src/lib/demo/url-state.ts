@@ -1,4 +1,5 @@
 import { HOME_PAGE, type FramePage } from '~/lib/studio/pages';
+import { modeFits, type SchemeModes } from '~/lib/studio/scheme-modes';
 import { PACK_AXES, QUERY_KEYS } from '@portfolio/appearance';
 import {
   AXES,
@@ -44,6 +45,16 @@ export function sourceAfterImport(source: DemoSource, imported: boolean): DemoSo
 export const SOURCE_KEY = 'source';
 
 /**
+ * What the URL's query holds that the selection's URL doesn't write: a flag a page reads, as
+ * the dock shell's is until Demo's flip. Kept as the URL follows the selection; the selection's
+ * keys, the source and a `task`, which becomes the fragment, are the selection's to write.
+ */
+export function keptQuery(search: string): readonly (readonly [string, string])[] {
+  const owned = new Set<string>([...Object.values(QUERY_KEYS), SOURCE_KEY, 'task']);
+  return [...new URLSearchParams(search)].filter(([key]) => !owned.has(key));
+}
+
+/**
  * The source `search` names: the reference only when the URL says exactly
  * `source=reference` once and the page has one to show. Anything else, a
  * reference the demo doesn't have included, is the sample.
@@ -56,8 +67,8 @@ export function sourceFrom(search: URLSearchParams, hasReference: boolean): Demo
 /** The five values Demo Studio shows, by axis. */
 export type DemoSelection = Readonly<Record<CatalogAxis, string>>;
 
-/** The display modes a color scheme has, by its id, for the ones the page knows. */
-export type SchemeModes = Readonly<Record<string, readonly string[]>>;
+export type { SchemeModes } from '~/lib/studio/scheme-modes';
+export { modeFits } from '~/lib/studio/scheme-modes';
 
 /** What a selection is checked against: the catalog's options, and each scheme's modes. */
 export interface SelectionRules {
@@ -70,17 +81,6 @@ export function offers(catalog: AppearanceCatalog, axis: CatalogAxis, value: str
   return catalog.axes.some(
     (entry) => entry.axis === axis && entry.options.some((option) => option.id === value),
   );
-}
-
-/**
- * Whether the scheme `scheme` can show the display mode `mode`. System and
- * high contrast fit every scheme, and light or dark one that has it. A
- * scheme the page names no modes for holds nothing against a mode.
- */
-export function modeFits(schemeModes: SchemeModes | undefined, scheme: string, mode: string) {
-  if (mode === 'system' || mode === 'high-contrast') return true;
-  const modes = schemeModes?.[scheme];
-  return modes === undefined || modes.includes(mode);
 }
 
 /**

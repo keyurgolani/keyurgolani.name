@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import {
+  footerLinkMarks,
   hrefFor,
   present,
   sameTarget,
@@ -39,6 +41,28 @@ export function Branch({ review }: { review: Review }) {
   );
 }
 
+/** A link's words' marker: the address's own field, or the link's or action's label. */
+function linkMarks(input: VariantRenderInput, link: FooterLink): Readonly<Record<string, string>> {
+  const email = reviewOf(input).footer.email;
+  if (email && link.href === email.href && link.text === email.text)
+    return fieldMark(input, 'identity', 'email');
+  // A call to action's action carries its section's item, shown outside its frame.
+  const cta = input.portfolio.sections.find(
+    (section) =>
+      section.kind === 'cta' &&
+      [section.primaryAction, section.secondaryAction].some(
+        (action) =>
+          action !== undefined &&
+          action.label === link.text &&
+          hrefFor(action.url, input) === link.href,
+      ),
+  );
+  return {
+    ...(cta ? itemMark(input, 'sections', cta.id) : {}),
+    ...footerLinkMarks(input, link),
+  };
+}
+
 /** A link out, opening another tab when it leaves the site. */
 function Out({
   link,
@@ -46,12 +70,14 @@ function Out({
   merge,
   lang,
   children,
+  marks,
 }: {
   link: FooterLink;
   className?: string;
   merge?: boolean;
   lang: 'en' | undefined;
   children: ReactNode;
+  marks?: Readonly<Record<string, string>>;
 }) {
   const leaves = external(link.href);
   return (
@@ -60,6 +86,7 @@ function Out({
       href={link.href}
       {...(leaves ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       {...(merge ? { 'data-pr-merge': '' } : {})}
+      {...marks}
     >
       {children}
       {leaves ? <Sr lang={lang}> (opens in a new tab)</Sr> : null}
@@ -74,6 +101,7 @@ export function MergeBody({
   links,
 }: {
   input: VariantRenderInput;
+  /** The contact's message, written at `contact.message`. */
   message?: string;
   links: readonly FooterLink[];
 }) {
@@ -125,16 +153,22 @@ export function MergeBody({
           <Out link={target} className="pr-btn pr-btn--merge" merge lang={lang}>
             <Words lang={lang}>Approve and merge</Words>
           </Out>
-          <span className="pr-merge__via">
+          <span className="pr-merge__via" {...linkMarks(input, target)}>
             <span aria-hidden="true">{'→'} </span>
             {target.text}
           </span>
         </p>
       ) : null}
-      {present(message) ? <p className="pr-merge__msg">{message}</p> : null}
+      {present(message) ? (
+        <p className="pr-merge__msg" {...fieldMark(input, 'contact', 'message')}>
+          {message}
+        </p>
+      ) : null}
       {email && target?.text !== email.text ? (
         <p className="pr-merge__mail">
-          <a href={email.href}>{email.text}</a>
+          <a href={email.href} {...fieldMark(input, 'identity', 'email')}>
+            {email.text}
+          </a>
         </p>
       ) : null}
       {others.length > 0 ? (
@@ -145,7 +179,7 @@ export function MergeBody({
           <ul className="pr-merge__o" role="list">
             {others.map((link) => (
               <li key={link.href}>
-                <Out link={link} lang={lang}>
+                <Out link={link} lang={lang} marks={linkMarks(input, link)}>
                   {link.text}
                 </Out>
               </li>
@@ -174,20 +208,28 @@ export const Contact: SectionRenderer<SectionOf<'contact'>> = ({ input }) => {
 /** A call to action: its description and its actions, the primary one leading. */
 export const Cta: SectionRenderer<SectionOf<'cta'>> = ({ section, input }) => {
   const lang = uiLangOf(input);
-  const actions = [section.primaryAction, section.secondaryAction].filter(
-    (action): action is NonNullable<typeof action> => action !== undefined,
-  );
+  const actions = (
+    [
+      ['primaryAction', section.primaryAction],
+      ['secondaryAction', section.secondaryAction],
+    ] as const
+  ).flatMap(([key, action]) => (action !== undefined ? [{ key, action }] : []));
   return (
     <>
-      {present(section.description) ? <p className="pr-merge__msg">{section.description}</p> : null}
+      {present(section.description) ? (
+        <p className="pr-merge__msg" {...fieldMark(input, 'sections', section.id, 'description')}>
+          {section.description}
+        </p>
+      ) : null}
       {actions.length > 0 ? (
         <ul className="pr-desc__links" role="list">
-          {actions.map((action, i) => (
+          {actions.map(({ key, action }, i) => (
             <li key={i}>
               <Out
                 link={{ text: action.label, href: hrefFor(action.url, input) }}
                 className={i === 0 ? 'pr-btn' : 'pr-btn pr-btn--quiet'}
                 lang={lang}
+                marks={fieldMark(input, 'sections', section.id, key, 'label')}
               >
                 {action.label}
               </Out>

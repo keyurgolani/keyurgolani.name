@@ -1,3 +1,4 @@
+import { fieldMark, itemMark } from '@portfolio/kit';
 import {
   PeriodText,
   present,
@@ -10,7 +11,7 @@ import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { uiLangOf } from './chrome';
 import { archiveFrame } from './frames';
 import { BOARD_NAMES, boardOf, type Board } from './model';
-import { Facts } from './parts';
+import { fact, Facts } from './parts';
 import { RENDERERS } from './renderers';
 
 // The Record board's own tile (design gate 8): the full record, its head
@@ -41,12 +42,25 @@ export function LatestRole({
   const uiLang = uiLangOf(input);
   const id = `${input.ids.prefix}sb--latest-role`;
   return (
-    <section className="sb-latest" aria-labelledby={id} lang={section.lang}>
+    <section
+      className="sb-latest"
+      aria-labelledby={id}
+      lang={section.lang}
+      {...itemMark(input, 'chronology', entry.id)}
+    >
       <h4 className="sb-label" id={id} lang={uiLang}>
         Latest role
       </h4>
-      <p className="sb-latest__role">{entry.title}</p>
-      <Facts className="sb-latest__where" parts={[entry.organization, entry.location]} />
+      <p className="sb-latest__role" {...fieldMark(input, 'chronology', entry.id, 'title')}>
+        {entry.title}
+      </p>
+      <Facts
+        className="sb-latest__where"
+        parts={[
+          fact(input, entry.organization, 'chronology', entry.id, 'organization'),
+          fact(input, entry.location, 'chronology', entry.id, 'location'),
+        ]}
+      />
       <p className="sb-label">
         <PeriodText period={entry.period} ctx={ctx} />
       </p>
@@ -88,7 +102,16 @@ export function FullRecord({
           const where = home === 'record' ? '' : BOARD_NAMES[home];
           const composition: SectionComposition = {
             renderers: RENDERERS,
-            Frame: archiveFrame(nameOf(section, input), where),
+            Frame: archiveFrame(
+              nameOf(section, input),
+              where,
+              present(section.title)
+                ? {
+                    ...fieldMark(input, 'sections', section.id, 'title'),
+                    ...itemMark(input, 'sections', section.id),
+                  }
+                : {},
+            ),
           };
           return renderSection(section, input, composition, { level: 4 });
         })}

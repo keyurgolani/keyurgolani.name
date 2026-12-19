@@ -1,3 +1,4 @@
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import type { ChronologyEntry } from '@portfolio/schema';
 import {
   hrefFor,
@@ -44,17 +45,27 @@ export function BylineFacts({
   const based = [identity.location, identity.pronouns].filter(present);
   if (!now && based.length === 0 && email === undefined && ctas.length === 0) return null;
   return (
-    <dl className={className} data-type-role="body-compact">
+    // Its own item, as the opening sets it again outside the hero's section (C2).
+    <dl
+      className={className}
+      data-type-role="body-compact"
+      {...itemMark(input, 'sections', section.id)}
+    >
       {now ? (
         <div>
           <dt>
             <Words input={input}>Currently</Words>
           </dt>
-          <dd lang={now.lang}>
-            {now.title}
+          <dd lang={now.lang} {...itemMark(input, 'chronology', now.id)}>
+            <Mark input={input} at={['chronology', now.id, 'title']}>
+              {now.title}
+            </Mark>
             {present(now.organization) ? (
               <>
-                , <Words input={input}>at</Words> {now.organization}
+                , <Words input={input}>at</Words>{' '}
+                <Mark input={input} at={['chronology', now.id, 'organization']}>
+                  {now.organization}
+                </Mark>
               </>
             ) : null}
           </dd>
@@ -66,11 +77,18 @@ export function BylineFacts({
             <Words input={input}>Based in</Words>
           </dt>
           <dd>
-            {present(identity.location) ? identity.location : null}
+            {present(identity.location) ? (
+              <Mark input={input} at={['identity', 'location']}>
+                {identity.location}
+              </Mark>
+            ) : null}
             {present(identity.location) && present(identity.pronouns) ? '. ' : null}
             {present(identity.pronouns) ? (
               <>
-                <Words input={input}>Pronouns</Words> {identity.pronouns}
+                <Words input={input}>Pronouns</Words>{' '}
+                <Mark input={input} at={['identity', 'pronouns']}>
+                  {identity.pronouns}
+                </Mark>
               </>
             ) : null}
           </dd>
@@ -85,14 +103,19 @@ export function BylineFacts({
             <ul className="ee-links" role="list">
               {email !== undefined ? (
                 <li>
-                  <a href={`mailto:${email}`}>
+                  <a href={`mailto:${email}`} {...fieldMark(input, 'identity', 'email')}>
                     <Address email={email} />
                   </a>
                 </li>
               ) : null}
               {ctas.map((link, index) => (
-                <li key={index}>
-                  <a href={hrefFor(link.url, input)}>
+                <li key={index} {...itemMark(input, 'sections', section.id, 'ctas', index)}>
+                  <a
+                    href={hrefFor(link.url, input)}
+                    {...(present(link.label)
+                      ? fieldMark(input, 'sections', section.id, 'ctas', index, 'label')
+                      : {})}
+                  >
                     {[link.label, link.platform].find(present) ?? link.url}
                   </a>
                 </li>
@@ -116,15 +139,24 @@ export function HeroBody({ section, input, env }: HeroProps) {
     <>
       <div className="ee-byline">
         <p className="ee-byline__name">
-          <b data-type-role="title">{name}</b>
-          {tagline ? <span>{tagline}</span> : null}
+          <b
+            data-type-role="title"
+            {...(present(section.name)
+              ? fieldMark(input, 'sections', section.id, 'name')
+              : fieldMark(input, 'identity', 'name'))}
+          >
+            {name}
+          </b>
+          {tagline ? <span {...fieldMark(input, 'identity', 'tagline')}>{tagline}</span> : null}
         </p>
         <BylineFacts section={section} input={input} />
       </div>
       {lede.length > 0 ? (
         <div className="ee-byline__lede" data-type-role="quote">
           {lede.map((text, index) => (
-            <p key={index}>{text}</p>
+            <p key={index} {...fieldMark(input, 'sections', section.id, 'subtagline')}>
+              {text}
+            </p>
           ))}
         </div>
       ) : null}

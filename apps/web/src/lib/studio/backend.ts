@@ -19,6 +19,8 @@ export interface BackendFailure {
   /** The registry's error code, such as storage_unavailable, or `network`. */
   readonly code: string;
   readonly message: string;
+  /** What the validator found in documents it refused, where they say: Demo's worker's. */
+  readonly findings?: readonly DraftFinding[];
 }
 
 /** A session that ended: the shell keeps the journal and goes to sign-in. */

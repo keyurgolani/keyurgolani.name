@@ -1,7 +1,7 @@
 import type { ChronologyEntry } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import {
   chronologyOf,
-  formatNames,
   Heading,
   PeriodText,
   present,
@@ -13,7 +13,7 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import { allStudies } from '../model';
-import { Facts, Out, TileHead } from '../parts';
+import { fact, Facts, Out, TileHead } from '../parts';
 
 // The chronology tiles. Roles, projects, and events are a Gantt chart: a
 // row an entry on one axis of years, each bar where its period falls and
@@ -60,24 +60,44 @@ function axisOf(entries: readonly ChronologyEntry[], now: number) {
   return { start, end, ticks };
 }
 
+/** The entry's notes in the order given, each with the field it is, blank ones left out. */
+function notesOf(
+  entry: ChronologyEntry,
+  order: readonly ('highlights' | 'achievements')[],
+): { readonly text: string; readonly at: readonly [string, number] }[] {
+  return order.flatMap((key) =>
+    (entry[key] ?? []).flatMap((text, index) =>
+      present(text) ? [{ text, at: [key, index] as const }] : [],
+    ),
+  );
+}
+
 /** Who and where: the entry's title and its organization, a link when it has one. */
 function Who({ entry, ctx }: { entry: ChronologyEntry; ctx: RenderContext }) {
   return (
     <span className="sb-gantt__who">
-      <Heading level={ctx.itemLevel} className="sb-strong">
+      <Heading
+        level={ctx.itemLevel}
+        className="sb-strong"
+        field={fieldMark(ctx.input, 'chronology', entry.id, 'title')}
+      >
         {entry.title}
       </Heading>
       <Facts
         className="sb-label"
         parts={[
           present(entry.organization) && present(entry.organizationUrl) ? (
-            <Out url={entry.organizationUrl} ctx={ctx}>
+            <Out
+              url={entry.organizationUrl}
+              ctx={ctx}
+              marks={fieldMark(ctx.input, 'chronology', entry.id, 'organization')}
+            >
               {entry.organization}
             </Out>
           ) : (
-            entry.organization
+            fact(ctx.input, entry.organization, 'chronology', entry.id, 'organization')
           ),
-          entry.location,
+          fact(ctx.input, entry.location, 'chronology', entry.id, 'location'),
         ]}
       />
     </span>
@@ -86,24 +106,40 @@ function Who({ entry, ctx }: { entry: ChronologyEntry; ctx: RenderContext }) {
 
 /** What a row opens onto: its period, its words, its highlights, and its skills. */
 function Detail({ entry, ctx }: { entry: ChronologyEntry; ctx: RenderContext }) {
-  const highlights = [...(entry.highlights ?? []), ...(entry.achievements ?? [])].filter(present);
+  const highlights = notesOf(entry, ['highlights', 'achievements']);
   return (
     <div className="sb-gantt__detail">
       <p className="sb-label">
         <PeriodText period={entry.period} ctx={ctx} />
       </p>
       {present(entry.description) ? (
-        <RichText source={entry.description} input={ctx.input} className="sb-gantt__words" />
+        <RichText
+          source={entry.description}
+          input={ctx.input}
+          className="sb-gantt__words"
+          field={fieldMark(ctx.input, 'chronology', entry.id, 'description')}
+        />
       ) : null}
       {highlights.length > 0 ? (
         <ul className="sb-checks" role="list">
-          {highlights.map((highlight, index) => (
-            <li key={index}>{highlight}</li>
+          {highlights.map(({ text, at }, index) => (
+            <li key={index} {...fieldMark(ctx.input, 'chronology', entry.id, ...at)}>
+              {text}
+            </li>
           ))}
         </ul>
       ) : null}
       {entry.skills?.length ? (
-        <p className="sb-label sb-gantt__skills">{formatNames(entry.skills, ctx)}</p>
+        <p className="sb-label sb-gantt__skills">
+          <MarkedList
+            input={ctx.input}
+            ctx={ctx}
+            names={entry.skills.map((text, index) => ({
+              text,
+              at: ['chronology', entry.id, 'skills', index],
+            }))}
+          />
+        </p>
       ) : null}
     </div>
   );
@@ -123,6 +159,7 @@ function Gantt({ section, input, level }: ChronologyProps) {
       <TileHead
         title={section.title}
         subtitle={section.subtitle}
+        of={{ input, id: section.id }}
         level={level}
         aside={
           threads.length > 1 ? (
@@ -159,7 +196,12 @@ function Gantt({ section, input, level }: ChronologyProps) {
           {entries.map((entry, index) => {
             const bar = barOf(entry, axis, now);
             return (
-              <li key={entry.id} id={recordAnchor(section, entry, input)} lang={entry.lang}>
+              <li
+                key={entry.id}
+                id={recordAnchor(section, entry, input)}
+                lang={entry.lang}
+                {...itemMark(input, 'chronology', entry.id)}
+              >
                 <details className="sb-gantt__row" open={index === 0}>
                   <summary>
                     <Who entry={entry} ctx={ctx} />
@@ -192,38 +234,71 @@ function Studies({ section, input, level }: ChronologyProps) {
   const entries = chronologyOf(section, input);
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
       <ul className="sb-ev sb-ev--award" role="list">
         {entries.map((entry) => {
-          const notes = [...(entry.achievements ?? []), ...(entry.highlights ?? [])].filter(
-            present,
-          );
+          const notes = notesOf(entry, ['achievements', 'highlights']);
           return (
             <li
               key={entry.id}
               id={recordAnchor(section, entry, input)}
               className="sb-dated"
               lang={entry.lang}
+              {...itemMark(input, 'chronology', entry.id)}
             >
               <p className="sb-dated__year">{yearOf(entry)}</p>
               <div className="sb-dated__body">
-                <Heading level={ctx.itemLevel} className="sb-strong">
-                  {present(entry.field) ? `${entry.title}, ${entry.field}` : entry.title}
+                <Heading
+                  level={ctx.itemLevel}
+                  className="sb-strong"
+                  field={
+                    present(entry.field)
+                      ? undefined
+                      : fieldMark(input, 'chronology', entry.id, 'title')
+                  }
+                >
+                  {!present(entry.field) ? (
+                    entry.title
+                  ) : input.marks ? (
+                    <>
+                      <Mark input={input} at={['chronology', entry.id, 'title']}>
+                        {entry.title}
+                      </Mark>
+                      {', '}
+                      <Mark input={input} at={['chronology', entry.id, 'field']}>
+                        {entry.field}
+                      </Mark>
+                    </>
+                  ) : (
+                    `${entry.title}, ${entry.field}`
+                  )}
                 </Heading>
                 <Facts
                   className="sb-label"
                   parts={[
-                    entry.organization,
+                    fact(input, entry.organization, 'chronology', entry.id, 'organization'),
                     <PeriodText key="p" period={entry.period} ctx={ctx} />,
                   ]}
                 />
                 {present(entry.description) ? (
-                  <RichText source={entry.description} input={input} className="sb-quiet" />
+                  <RichText
+                    source={entry.description}
+                    input={input}
+                    className="sb-quiet"
+                    field={fieldMark(input, 'chronology', entry.id, 'description')}
+                  />
                 ) : null}
                 {notes.length > 0 ? (
                   <ul className="sb-checks" role="list">
-                    {notes.map((note, index) => (
-                      <li key={index}>{note}</li>
+                    {notes.map(({ text, at }, index) => (
+                      <li key={index} {...fieldMark(input, 'chronology', entry.id, ...at)}>
+                        {text}
+                      </li>
                     ))}
                   </ul>
                 ) : null}

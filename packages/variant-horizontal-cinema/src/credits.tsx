@@ -1,5 +1,8 @@
-import type { ReactNode } from 'react';
-import { sameTarget, type FooterOutline } from '@portfolio/kit/sections';
+import { Fragment, type ReactNode } from 'react';
+import { addresses, addressFor, fieldMark, Mark } from '@portfolio/kit';
+import { footerLinkMarks, sameTarget, type FooterOutline } from '@portfolio/kit/sections';
+import type { VariantRenderInput } from '@portfolio/variant-contract';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import { CreditsName } from './credits-name';
 import { uiLang, Words } from './parts';
 
@@ -16,6 +19,8 @@ export interface CreditLink {
   readonly href: string;
   readonly title: string;
   readonly lang?: string;
+  /** Its words' marks, in a preview render (Studio's click to edit). */
+  readonly marks?: Readonly<Record<string, string>>;
 }
 
 /** Links as one sentence's list: "a, b and c", each a real link. */
@@ -34,7 +39,7 @@ function Listed({ links, lang }: { links: readonly CreditLink[]; lang: 'en' | un
               ', '
             )
           ) : null}
-          <a href={link.href} lang={link.lang}>
+          <a href={link.href} lang={link.lang} {...link.marks}>
             {link.title}
           </a>
         </span>
@@ -84,11 +89,12 @@ export function Credits({
   contactInFilm = [],
   contactHref,
   locale,
+  input,
 }: {
   id: string;
   footer: FooterOutline;
   /** The owner's current role, the first credit. */
-  role?: string;
+  role?: ReactNode;
   /** The five chapters, each a link to its card; a case study has none. */
   film?: readonly CreditLink[];
   /** The List view. */
@@ -100,6 +106,8 @@ export function Credits({
   /** The film's Get in touch, which a phone's roll points to when it lists every way already. */
   contactHref?: string;
   locale: string;
+  /** The render input, for the marks a preview render carries. */
+  input?: VariantRenderInput;
 }) {
   const lang = uiLang(locale);
   const contact: CreditLink[] = [
@@ -111,6 +119,15 @@ export function Credits({
     .map((link) => ({
       href: link.href,
       title: link.platform ? platformLabel(link.platform) : link.text,
+      // A platform's name is the credits' word; the owner's own text is its field's.
+      ...(input && !link.platform
+        ? {
+            marks:
+              link === footer.email
+                ? fieldMark(input, 'identity', 'email')
+                : footerLinkMarks(input, link),
+          }
+        : {}),
     }));
   // On a phone, only the ways the film's Get in touch scene doesn't list already.
   const rest = contact.filter((link) => !contactInFilm.some((href) => sameTarget(href, link.href)));
@@ -120,6 +137,25 @@ export function Credits({
     .filter((part): part is string => Boolean(part))
     .join('. ')
     .replace(/\s+[—–]\s+/g, ', ');
+  // Its parts, for a preview render's marks: each with its field and its source, a cut title none.
+  const colophonParts = (
+    [
+      [withoutName(footer.colophon.title, footer.name), ['meta', 'title'], footer.colophon.title],
+      [footer.colophon.description, ['meta', 'description'], footer.colophon.description],
+    ] as const
+  ).flatMap(
+    ([text, at, source]): {
+      shown: string;
+      at: readonly AddressSegment[] | undefined;
+      derived: boolean;
+    }[] => {
+      if (!text) return [];
+      const shown = text.replace(/\s+[—–]\s+/g, ', ');
+      // The title without the name it opens with no longer holds its words: unmarked, as every cut value.
+      if (at[1] === 'title' && text !== source) return [{ shown, at: undefined, derived: false }];
+      return [{ shown, at, derived: shown !== source }];
+    },
+  );
   const extra: CreditLink[] = [
     ...(listHref ? [{ href: listHref, title: 'the List view', lang }] : []),
     ...(recordHref ? [{ href: recordHref, title: 'the full record', lang }] : []),
@@ -127,9 +163,17 @@ export function Credits({
   return (
     <footer id={id} className="hc-credits" aria-labelledby={headingId} tabIndex={-1}>
       <div className="hc-credits__head">
-        <CreditsName id={headingId} name={footer.name} />
+        <CreditsName
+          id={headingId}
+          name={footer.name}
+          {...addresses({ field: input ? addressFor(input, 'identity', 'name') : null })}
+        />
         {footer.tagline ? (
-          <p className="hc-credits__tagline" data-type-role="title">
+          <p
+            className="hc-credits__tagline"
+            data-type-role="title"
+            {...(input ? fieldMark(input, 'identity', 'tagline') : {})}
+          >
             {footer.tagline}
           </p>
         ) : null}
@@ -172,8 +216,34 @@ export function Credits({
       </div>
       <div className="hc-credits__end" data-type-role="caption">
         <p>
-          {`© ${footer.year} ${footer.name}.`}
-          {colophon ? ` ${colophon}` : null}
+          {input?.marks ? (
+            // The line's name and the portfolio's description, each in its Mark: the one string, apart.
+            <>
+              {`© ${footer.year} `}
+              <Mark input={input} at={['identity', 'name']}>
+                {footer.name}
+              </Mark>
+              {'.'}
+              {colophon ? ' ' : null}
+              {colophonParts.map(({ shown, at, derived }, index) => (
+                <Fragment key={index}>
+                  {index > 0 ? '. ' : null}
+                  {at ? (
+                    <Mark input={input} at={at} derived={derived}>
+                      {shown}
+                    </Mark>
+                  ) : (
+                    shown
+                  )}
+                </Fragment>
+              ))}
+            </>
+          ) : (
+            <>
+              {`© ${footer.year} ${footer.name}.`}
+              {colophon ? ` ${colophon}` : null}
+            </>
+          )}
         </p>
       </div>
     </footer>

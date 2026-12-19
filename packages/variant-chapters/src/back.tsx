@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import { present, type ViewPageProps } from '@portfolio/kit/sections';
 import { Book as BookPage, Folios, Page } from './chrome';
 import { chapterHalf, contentsHalf, Frames, Turnstile } from './chapter';
@@ -11,7 +13,127 @@ import {
   type Term,
   type ViewSection,
 } from './model/book';
-import { ANCHORS, cite, idOf, locatorHref, Md, Out, plain, Sub, type Input } from './text';
+import {
+  ANCHORS,
+  cite,
+  idOf,
+  joined,
+  Listed,
+  locatorHref,
+  Md,
+  mk,
+  Out,
+  plain,
+  Sub,
+  type At,
+  type Input,
+} from './text';
+
+/**
+ * Where an index term is written, the first place the book gathers it from (a practice skill, a
+ * tool's name, a spine entry's skill, a work's tool), with the item it belongs to.
+ */
+function termPlace(input: Input, name: string): { at: At; item: At } | undefined {
+  const { practice, chronology, works } = input.portfolio;
+  for (const [g, group] of (practice?.skills ?? []).entries()) {
+    const i = group.items.findIndex((item) => item.trim() === name);
+    if (i >= 0)
+      return { at: ['practice', 'skills', g, 'items', i], item: ['practice', 'skills', g] };
+  }
+  for (const [g, group] of (practice?.tools ?? []).entries()) {
+    const i = group.items.findIndex((item) => item.name.trim() === name);
+    if (i >= 0)
+      return {
+        at: ['practice', 'tools', g, 'items', i, 'name'],
+        item: ['practice', 'tools', g, 'items', i],
+      };
+  }
+  for (const entry of chronology) {
+    const i = (entry.skills ?? []).findIndex((skill) => skill.trim() === name);
+    if (i >= 0)
+      return { at: ['chronology', entry.id, 'skills', i], item: ['chronology', entry.id] };
+  }
+  for (const work of works) {
+    const i = (work.tools ?? []).findIndex((tool) => tool.trim() === name);
+    if (i >= 0) return { at: ['works', work.id, 'tools', i], item: ['works', work.id] };
+  }
+  return undefined;
+}
+
+/** A practice group named `name` (with a description, for `described`): its address. */
+function groupPlace(input: Input, name: string, described = false): At | undefined {
+  const { practice } = input.portfolio;
+  const fits = (group: { name?: string; description?: string }) =>
+    group.name === name && (!described || present(group.description));
+  const s = (practice?.skills ?? []).findIndex(fits);
+  if (s >= 0) return ['practice', 'skills', s];
+  const t = (practice?.tools ?? []).findIndex(fits);
+  return t >= 0 ? ['practice', 'tools', t] : undefined;
+}
+
+/**
+ * How many places write `name`: practice skills and tools, spine entries' skills, works' tools,
+ * and the practice groups' names. The index shows a term once for all of them.
+ */
+function sourcesOf(input: Input, name: string): number {
+  const { practice, chronology, works } = input.portfolio;
+  const count = (items: readonly string[] | undefined) =>
+    (items ?? []).filter((item) => item.trim() === name).length;
+  return (
+    (practice?.skills ?? []).reduce((sum, group) => sum + count(group.items), 0) +
+    (practice?.tools ?? []).reduce(
+      (sum, group) => sum + count(group.items.map((item) => item.name)),
+      0,
+    ) +
+    chronology.reduce((sum, entry) => sum + count(entry.skills), 0) +
+    works.reduce((sum, work) => sum + count(work.tools), 0) +
+    [...(practice?.skills ?? []), ...(practice?.tools ?? [])].filter((group) => group.name === name)
+      .length
+  );
+}
+
+/**
+ * A term's name in its Mark, where it's first written, with its item: a group's name where it's
+ * one. A term several places write is marked derived: renaming the first leaves the others, so
+ * the reload decides what the index shows (the Phase 3 review's I3).
+ */
+function TermName({ input, name }: { input: Input; name: string }): ReactNode {
+  const derived = sourcesOf(input, name) > 1;
+  const place = termPlace(input, name);
+  if (place) return mk(input, name, place.at, { item: place.item, derived });
+  const group = groupPlace(input, name);
+  return group ? mk(input, name, [...group, 'name'], { item: group, derived }) : name;
+}
+
+/** A tool's version in its Mark: the last tool of that name with one, as the index takes it. */
+function TermVersion({
+  input,
+  name,
+  version,
+}: {
+  input: Input;
+  name: string;
+  version: string;
+}): ReactNode {
+  let place: { at: At; item: At } | undefined;
+  for (const [g, group] of (input.portfolio.practice?.tools ?? []).entries()) {
+    for (const [i, item] of group.items.entries()) {
+      if (item.name.trim() === name && item.version) {
+        place = {
+          at: ['practice', 'tools', g, 'items', i, 'version'],
+          item: ['practice', 'tools', g, 'items', i],
+        };
+      }
+    }
+  }
+  return place ? mk(input, version, place.at, { item: place.item }) : version;
+}
+
+/** A value as the book sets it, ending in one full stop: derived where the stop is added. */
+function stopped(input: Input, text: string, at: At | undefined, item?: At): ReactNode {
+  const shown = `${text.replace(/\.$/, '')}.`;
+  return mk(input, shown, at, { item, derived: shown !== text.replace(/\s+/g, ' ').trim() });
+}
 
 // The back matter: About the author and the owner's fun facts, the
 // engagements, Also by, the Uncollected pages (records with no date to
@@ -50,49 +172,83 @@ const byChapter = (book: Book, locators: readonly Locator[]) =>
 
 /** A section with nowhere else in the book: its title, body, and items. */
 function Extra({ section, input, frames }: { section: ViewSection; input: Input; frames: Frames }) {
-  const attributes = frames.take(section) ?? {};
+  const attributes = frames.take(section) ?? itemMark(input, 'sections', section.id);
   const body = 'body' in section && typeof section.body === 'string' ? section.body : undefined;
   const items = section.kind === 'custom' ? (section.items ?? []) : [];
   return (
     <section className="gp" {...attributes}>
       {present(section.title) ? (
-        <h3 className="gp__t" data-type-role="title">
+        <h3
+          className="gp__t"
+          data-type-role="title"
+          {...fieldMark(input, 'sections', section.id, 'title')}
+        >
           {section.title}
         </h3>
       ) : null}
-      <Sub section={section} />
-      <Md source={body} input={input} className="it__text" role="body-compact" />
+      <Sub section={section} input={input} />
+      <Md
+        source={body}
+        input={input}
+        className="it__text"
+        role="body-compact"
+        field={fieldMark(input, 'sections', section.id, 'body')}
+      />
       {items.length > 0 ? (
         <ul className="gp__list" role="list">
-          {items.map((item, i) => (
-            <li key={i} className="it">
-              <h4 className="it__t" data-type-role="title">
-                <Out url={item.links?.[0]?.url} input={input}>
-                  {item.title}
-                </Out>
-              </h4>
-              <Md source={item.summary} input={input} className="it__text" role="body-compact" />
-              {item.media?.some((placement) => present(placement.caption)) ? (
-                <p className="it__meta" data-type-role="body-compact">
-                  {listed(
-                    item.media.flatMap((placement) =>
-                      present(placement.caption) ? [placement.caption] : [],
-                    ),
-                  )}
-                  .
-                </p>
-              ) : null}
-              {item.links?.length ? (
-                <p className="it__links" data-type-role="body-compact">
-                  {item.links.map((link) => (
-                    <Out key={link.url} url={link.url} input={input}>
-                      {link.label ?? link.url}
-                    </Out>
-                  ))}
-                </p>
-              ) : null}
-            </li>
-          ))}
+          {items.map((item, i) => {
+            const at = (...rest: (string | number)[]): At => [
+              'sections',
+              section.id,
+              'items',
+              i,
+              ...rest,
+            ];
+            return (
+              <li key={i} className="it" {...itemMark(input, ...at())}>
+                <h4 className="it__t" data-type-role="title">
+                  <Out url={item.links?.[0]?.url} input={input} at={at('title')}>
+                    {item.title}
+                  </Out>
+                </h4>
+                <Md
+                  source={item.summary}
+                  input={input}
+                  className="it__text"
+                  role="body-compact"
+                  field={fieldMark(input, ...at('summary'))}
+                />
+                {item.media?.some((placement) => present(placement.caption)) ? (
+                  <p className="it__meta" data-type-role="body-compact">
+                    <Listed
+                      input={input}
+                      parts={item.media.flatMap((placement, m) =>
+                        present(placement.caption)
+                          ? [[placement.caption, at('media', m, 'caption')] as const]
+                          : [],
+                      )}
+                    />
+                    .
+                  </p>
+                ) : null}
+                {item.links?.length ? (
+                  <p className="it__links" data-type-role="body-compact">
+                    {item.links.map((link, l) => (
+                      <Out
+                        key={link.url}
+                        url={link.url}
+                        input={input}
+                        item={at('links', l)}
+                        {...(link.label !== undefined ? { at: at('links', l, 'label') } : {})}
+                      >
+                        {link.label ?? link.url}
+                      </Out>
+                    ))}
+                  </p>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </section>
@@ -101,6 +257,18 @@ function Extra({ section, input, frames }: { section: ViewSection; input: Input;
 
 /** A figure as the book sets one: its number bound to its unit ("~52 min"). */
 const figureOf = (label: string) => label.replace(/(\d)\s?([A-Za-z])/g, '$1\u00a0$2');
+
+/**
+ * A figure's marker: its label, derived where its unit is bound to it; none where the book
+ * spaces a unit the label runs on ("~52min"), since the words differ and a changed value stays
+ * unmarked.
+ */
+const figureMarks = (input: Input, label: string, at: At) =>
+  /\d[A-Za-z]/.test(label)
+    ? {}
+    : figureOf(label) === label
+      ? fieldMark(input, ...at)
+      : derivedMark(input, ...at);
 
 /** A letter-run headword: a term, an author's group, or both, with the group's members. */
 interface Headword {
@@ -156,6 +324,45 @@ function Index({ input, book, frames }: { input: Input; book: Book; frames: Fram
     ));
   const page = book.back.parts.find((p) => p.key === 'index')!.page;
   const headId = idOf(input, `${ANCHORS.index}-h`);
+  // The index's parts as its line names them, each title in its Mark in a preview render.
+  const partTitle = (section: ViewSection, word: string) =>
+    present(section.title)
+      ? ([section.title, ['sections', section.id, 'title'], ['sections', section.id]] as const)
+      : ([word, undefined] as const);
+  const kindsLine =
+    input.marks && (skills || tools) ? (
+      <Listed
+        input={input}
+        parts={[
+          ...(skills ? [partTitle(skills, 'skills')] : []),
+          ...(tools ? [partTitle(tools, 'tools')] : []),
+        ]}
+      />
+    ) : (
+      listed([
+        ...(skills ? [present(skills.title) ? skills.title : 'skills'] : []),
+        ...(tools ? [present(tools.title) ? tools.title : 'tools'] : []),
+      ]) || 'the skills and tools the book names'
+    );
+  // A term with no page: the groups that list it, each name derived where several places write
+  // it, as TermName's (the fix-pass check's N3).
+  const seeGroups = (groups: readonly string[]) =>
+    input.marks ? (
+      <Listed
+        input={input}
+        parts={groups.map((g) => {
+          const at = groupPlace(input, g);
+          return [g, at ? [...at, 'name'] : undefined, at, sourcesOf(input, g) > 1] as const;
+        })}
+      />
+    ) : (
+      listed(groups)
+    );
+  // A headword's description, from the group it's written in.
+  const descriptionMarks = (name: string) => {
+    const at = groupPlace(input, name, true);
+    return at ? { ...itemMark(input, ...at), ...fieldMark(input, ...at, 'description') } : {};
+  };
   return (
     <section
       className="ch-spread ch-spread--flow ch-spread--index"
@@ -167,24 +374,32 @@ function Index({ input, book, frames }: { input: Input; book: Book; frames: Fram
           Index
         </h2>
         <p className="gp__sub" data-type-role="body-compact">
-          Works by kind, then{' '}
-          {listed([
-            ...(skills ? [present(skills.title) ? skills.title : 'skills'] : []),
-            ...(tools ? [present(tools.title) ? tools.title : 'tools'] : []),
-          ]) || 'the skills and tools the book names'}
-          . {book.options.folios ? 'Numbers are pages' : 'Numbers are chapters'}; a skill with none
-          is listed under its group.
+          {'Works by kind, then'} {kindsLine}
+          {'. '}
+          {book.options.folios ? 'Numbers are pages' : 'Numbers are chapters'}
+          {'; a skill with none is listed under its group.'}
         </p>
-        <Sub section={skills} />
-        <Sub section={tools} />
+        <Sub section={skills} input={input} />
+        <Sub section={tools} input={input} item={inner !== null} />
         <div className="ix__kinds">
           {kinds.map(({ kind, entries }) => (
             <div key={kind} className="ix__kind">
               <h3 className="ix__k ch-caps">{kind}</h3>
               <ul role="list" data-type-role="body-compact">
                 {entries.map(({ record, at }) => (
-                  <li key={record.id}>
-                    <span>
+                  <li
+                    key={record.id}
+                    {...(record.type === 'work'
+                      ? itemMark(input, 'works', record.id)
+                      : itemMark(input, 'evidence', record.id))}
+                  >
+                    <span
+                      {...(record.type === 'work'
+                        ? fieldMark(input, 'works', record.id, 'title')
+                        : record.evidence.title !== undefined
+                          ? fieldMark(input, 'evidence', record.id, 'title')
+                          : derivedMark(input, 'evidence', record.id, 'statement'))}
+                    >
                       {record.type === 'work'
                         ? record.work.title
                         : (record.evidence.title ?? plain(record.evidence.statement))}
@@ -205,28 +420,47 @@ function Index({ input, book, frames }: { input: Input; book: Book; frames: Fram
               <ul role="list" data-type-role="body-compact">
                 {group.map(({ name, term, description, members }) => (
                   <li key={name} className={members.length > 0 ? 'ix__head' : undefined}>
-                    <span>{name}</span>
-                    {term?.version ? <span className="ix__see"> ({term.version})</span> : null}
+                    <span>
+                      <TermName input={input} name={name} />
+                    </span>
+                    {term?.version ? (
+                      <span className="ix__see">
+                        {' ('}
+                        <TermVersion input={input} name={name} version={term.version} />
+                        {')'}
+                      </span>
+                    ) : null}
                     {term && term.locators.length > 0 ? (
                       locs(term)
                     ) : term && members.length === 0 && term.groups.some((g) => g !== name) ? (
                       <span className="ix__see">
                         {' '}
-                        see {listed(term.groups.filter((g) => g !== name))}
+                        see {seeGroups(term.groups.filter((g) => g !== name))}
                       </span>
                     ) : null}
                     {present(description) ? (
                       <span className="ix__desc">
-                        , <i>{description}</i>
+                        {', '}
+                        <i {...descriptionMarks(name)}>{description}</i>
                       </span>
                     ) : null}
                     {members.length > 0 ? (
                       <ul className="ix__sub" role="list">
                         {members.map((member) => (
                           <li key={member.name}>
-                            <span>{member.name}</span>
+                            <span>
+                              <TermName input={input} name={member.name} />
+                            </span>
                             {member.version ? (
-                              <span className="ix__see"> ({member.version})</span>
+                              <span className="ix__see">
+                                {' ('}
+                                <TermVersion
+                                  input={input}
+                                  name={member.name}
+                                  version={member.version}
+                                />
+                                {')'}
+                              </span>
                             ) : null}
                             {locs(member)}
                           </li>
@@ -275,11 +509,22 @@ export function BackMatterPage({ input }: ViewPageProps) {
               {parts.map((p) => (
                 <li key={p.key}>
                   <a href={`#${idOf(input, `ch--${p.key}`)}`}>
-                    {p.key === 'engagements' && services?.title
-                      ? services.title
-                      : p.key === 'also-by'
-                        ? `Also by ${identity.name}`
-                        : PART_TITLES[p.key]}
+                    {p.key === 'engagements' && services?.title ? (
+                      mk(input, services.title, ['sections', services.id, 'title'], {
+                        item: ['sections', services.id],
+                      })
+                    ) : p.key === 'also-by' ? (
+                      input.marks ? (
+                        <>
+                          {'Also by '}
+                          {mk(input, identity.name, ['identity', 'name'])}
+                        </>
+                      ) : (
+                        `Also by ${identity.name}`
+                      )
+                    ) : (
+                      PART_TITLES[p.key]
+                    )}
                   </a>
                   {book.options.folios ? (
                     <span className="op-map__pg" data-type-role="numeric">
@@ -298,24 +543,61 @@ export function BackMatterPage({ input }: ViewPageProps) {
               About the author
             </h2>
             <p className="ab" data-type-role="body">
-              <b>{identity.name}</b>
-              {identity.pronouns ? ` (${identity.pronouns})` : null}.{' '}
-              {[identity.tagline, identity.location, hero?.subtagline]
-                .filter(present)
-                .map((part) => `${part.replace(/\.$/, '')}.`)
-                .join(' ')}
+              <b {...fieldMark(input, 'identity', 'name')}>{identity.name}</b>
+              {identity.pronouns ? (
+                input.marks ? (
+                  <>
+                    {' ('}
+                    {mk(input, identity.pronouns, ['identity', 'pronouns'])}
+                    {')'}
+                  </>
+                ) : (
+                  ` (${identity.pronouns})`
+                )
+              ) : null}
+              .{' '}
+              {input.marks
+                ? joined(
+                    [
+                      present(identity.tagline)
+                        ? stopped(input, identity.tagline, ['identity', 'tagline'])
+                        : null,
+                      present(identity.location)
+                        ? stopped(input, identity.location, ['identity', 'location'])
+                        : null,
+                      hero && present(hero.subtagline)
+                        ? stopped(
+                            input,
+                            hero.subtagline,
+                            ['sections', hero.id, 'subtagline'],
+                            ['sections', hero.id],
+                          )
+                        : null,
+                    ],
+                    ' ',
+                  )
+                : [identity.tagline, identity.location, hero?.subtagline]
+                    .filter(present)
+                    .map((part) => `${part.replace(/\.$/, '')}.`)
+                    .join(' ')}
             </p>
             {about ? (
               <article className="ab__facts" {...(frames.take(about) ?? {})}>
                 {present(about.title) ? (
-                  <h3 className="cl__h" data-type-role="title">
+                  <h3
+                    className="cl__h"
+                    data-type-role="title"
+                    {...fieldMark(input, 'sections', about.id, 'title')}
+                  >
                     {about.title}
                   </h3>
                 ) : null}
-                <Sub section={about} />
+                <Sub section={about} input={input} />
                 <ul className="ch-bars" role="list" data-type-role="body-compact">
                   {about.items.map((fact, i) => (
-                    <li key={i}>{fact}</li>
+                    <li key={i} {...fieldMark(input, 'sections', about.id, 'items', i)}>
+                      {fact}
+                    </li>
                   ))}
                 </ul>
               </article>
@@ -339,52 +621,84 @@ export function BackMatterPage({ input }: ViewPageProps) {
                     id={idOf(input, 'ch--engagements-h')}
                     data-type-role="title"
                   >
-                    {services.title ?? 'Engagements'}
+                    {services.title !== undefined
+                      ? mk(input, services.title, ['sections', services.id, 'title'])
+                      : 'Engagements'}
                   </h2>
                   {present(services.subtitle) ? (
-                    <p className="gp__sub" data-type-role="body-compact">
+                    <p
+                      className="gp__sub"
+                      data-type-role="body-compact"
+                      {...fieldMark(input, 'sections', services.id, 'subtitle')}
+                    >
                       {services.subtitle}
                     </p>
                   ) : null}
                   {serviceGroups.map((group, g) => (
-                    <div key={g}>
+                    <div key={g} {...itemMark(input, 'practice', 'services', g)}>
                       {present(group.name) ? (
-                        <p className="ch-label ch-caps">{group.name}</p>
+                        <p
+                          className="ch-label ch-caps"
+                          {...fieldMark(input, 'practice', 'services', g, 'name')}
+                        >
+                          {group.name}
+                        </p>
                       ) : null}
                       {present(group.description) ? (
-                        <p className="gp__sub" data-type-role="body-compact">
+                        <p
+                          className="gp__sub"
+                          data-type-role="body-compact"
+                          {...fieldMark(input, 'practice', 'services', g, 'description')}
+                        >
                           {group.description}
                         </p>
                       ) : null}
                       <ol className="gp__list" role="list">
-                        {group.items.map((item) => (
-                          <li key={item.name} className="it">
-                            <h3 className="it__t" data-type-role="title">
-                              <Out url={item.url} input={input}>
-                                {item.name}
-                              </Out>
-                            </h3>
-                            <Md
-                              source={item.description}
-                              input={input}
-                              className="it__text"
-                              role="body-compact"
-                            />
-                            {item.highlights?.length ? (
-                              // An engagement's deliverables, a line each (P1-8).
-                              <ul className="ch-bars" role="list" data-type-role="body-compact">
-                                {item.highlights.map((h, i) => (
-                                  <li key={i}>{h}</li>
-                                ))}
-                              </ul>
-                            ) : null}
-                            {present(item.pricing) ? (
-                              <p className="it__meta" data-type-role="body-compact">
-                                {item.pricing.replace(/\.$/, '')}.
-                              </p>
-                            ) : null}
-                          </li>
-                        ))}
+                        {group.items.map((item, s) => {
+                          const at = (...rest: (string | number)[]): At => [
+                            'practice',
+                            'services',
+                            g,
+                            'items',
+                            s,
+                            ...rest,
+                          ];
+                          const pricing = item.pricing?.replace(/\.$/, '');
+                          return (
+                            <li key={item.name} className="it" {...itemMark(input, ...at())}>
+                              <h3 className="it__t" data-type-role="title">
+                                <Out url={item.url} input={input} at={at('name')}>
+                                  {item.name}
+                                </Out>
+                              </h3>
+                              <Md
+                                source={item.description}
+                                input={input}
+                                className="it__text"
+                                role="body-compact"
+                                field={fieldMark(input, ...at('description'))}
+                              />
+                              {item.highlights?.length ? (
+                                // An engagement's deliverables, a line each (P1-8).
+                                <ul className="ch-bars" role="list" data-type-role="body-compact">
+                                  {item.highlights.map((h, i) => (
+                                    <li key={i} {...fieldMark(input, ...at('highlights', i))}>
+                                      {h}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                              {present(item.pricing) ? (
+                                <p className="it__meta" data-type-role="body-compact">
+                                  {mk(input, pricing, at('pricing'), {
+                                    derived: pricing !== item.pricing.trim(),
+                                  })}
+                                  .
+                                </p>
+                              ) : null}
+                            </li>
+                          );
+                        })}
                       </ol>
                     </div>
                   ))}
@@ -401,21 +715,42 @@ export function BackMatterPage({ input }: ViewPageProps) {
                 aria-labelledby={idOf(input, 'ch--also-h')}
               >
                 <h2 className="gp__t" id={idOf(input, 'ch--also-h')} data-type-role="title">
-                  Also by {identity.name}
+                  Also by {mk(input, identity.name, ['identity', 'name'])}
                 </h2>
                 {alsoSections.map((section) => (
-                  <article key={section.id} {...(frames.take(section) ?? {})}>
+                  <article
+                    key={section.id}
+                    {...(frames.take(section) ?? itemMark(input, 'sections', section.id))}
+                  >
                     {present(section.title) ? (
-                      <p className="ch-label ch-caps">{section.title}</p>
+                      <p
+                        className="ch-label ch-caps"
+                        {...fieldMark(input, 'sections', section.id, 'title')}
+                      >
+                        {section.title}
+                      </p>
                     ) : null}
-                    <Sub section={section} />
+                    <Sub section={section} input={input} />
                     <ol className="gp__list" role="list">
                       {alsoBy
                         .filter((entry) => entry.section === section)
                         .map(({ evidence: e }) => (
-                          <li key={e.id} className="it" id={idOf(input, e.id)}>
+                          <li
+                            key={e.id}
+                            className="it"
+                            id={idOf(input, e.id)}
+                            {...itemMark(input, 'evidence', e.id)}
+                          >
                             <h3 className="it__t" data-type-role="title">
-                              <Out url={e.url} input={input}>
+                              <Out
+                                url={e.url}
+                                input={input}
+                                at={[
+                                  'evidence',
+                                  e.id,
+                                  e.title !== undefined ? 'title' : 'statement',
+                                ]}
+                              >
                                 {e.title ?? e.statement}
                               </Out>
                             </h3>
@@ -424,14 +759,43 @@ export function BackMatterPage({ input }: ViewPageProps) {
                               input={input}
                               className="it__text"
                               role="body-compact"
+                              field={fieldMark(input, 'evidence', e.id, 'description')}
                             />
                             {e.categories?.length || e.locationLabel ? (
                               <p className="it__meta" data-type-role="body-compact">
                                 {/* Kind, topic and place: one comma run (P1-8). */}
-                                {[e.categories?.length ? listed(e.categories) : '', e.locationLabel]
-                                  .filter(present)
-                                  .map((part) => part.replace(/\.$/, ''))
-                                  .join(', ')}
+                                {input.marks
+                                  ? joined([
+                                      e.categories?.length ? (
+                                        <Listed
+                                          key="categories"
+                                          input={input}
+                                          parts={e.categories.map(
+                                            (c, i) =>
+                                              [c, ['evidence', e.id, 'categories', i]] as const,
+                                          )}
+                                        />
+                                      ) : null,
+                                      present(e.locationLabel)
+                                        ? mk(
+                                            input,
+                                            e.locationLabel.replace(/\.$/, ''),
+                                            ['evidence', e.id, 'locationLabel'],
+                                            {
+                                              derived:
+                                                e.locationLabel.replace(/\.$/, '') !==
+                                                e.locationLabel.trim(),
+                                            },
+                                          )
+                                        : null,
+                                    ])
+                                  : [
+                                      e.categories?.length ? listed(e.categories) : '',
+                                      e.locationLabel,
+                                    ]
+                                      .filter(present)
+                                      .map((part) => part.replace(/\.$/, ''))
+                                      .join(', ')}
                                 .
                               </p>
                             ) : null}
@@ -443,20 +807,43 @@ export function BackMatterPage({ input }: ViewPageProps) {
                                 data-type-role="body-compact"
                               >
                                 {e.highlights.map((h, i) => (
-                                  <li key={i}>
-                                    <b className="it__fig ch-nobreak">{figureOf(h.label)}</b>{' '}
-                                    {h.sub}
+                                  <li
+                                    key={i}
+                                    {...itemMark(input, 'evidence', e.id, 'highlights', i)}
+                                  >
+                                    <b
+                                      className="it__fig ch-nobreak"
+                                      {...figureMarks(input, h.label, [
+                                        'evidence',
+                                        e.id,
+                                        'highlights',
+                                        i,
+                                        'label',
+                                      ])}
+                                    >
+                                      {figureOf(h.label)}
+                                    </b>{' '}
+                                    {mk(input, h.sub, ['evidence', e.id, 'highlights', i, 'sub'])}
                                   </li>
                                 ))}
                               </ul>
                             ) : null}
                             {e.url ? (
                               <p className="it__links" data-type-role="body-compact">
-                                <Out url={e.url} input={input}>
+                                <Out
+                                  url={e.url}
+                                  input={input}
+                                  {...(e.buttonText !== undefined
+                                    ? { at: ['evidence', e.id, 'buttonText'] as const }
+                                    : {})}
+                                >
                                   {e.buttonText ?? 'Visit'}
                                 </Out>
                                 {present(e.urlLabel) ? (
-                                  <span className="it__url"> {e.urlLabel}</span>
+                                  <span className="it__url">
+                                    {' '}
+                                    {mk(input, e.urlLabel, ['evidence', e.id, 'urlLabel'])}
+                                  </span>
                                 ) : null}
                               </p>
                             ) : null}

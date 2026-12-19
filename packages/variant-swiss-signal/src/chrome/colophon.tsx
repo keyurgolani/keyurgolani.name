@@ -1,5 +1,6 @@
 import { VisitorControlSlot } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, Mark } from '@portfolio/kit';
 import { present } from '../model';
 import { uiLang, Words } from '../parts';
 
@@ -16,18 +17,40 @@ export function Colophon({ input }: { input: VariantRenderInput }) {
     <footer className="ss-colophon">
       <div className="ss-grid">
         <p className="ss-colophon__cell" data-type-role="body-compact">
-          <b>{identity.name}</b>
+          <b {...fieldMark(input, 'identity', 'name')}>{identity.name}</b>
           {present(identity.tagline) || present(identity.pronouns) ? (
             <span>
-              {identity.tagline}
-              {present(identity.pronouns) ? ` (${identity.pronouns})` : null}
+              {identity.tagline ? (
+                <Mark input={input} at={['identity', 'tagline']}>
+                  {identity.tagline}
+                </Mark>
+              ) : null}
+              {present(identity.pronouns) ? (
+                input.marks ? (
+                  <>
+                    {' ('}
+                    <Mark input={input} at={['identity', 'pronouns']}>
+                      {identity.pronouns}
+                    </Mark>
+                    {')'}
+                  </>
+                ) : (
+                  ` (${identity.pronouns})`
+                )
+              ) : null}
             </span>
           ) : null}
         </p>
         {present(identity.location) || email ? (
           <p className="ss-colophon__cell" data-type-role="body-compact">
-            {present(identity.location) ? <b>{identity.location}</b> : null}
-            {email ? <a href={`mailto:${email}`}>{email}</a> : null}
+            {present(identity.location) ? (
+              <b {...fieldMark(input, 'identity', 'location')}>{identity.location}</b>
+            ) : null}
+            {email ? (
+              <a href={`mailto:${email}`} {...fieldMark(input, 'identity', 'email')}>
+                {email}
+              </a>
+            ) : null}
           </p>
         ) : null}
         <div className="ss-colophon__cell ss-colophon__control" data-type-role="body-compact">

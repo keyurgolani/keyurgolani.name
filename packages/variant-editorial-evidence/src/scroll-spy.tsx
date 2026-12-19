@@ -24,6 +24,12 @@ import { useBoundary } from '@portfolio/appearance/react';
 // it the running head names the first chapter, and every link still
 // works. In a plate it attaches nothing.
 
+// Studio's field and copy attributes (contract 2.2), named here rather than imported: the contract's
+// field-address module would come along, its address parser and all, which a public page has no use
+// for (pnpm check:budgets). scroll-spy-imports.test.tsx holds them to the contract's.
+const FIELD_ATTRIBUTE = 'data-studio-field';
+const COPY_ATTRIBUTE = 'data-studio-copy';
+
 /**
  * Whether a delivery of the rail's dock observer leaves the rail docked at its sticky top, `stick`:
  * its box cut by the band under that top and above the band's own top, the sticky offset a pixel
@@ -298,6 +304,19 @@ export function ScrollSpy() {
       for (const [key, text] of Object.entries(parts)) {
         const slot = folio.querySelector(`[data-ee-folio-${key}]`);
         if (slot && slot.textContent !== text) slot.textContent = text;
+      }
+      // In a preview render the section's name keeps its field's marker (Studio's click to edit,
+      // contract 2.2), as the head it's copied from has it, marked as a copy made here, which
+      // Studio shows text in but never roves to or tracks; a public page has none to copy.
+      const named = folio.querySelector('[data-ee-folio-section]');
+      const field = band?.querySelector(`.ee-head-title [${FIELD_ATTRIBUTE}]`);
+      const address = field?.getAttribute(FIELD_ATTRIBUTE);
+      if (address) {
+        named?.setAttribute(FIELD_ATTRIBUTE, address);
+        named?.setAttribute(COPY_ATTRIBUTE, '');
+      } else {
+        named?.removeAttribute(FIELD_ATTRIBUTE);
+        named?.removeAttribute(COPY_ATTRIBUTE);
       }
       // The chapter index sits directly under the hanging head, however tall it is.
       const head = band?.querySelector<HTMLElement>('.ee-head');

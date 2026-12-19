@@ -13,8 +13,19 @@ import {
   type SectionOf,
 } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { dateText, recordState, said, showcaseOf, titleOfSection, type HomeModel } from '../model';
-import { linkText, Out, StateLine, traceAttrs, Words } from '../parts';
+import {
+  Fields,
+  lampMarks,
+  linkMarks,
+  linkText,
+  type Marks,
+  Out,
+  StateLine,
+  traceAttrs,
+  Words,
+} from '../parts';
 import { Credits, Excerpt, WorkMore } from './detail';
 
 // Works on the wall. The first works section opens the Work board as the
@@ -32,17 +43,22 @@ export function workHref(work: Work, input: VariantRenderInput): string | undefi
 /** A work's actions: its case study first, then its links, each place once. */
 function actionsOf(work: Work, input: VariantRenderInput) {
   const seen = new Set<string>();
-  const out: { href: string; text: string; primary: boolean }[] = [];
+  const out: { href: string; text: string; primary: boolean; marks?: Marks }[] = [];
   const route = workHref(work, input);
   if (route) {
     out.push({ href: route, text: 'Open the case', primary: true });
     seen.add(route);
   }
-  for (const link of work.links ?? []) {
+  for (const [index, link] of (work.links ?? []).entries()) {
     const href = hrefFor(link.url, input);
     if (seen.has(href)) continue;
     seen.add(href);
-    out.push({ href, text: linkText(link), primary: false });
+    out.push({
+      href,
+      text: linkText(link),
+      primary: false,
+      marks: linkMarks(input, link, ['works', work.id, 'links', index]),
+    });
   }
   if (said(work.url)) {
     const href = hrefFor(work.url, input);
@@ -66,7 +82,11 @@ function Actions({
     <ul className="mc-actions">
       {actions.map((action) => (
         <li key={action.href}>
-          <Out href={action.href} className={action.primary ? 'mc-act mc-act--primary' : 'mc-link'}>
+          <Out
+            href={action.href}
+            className={action.primary ? 'mc-act mc-act--primary' : 'mc-link'}
+            marks={action.marks}
+          >
             {action.primary ? <Words lang={uiLang}>{action.text}</Words> : action.text}
           </Out>
         </li>
@@ -101,6 +121,8 @@ function Cell({
   const cover = placedImage(work.cover ?? work.media?.[0], input);
   const highlights = form === 'signature' ? (work.highlights ?? []) : [];
   const routed = isRoutedWork(work);
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  const lamps = recordState(work, input);
   return (
     <article
       className="mc-cell"
@@ -108,6 +130,7 @@ function Cell({
       id={anchor}
       lang={work.lang}
       {...traceAttrs(work.id, model)}
+      {...itemMark(input, ...at())}
     >
       {cover ? (
         <MediaFigure
@@ -131,32 +154,47 @@ function Cell({
               className={
                 form === 'signature' ? 'mc-cell__title mc-cell__title--lead' : 'mc-cell__title'
               }
+              field={fieldMark(input, ...at('title'))}
             >
               {work.title}
             </Heading>
           ) : null}
           <StateLine
             id={work.id}
-            lamps={recordState(work, input)}
+            lamps={lamps}
             anchored={anchor !== undefined}
             model={model}
             input={input}
+            marks={lampMarks(input, work, lamps)}
           />
         </div>
         {form === 'signature' || routed ? <Credits work={work} ctx={ctx} /> : null}
         {said(work.summary) ? (
-          <RichText source={work.summary} className="mc-cell__summary" input={input} />
+          <RichText
+            source={work.summary}
+            className="mc-cell__summary"
+            input={input}
+            field={fieldMark(input, ...at('summary'))}
+          />
         ) : null}
         <Excerpt work={work} ctx={ctx} />
         {highlights.length > 0 ? (
           <ul className="mc-ticks">
             {highlights.map((item, index) => (
-              <li key={index}>{item}</li>
+              <li key={index} {...fieldMark(input, ...at('highlights', index))}>
+                {item}
+              </li>
             ))}
           </ul>
         ) : null}
         {form !== 'signature' && work.tools && work.tools.length > 0 ? (
-          <p className="mc-cell__meta">{work.tools.join(', ')}</p>
+          <p className="mc-cell__meta">
+            <Fields
+              input={input}
+              parts={work.tools.map((tool, index) => [tool, at('tools', index)])}
+              blanks
+            />
+          </p>
         ) : null}
         {/* Its actions, then its Details on the same line; a work with a page of its own shows
             the rest there. */}
@@ -216,8 +254,13 @@ function Showcase({
           id={recordAnchor(section, archived, input)}
           lang={archived.lang}
           {...traceAttrs(archived.id, model)}
+          {...itemMark(input, 'works', archived.id)}
         >
-          <Heading level={ctx.itemLevel} className="mc-strip__title">
+          <Heading
+            level={ctx.itemLevel}
+            className="mc-strip__title"
+            field={fieldMark(input, 'works', archived.id, 'title')}
+          >
             {archived.title}
           </Heading>
           <StateLine
@@ -226,10 +269,16 @@ function Showcase({
             anchored={recordAnchor(section, archived, input) !== undefined}
             model={model}
             input={input}
+            marks={lampMarks(input, archived, recordState(archived, input))}
           />
           {isRoutedWork(archived) ? <Credits work={archived} ctx={ctx} /> : null}
           {said(archived.summary) ? (
-            <RichText source={archived.summary} className="mc-strip__summary" input={input} />
+            <RichText
+              source={archived.summary}
+              className="mc-strip__summary"
+              input={input}
+              field={fieldMark(input, 'works', archived.id, 'summary')}
+            />
           ) : null}
           <Excerpt work={archived} ctx={ctx} />
           <div className="mc-cell__foot">
@@ -283,6 +332,7 @@ function Log({
             lang={work.lang}
             className="mc-log__row"
             {...traceAttrs(work.id, model)}
+            {...itemMark(input, 'works', work.id)}
           >
             {date ? (
               <time className="mc-log__date mc-num" dateTime={date}>
@@ -292,20 +342,39 @@ function Log({
               <span className="mc-log__date" />
             )}
             <div className="mc-log__main">
-              <Heading level={ctx.itemLevel} className="mc-log__title">
-                {href ? <Out href={href}>{work.title}</Out> : work.title}
+              <Heading
+                level={ctx.itemLevel}
+                className="mc-log__title"
+                field={href ? undefined : fieldMark(input, 'works', work.id, 'title')}
+              >
+                {href ? (
+                  <Out href={href} marks={fieldMark(input, 'works', work.id, 'title')}>
+                    {work.title}
+                  </Out>
+                ) : (
+                  work.title
+                )}
               </Heading>
               {said(work.summary) ? (
-                <RichText source={work.summary} className="mc-log__summary" input={input} />
+                <RichText
+                  source={work.summary}
+                  className="mc-log__summary"
+                  input={input}
+                  field={fieldMark(input, 'works', work.id, 'summary')}
+                />
               ) : null}
               {isRoutedWork(work) ? null : (
                 <WorkMore work={work} ctx={ctx} uiLang={model.uiLang} tools excerpt />
               )}
             </div>
             <div className="mc-log__meta">
-              {[work.publication, work.role, work.organization].filter(said).map((part) => (
-                <span key={part}>{part}</span>
-              ))}
+              {(['publication', 'role', 'organization'] as const)
+                .filter((key) => said(work[key]))
+                .map((key) => (
+                  <span key={work[key]} {...fieldMark(input, 'works', work.id, key)}>
+                    {work[key]}
+                  </span>
+                ))}
               {work.readingTimeMinutes ? (
                 <span>
                   <span className="mc-num">{work.readingTimeMinutes}</span>{' '}

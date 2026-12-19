@@ -2,49 +2,27 @@
 
 import type { DocumentName, SourceDocuments } from '~/lib/studio/documents';
 
-// The content task's expert source mode (#8, Slice 1): the draft's complete
-// portable documents as text, one field each, in their own formats. What
-// it saves is the text as written, never a model parsed and written back,
-// so comments, key order, and safe extension fields stay as they are. The
-// store checks it on save with #4's validator, the same boundary every
-// other way in has. Draft text goes in the save's JSON body, never a URL.
+// Edit as file's documents (#8, Slice 1; Studio v1.1, §5.4.1): the draft's complete portable
+// documents as text, one field each, in their own formats. What saves is the text as written,
+// never a model parsed and written back, so comments, key order, and safe extension fields stay
+// as they are. The dock shell autosaves it; the store checks it on save with #4's validator, the
+// same boundary every other way in has. Draft text goes in the save's JSON body, never a URL.
 
 export function SourceMode({
   documents,
   names,
   fileName,
   readOnly,
-  dirty,
-  saving,
   onEdit,
-  onSave,
-  saveInBar = false,
 }: {
   documents: SourceDocuments;
   names: readonly DocumentName[];
   fileName: (name: DocumentName, format: 'yaml' | 'json') => string;
   readOnly: boolean;
-  dirty: boolean;
-  saving: boolean;
   onEdit: (name: DocumentName, sourceText: string) => void;
-  onSave: () => void;
-  /** Whether Save draft is a bar's, outside this form, as the split has it. */
-  saveInBar?: boolean;
 }) {
-  const blocked = readOnly || saving || !dirty;
   return (
-    <form
-      className="studio-source"
-      aria-label="Source"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!blocked) onSave();
-      }}
-    >
-      <p className="studio-source__lede">
-        Source mode edits the complete documents as text. Saving keeps your text exactly as written
-        and checks it; it never changes the live site.
-      </p>
+    <div className="studio-source">
       {names.map((name) => {
         const document = documents[name];
         if (!document) return null;
@@ -58,6 +36,7 @@ export function SourceMode({
             <textarea
               id={id}
               className="studio-source__text"
+              data-document={name}
               value={document.sourceText}
               readOnly={readOnly}
               spellCheck={false}
@@ -70,25 +49,7 @@ export function SourceMode({
           </div>
         );
       })}
-      <div className="studio-source__actions">
-        {/* In the split, Save draft is the top bar's, so there's one. */}
-        {saveInBar ? null : (
-          <button
-            type="submit"
-            className="studio-button"
-            aria-disabled={blocked ? true : undefined}
-          >
-            {saving ? 'Saving…' : 'Save draft'}
-          </button>
-        )}
-        <p className="studio-source__note">
-          {readOnly
-            ? 'Resolve the notice above before saving.'
-            : dirty
-              ? 'Your unsaved changes are kept in this browser until you save.'
-              : 'Nothing to save.'}
-        </p>
-      </div>
-    </form>
+      {readOnly ? <p className="studio-source__note">Resolve the notice above first.</p> : null}
+    </div>
   );
 }

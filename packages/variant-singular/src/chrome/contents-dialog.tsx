@@ -1,8 +1,11 @@
 import { Dialog } from '@portfolio/appearance/primitives';
+import { Mark } from '@portfolio/kit';
 import { hrefFor } from '@portfolio/kit/sections';
 import type { PageOutline } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { contactLinkMarks } from '../link-marks';
 import { heroCtasOf, homeStopsOf, linkText, pad2, planOf, type Stop } from '../model';
+import { stopMarks, stopTitleAt } from '../panels/panel';
 import { ownId, uiLang, Words } from '../parts';
 import { IndexSentence } from '../record/index-sentence';
 
@@ -54,12 +57,18 @@ export function ContentsDialog({
           </span>
           <ol role="list">
             {stops.map((stop) => (
-              <li key={stop.anchor}>
+              <li key={stop.anchor} {...stopMarks(input, stop).item}>
                 <a href={`#${ownId(prefix, stop.anchor)}`}>
                   <span className="sg-num sg-contents__n" aria-hidden="true">
                     {stop.n === undefined ? null : pad2(stop.n)}
                   </span>
-                  {stop.label.own ? stop.label.text : <Words lang={lang}>{stop.label.text}</Words>}
+                  {stop.label.own ? (
+                    <Mark input={input} at={stopTitleAt(input, stop)}>
+                      {stop.label.text}
+                    </Mark>
+                  ) : (
+                    <Words lang={lang}>{stop.label.text}</Words>
+                  )}
                 </a>
               </li>
             ))}
@@ -81,8 +90,10 @@ export function ContentsDialog({
             </span>
             <ul role="list">
               {ways.map((way) => (
-                <li key={way.url}>
-                  <a href={hrefFor(way.url.trim(), input)}>{linkText(way)}</a>
+                <li key={way.url} {...contactLinkMarks(input, way).row}>
+                  <a href={hrefFor(way.url.trim(), input)} {...contactLinkMarks(input, way).link}>
+                    {linkText(way)}
+                  </a>
                 </li>
               ))}
             </ul>

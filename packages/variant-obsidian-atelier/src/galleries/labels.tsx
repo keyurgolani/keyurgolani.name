@@ -16,8 +16,13 @@ export function CheckLabel({
   id,
   lang,
   type,
+  marks,
+  titleMarks,
 }: {
   title: ReactNode;
+  /** The label's item mark, and its title's field mark (Studio's click to edit, preview renders only). */
+  marks?: Readonly<Record<string, string>>;
+  titleMarks?: Readonly<Record<string, string>>;
   /** The label's other lines, in order; empty ones are left out. */
   lines: readonly ReactNode[];
   id?: string;
@@ -29,8 +34,10 @@ export function CheckLabel({
     (line) => line !== null && line !== undefined && line !== false && line !== '',
   );
   return (
-    <li id={id} className="oa-check" lang={lang} data-entry-type={type}>
-      <span className="oa-check__title">{title}</span>
+    <li id={id} className="oa-check" lang={lang} data-entry-type={type} {...marks}>
+      <span className="oa-check__title" {...titleMarks}>
+        {title}
+      </span>
       {shown.map((line, index) => (
         <div key={index} className="oa-check__line">
           {line}
@@ -60,6 +67,8 @@ export interface ChecklistRow {
   readonly more?: readonly ReactNode[];
   readonly where?: ReactNode;
   readonly when?: ReactNode;
+  /** The row's item mark (Studio's click to edit, preview renders only). */
+  readonly marks?: Readonly<Record<string, string>>;
 }
 
 /** The checklist in its vitrine: a table, its number, title, where, and when, on a mat of the canvas. */
@@ -111,7 +120,7 @@ export function Vitrine({
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={row.key} id={row.id} lang={row.lang} data-entry-type={row.type}>
+            <tr key={row.key} id={row.id} lang={row.lang} data-entry-type={row.type} {...row.marks}>
               <td className="oa-checktable__no">{index + 1}</td>
               <th scope="row">
                 <span className="oa-checktable__title">{row.title}</span>

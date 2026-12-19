@@ -1,6 +1,8 @@
 import type { Section } from '@portfolio/schema';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import type { CSSProperties } from 'react';
+import { derivedMark, itemMark, Mark } from '@portfolio/kit';
+import { evidenceOf } from '@portfolio/kit/sections';
 import { figuresBand } from './model';
 
 // The figures band (brief §5.1, component 4): one ruled cell per metric on
@@ -15,10 +17,11 @@ type Evidence = Extract<Section, { kind: 'evidence' }>;
 export function FiguresBand({ input }: { section: Evidence; input: VariantRenderInput }) {
   const band = figuresBand(input);
   if (!band) return null;
+  const entries = new Map(evidenceOf(band.section, input).map((entry) => [entry.id, entry]));
   return (
     <ul className="ss-figs" data-count={band.figures.length}>
       {band.figures.map((figure) => (
-        <li key={figure.id} className="ss-fig">
+        <li key={figure.id} className="ss-fig" {...itemMark(input, 'evidence', figure.id)}>
           {/* The number never breaks; a word unit may take the next line. The run's length
               sizes the figure down in a narrow cell (styles.css), so it never overflows. */}
           <p
@@ -31,8 +34,19 @@ export function FiguresBand({ input }: { section: Evidence; input: VariantRender
           </p>
           {figure.caption ? (
             <p className="ss-fig__caption" data-type-role="body-compact">
-              {figure.caption}
-              {figure.note ? <span className="ss-fig__note">{` ${figure.note}`}</span> : null}
+              <Mark
+                input={input}
+                at={['evidence', figure.id, 'statement']}
+                derived={figure.caption !== entries.get(figure.id)?.statement}
+              >
+                {figure.caption}
+              </Mark>
+              {figure.note ? (
+                <span
+                  className="ss-fig__note"
+                  {...derivedMark(input, 'evidence', figure.id, 'description')}
+                >{` ${figure.note}`}</span>
+              ) : null}
             </p>
           ) : null}
         </li>

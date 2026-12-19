@@ -1,11 +1,12 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import type { Evidence } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark, MarkedList, type MarkInput } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   citesWhole,
   DateText,
   evidenceOf,
   formatFigure,
-  formatNames,
   Heading,
   present,
   recordAnchor,
@@ -17,7 +18,7 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import { evidenceType } from '../model';
-import { AddressRow, Facts, LinkRow, Out, TileHead } from '../parts';
+import { AddressRow, fact, Facts, LinkRow, Out, TileHead } from '../parts';
 
 // The evidence tiles, each entry the object its type is: a metric a row of
 // a tally, its count in squares, a testimonial a quote with whoever said
@@ -40,6 +41,38 @@ interface ItemProps {
 const nameOf = (entry: Evidence) =>
   present(entry.title) ? entry.title : present(entry.source?.name) ? entry.source.name : undefined;
 
+/** The field the entry's name is, for its mark: its title, else its source's name. */
+const nameField = (entry: Evidence): readonly AddressSegment[] =>
+  present(entry.title) ? ['title'] : ['source', 'name'];
+
+/** One of the entry's own fields' marks, in a preview render. */
+const own = (input: MarkInput, entry: Evidence, ...at: AddressSegment[]) =>
+  fieldMark(input, 'evidence', entry.id, ...at);
+
+/** The entry's root's item mark, in a preview render. */
+const root = (input: MarkInput, entry: Evidence) => itemMark(input, 'evidence', entry.id);
+
+/** Names joined as formatNames joins them, each its own field's in a preview render. */
+function Names({
+  entry,
+  ctx,
+  field,
+  names,
+}: {
+  readonly entry: Evidence;
+  readonly ctx: RenderContext;
+  readonly field: string;
+  readonly names: readonly string[];
+}) {
+  return (
+    <MarkedList
+      input={ctx.input}
+      ctx={ctx}
+      names={names.map((text, index) => ({ text, at: ['evidence', entry.id, field, index] }))}
+    />
+  );
+}
+
 /** The entry's title, a link when it has an address. */
 function Title({ entry, ctx, className, plain }: ItemProps & { className: string }) {
   const name = nameOf(entry);
@@ -51,10 +84,13 @@ function Title({ entry, ctx, className, plain }: ItemProps & { className: string
   ) : (
     name
   );
+  const field = own(ctx.input, entry, ...nameField(entry));
   return plain ? (
-    <p className={className}>{words}</p>
+    <p className={className} {...field}>
+      {words}
+    </p>
   ) : (
-    <Heading level={ctx.itemLevel} className={className}>
+    <Heading level={ctx.itemLevel} className={className} field={field}>
       {words}
     </Heading>
   );
@@ -104,10 +140,24 @@ function TallyRow({ entry, ctx, anchor }: ItemProps) {
   const words = tallyWords(entry.statement, entry.description);
   const label = words.label ?? nameOf(entry);
   const squares = tallyOf(metric?.value);
+  // The label is the statement whole, or the clause before its first comma and the rest the note:
+  // a statement cut in two is marked in neither part, as every cut value is (a click opens the entry).
+  const cut = words.label !== undefined && words.label !== entry.statement?.trim();
+  const labelMark =
+    words.label === undefined
+      ? own(ctx.input, entry, ...nameField(entry))
+      : cut
+        ? {}
+        : words.label === entry.statement
+          ? own(ctx.input, entry, 'statement')
+          : derivedMark(ctx.input, 'evidence', entry.id, 'statement');
+  const noteMark = cut ? {} : own(ctx.input, entry, 'description');
   return (
-    <div id={anchor} className="sb-tally__row" lang={entry.lang}>
+    <div id={anchor} className="sb-tally__row" lang={entry.lang} {...root(ctx.input, entry)}>
       <dt className="sb-tally__what">
-        {label !== undefined ? <RichText source={label} inline input={ctx.input} /> : null}
+        {label !== undefined ? (
+          <RichText source={label} inline input={ctx.input} field={labelMark} />
+        ) : null}
       </dt>
       <dd className="sb-tally__figure">
         <span className="sb-tally__value">
@@ -124,7 +174,11 @@ function TallyRow({ entry, ctx, anchor }: ItemProps) {
           </span>
         ) : null}
       </dd>
-      {words.note !== undefined ? <dd className="sb-tally__note">{words.note}</dd> : null}
+      {words.note !== undefined ? (
+        <dd className="sb-tally__note" {...noteMark}>
+          {words.note}
+        </dd>
+      ) : null}
     </div>
   );
 }
@@ -134,15 +188,19 @@ function TallyRow({ entry, ctx, anchor }: ItemProps) {
 function Testimonial({ entry, ctx, anchor }: ItemProps) {
   const source = entry.source;
   return (
-    <figure id={anchor} className="sb-quote" lang={entry.lang}>
+    <figure id={anchor} className="sb-quote" lang={entry.lang} {...root(ctx.input, entry)}>
       {present(entry.statement) ? (
         <blockquote className="sb-quote__words">
-          <RichText source={`“${entry.statement.trim()}”`} input={ctx.input} />
+          <RichText
+            source={`“${entry.statement.trim()}”`}
+            input={ctx.input}
+            field={derivedMark(ctx.input, 'evidence', entry.id, 'statement')}
+          />
         </blockquote>
       ) : null}
       {source ? (
         <figcaption className="sb-quote__who">
-          <span className="sb-strong">
+          <span className="sb-strong" {...own(ctx.input, entry, 'source', 'name')}>
             {present(source.url) ? (
               <Out url={source.url} ctx={ctx}>
                 {source.name}
@@ -151,7 +209,13 @@ function Testimonial({ entry, ctx, anchor }: ItemProps) {
               source.name
             )}
           </span>
-          <Facts className="sb-label" parts={[source.role, source.organization]} />
+          <Facts
+            className="sb-label"
+            parts={[
+              fact(ctx.input, source.role, 'evidence', entry.id, 'source', 'role'),
+              fact(ctx.input, source.organization, 'evidence', entry.id, 'source', 'organization'),
+            ]}
+          />
         </figcaption>
       ) : null}
     </figure>
@@ -161,32 +225,47 @@ function Testimonial({ entry, ctx, anchor }: ItemProps) {
 /** A paper: its title, authors, venue and date, any award, and its links. */
 function Paper({ entry, ctx, anchor }: ItemProps) {
   return (
-    <li id={anchor} className="sb-paper" lang={entry.lang}>
+    <li id={anchor} className="sb-paper" lang={entry.lang} {...root(ctx.input, entry)}>
       <Title entry={entry} ctx={ctx} className="sb-strong" />
       {/* A citation written whole stands for the authors, venue, and date (A4). */}
       {citesWhole(entry) ? null : (
         <Facts
           className="sb-label"
           parts={[
-            entry.authors?.length ? formatNames(entry.authors, ctx) : null,
-            entry.venue,
+            entry.authors?.length ? (
+              <Names entry={entry} ctx={ctx} field="authors" names={entry.authors} />
+            ) : null,
+            fact(ctx.input, entry.venue, 'evidence', entry.id, 'venue'),
             entry.publishedAt !== undefined ? <DateText raw={entry.publishedAt} ctx={ctx} /> : null,
           ]}
         />
       )}
       {entry.awards?.length ? (
         <ul className="sb-chips" role="list">
-          {entry.awards.filter(present).map((award) => (
-            <li key={award} className="sb-chip">
-              {award}
-            </li>
-          ))}
+          {entry.awards.flatMap((award, index) =>
+            present(award)
+              ? [
+                  <li key={award} className="sb-chip" {...own(ctx.input, entry, 'awards', index)}>
+                    {award}
+                  </li>,
+                ]
+              : [],
+          )}
         </ul>
       ) : null}
       {present(entry.abstract) ? (
-        <RichText source={entry.abstract} input={ctx.input} className="sb-quiet" />
+        <RichText
+          source={entry.abstract}
+          input={ctx.input}
+          className="sb-quiet"
+          field={own(ctx.input, entry, 'abstract')}
+        />
       ) : null}
-      {present(entry.citation) ? <p className="sb-label sb-paper__cite">{entry.citation}</p> : null}
+      {present(entry.citation) ? (
+        <p className="sb-label sb-paper__cite" {...own(ctx.input, entry, 'citation')}>
+          {entry.citation}
+        </p>
+      ) : null}
       <AddressRow
         items={[
           [entry.pdfUrl, 'PDF'],
@@ -194,7 +273,7 @@ function Paper({ entry, ctx, anchor }: ItemProps) {
         ]}
         ctx={ctx}
       />
-      <LinkRow links={entry.links} ctx={ctx} />
+      <LinkRow links={entry.links} ctx={ctx} at={['evidence', entry.id, 'links']} />
     </li>
   );
 }
@@ -214,7 +293,7 @@ function stubOf(raw: string | undefined) {
 function Ticket({ entry, ctx, anchor }: ItemProps) {
   const stub = stubOf(entry.presentedAt);
   return (
-    <li id={anchor} className="sb-ticket" lang={entry.lang}>
+    <li id={anchor} className="sb-ticket" lang={entry.lang} {...root(ctx.input, entry)}>
       <p className="sb-ticket__stub">
         {stub ? (
           <time dateTime={stub.iso}>
@@ -229,9 +308,20 @@ function Ticket({ entry, ctx, anchor }: ItemProps) {
       </p>
       <div className="sb-ticket__body">
         <Title entry={entry} ctx={ctx} className="sb-strong" />
-        <Facts className="sb-label" parts={[entry.venue, shownPlace(entry.location)]} />
+        <Facts
+          className="sb-label"
+          parts={[
+            fact(ctx.input, entry.venue, 'evidence', entry.id, 'venue'),
+            fact(ctx.input, shownPlace(entry.location), 'evidence', entry.id, 'location'),
+          ]}
+        />
         {present(entry.description) ? (
-          <RichText source={entry.description} input={ctx.input} className="sb-quiet" />
+          <RichText
+            source={entry.description}
+            input={ctx.input}
+            className="sb-quiet"
+            field={own(ctx.input, entry, 'description')}
+          />
         ) : null}
         <AddressRow
           items={[
@@ -253,15 +343,31 @@ const yearOf = (raw: string | undefined) =>
 function Dated({ entry, ctx, anchor }: ItemProps) {
   const year = yearOf(entry.receivedAt ?? entry.asOf ?? entry.publishedAt);
   return (
-    <li id={anchor} className="sb-dated" lang={entry.lang}>
+    <li id={anchor} className="sb-dated" lang={entry.lang} {...root(ctx.input, entry)}>
       <p className="sb-dated__year">{year ?? ''}</p>
       <div className="sb-dated__body">
         <Title entry={entry} ctx={ctx} className="sb-strong" />
-        <Facts className="sb-label" parts={[entry.organization, entry.source?.name]} />
+        <Facts
+          className="sb-label"
+          parts={[
+            fact(ctx.input, entry.organization, 'evidence', entry.id, 'organization'),
+            fact(ctx.input, entry.source?.name, 'evidence', entry.id, 'source', 'name'),
+          ]}
+        />
         {present(entry.description) ? (
-          <RichText source={entry.description} input={ctx.input} className="sb-quiet" />
+          <RichText
+            source={entry.description}
+            input={ctx.input}
+            className="sb-quiet"
+            field={own(ctx.input, entry, 'description')}
+          />
         ) : present(entry.statement) ? (
-          <RichText source={entry.statement} input={ctx.input} className="sb-quiet" />
+          <RichText
+            source={entry.statement}
+            input={ctx.input}
+            className="sb-quiet"
+            field={own(ctx.input, entry, 'statement')}
+          />
         ) : null}
       </div>
     </li>
@@ -271,9 +377,13 @@ function Dated({ entry, ctx, anchor }: ItemProps) {
 /** A patent: its number at title size, its status, and the span from filing to grant. */
 function Patent({ entry, ctx, anchor }: ItemProps) {
   return (
-    <li id={anchor} className="sb-patent" lang={entry.lang}>
+    <li id={anchor} className="sb-patent" lang={entry.lang} {...root(ctx.input, entry)}>
       <div className="sb-patent__top">
-        {present(entry.number) ? <p className="sb-patent__number">{entry.number}</p> : null}
+        {present(entry.number) ? (
+          <p className="sb-patent__number" {...own(ctx.input, entry, 'number')}>
+            {entry.number}
+          </p>
+        ) : null}
         {entry.status !== undefined ? (
           <p className="sb-chip" data-status={entry.status} lang={ctx.uiLang}>
             {entry.status}
@@ -282,7 +392,12 @@ function Patent({ entry, ctx, anchor }: ItemProps) {
       </div>
       <Title entry={entry} ctx={ctx} className="sb-strong" />
       {present(entry.description) ? (
-        <RichText source={entry.description} input={ctx.input} className="sb-quiet" />
+        <RichText
+          source={entry.description}
+          input={ctx.input}
+          className="sb-quiet"
+          field={own(ctx.input, entry, 'description')}
+        />
       ) : null}
       {entry.filedAt !== undefined || entry.grantedAt !== undefined ? (
         <p className="sb-span">
@@ -301,7 +416,12 @@ function Patent({ entry, ctx, anchor }: ItemProps) {
       ) : null}
       <Facts
         className="sb-label"
-        parts={[entry.inventors?.length ? formatNames(entry.inventors, ctx) : null, entry.assignee]}
+        parts={[
+          entry.inventors?.length ? (
+            <Names entry={entry} ctx={ctx} field="inventors" names={entry.inventors} />
+          ) : null,
+          fact(ctx.input, entry.assignee, 'evidence', entry.id, 'assignee'),
+        ]}
       />
     </li>
   );
@@ -311,18 +431,27 @@ function Patent({ entry, ctx, anchor }: ItemProps) {
 function Press({ entry, ctx, anchor, plain }: ItemProps) {
   const words = present(entry.excerpt) ? entry.excerpt : entry.statement;
   return (
-    <li id={anchor} className="sb-press" lang={entry.lang}>
+    <li id={anchor} className="sb-press" lang={entry.lang} {...root(ctx.input, entry)}>
       {present(words) ? (
         <blockquote className="sb-press__words">
-          <RichText source={`“${words.trim()}”`} input={ctx.input} />
+          <RichText
+            source={`“${words.trim()}”`}
+            input={ctx.input}
+            field={derivedMark(
+              ctx.input,
+              'evidence',
+              entry.id,
+              present(entry.excerpt) ? 'excerpt' : 'statement',
+            )}
+          />
         </blockquote>
       ) : null}
       <Title entry={entry} ctx={ctx} className="sb-label sb-press__title" plain={plain} />
       <Facts
         className="sb-label"
         parts={[
-          entry.author,
-          entry.publication,
+          fact(ctx.input, entry.author, 'evidence', entry.id, 'author'),
+          fact(ctx.input, entry.publication, 'evidence', entry.id, 'publication'),
           entry.publishedAt !== undefined ? <DateText raw={entry.publishedAt} ctx={ctx} /> : null,
         ]}
       />
@@ -346,6 +475,39 @@ export function figureWords(figure: string | undefined, what: string | undefined
   return [spaced, lower].filter((part) => part !== '').join(' ');
 }
 
+/**
+ * A highlight's figure words: in a public render figureWords' string; in a preview one its figure
+ * and what it counts each in its own field's mark (derived where figureWords changed it), so the
+ * line reads the same either way.
+ */
+function figureNode(
+  input: MarkInput,
+  highlight: { readonly label?: string; readonly sub?: string },
+  at: readonly AddressSegment[],
+): ReactNode {
+  const words = figureWords(highlight.label, highlight.sub);
+  if (!input.marks || words === '') return words;
+  const spaced = figureWords(highlight.label, undefined);
+  const lower = figureWords(undefined, highlight.sub);
+  // A figure figureWords spaced from its unit ("~52 min" for "~52min") is no longer its words: it
+  // stays unmarked, and a click opens the entry; what it counts, lowered, is marked derived.
+  const part = (text: string, key: 'label' | 'sub', given: string | undefined) =>
+    text === '' ? null : key === 'label' && text !== (given ?? '').trim() ? (
+      text
+    ) : (
+      <Mark input={input} at={[...at, key]} derived={text !== (given ?? '').trim()}>
+        {text}
+      </Mark>
+    );
+  return (
+    <Mark input={input} item={at}>
+      {part(spaced, 'label', highlight.label)}
+      {spaced !== '' && lower !== '' ? ' ' : null}
+      {part(lower, 'sub', highlight.sub)}
+    </Mark>
+  );
+}
+
 function Elsewhere({ entry, ctx, anchor }: ItemProps) {
   const label = present(entry.buttonText)
     ? entry.buttonText
@@ -353,24 +515,33 @@ function Elsewhere({ entry, ctx, anchor }: ItemProps) {
       ? entry.urlLabel
       : undefined;
   return (
-    <li id={anchor} className="sb-elsewhere" lang={entry.lang}>
+    <li id={anchor} className="sb-elsewhere" lang={entry.lang} {...root(ctx.input, entry)}>
       <Title entry={entry} ctx={ctx} className="sb-strong" />
       {present(entry.description) ? (
-        <RichText source={entry.description} input={ctx.input} className="sb-quiet" />
+        <RichText
+          source={entry.description}
+          input={ctx.input}
+          className="sb-quiet"
+          field={own(ctx.input, entry, 'description')}
+        />
       ) : null}
       {/* Where it lives and what kind it is, in the meta line's own words, not chips. */}
       <Facts
         className="sb-label"
         parts={[
-          shownPlace(entry.locationLabel),
-          entry.categories?.some(present)
-            ? formatNames(entry.categories.filter(present), ctx)
-            : null,
-          ...(entry.highlights ?? []).map((highlight) =>
-            figureWords(highlight.label, highlight.sub),
+          fact(ctx.input, shownPlace(entry.locationLabel), 'evidence', entry.id, 'locationLabel'),
+          entry.categories?.some(present) ? (
+            <Names entry={entry} ctx={ctx} field="categories" names={entry.categories} />
+          ) : null,
+          ...(entry.highlights ?? []).map((highlight, index) =>
+            figureNode(ctx.input, highlight, ['evidence', entry.id, 'highlights', index]),
           ),
           present(entry.url) && label !== undefined ? (
-            <Out url={entry.url} ctx={ctx}>
+            <Out
+              url={entry.url}
+              ctx={ctx}
+              marks={own(ctx.input, entry, present(entry.buttonText) ? 'buttonText' : 'urlLabel')}
+            >
               {label}
             </Out>
           ) : null,
@@ -383,7 +554,7 @@ function Elsewhere({ entry, ctx, anchor }: ItemProps) {
 /** Anything else: its name, its words, its source, and its date. */
 function Entry({ entry, ctx, anchor }: ItemProps) {
   return (
-    <li id={anchor} className="sb-entry" lang={entry.lang}>
+    <li id={anchor} className="sb-entry" lang={entry.lang} {...root(ctx.input, entry)}>
       <Title entry={entry} ctx={ctx} className="sb-strong" />
       {entry.metric?.value !== undefined ? (
         <p className="sb-entry__figure">
@@ -391,20 +562,38 @@ function Entry({ entry, ctx, anchor }: ItemProps) {
           {present(entry.metric.unit) ? ` ${entry.metric.unit}` : null}
         </p>
       ) : null}
-      {present(entry.statement) ? <RichText source={entry.statement} input={ctx.input} /> : null}
+      {present(entry.statement) ? (
+        <RichText
+          source={entry.statement}
+          input={ctx.input}
+          field={own(ctx.input, entry, 'statement')}
+        />
+      ) : null}
       {present(entry.description) ? (
-        <RichText source={entry.description} input={ctx.input} className="sb-quiet" />
+        <RichText
+          source={entry.description}
+          input={ctx.input}
+          className="sb-quiet"
+          field={own(ctx.input, entry, 'description')}
+        />
       ) : null}
       <Facts
         className="sb-label"
         parts={[
-          entry.source?.organization,
-          entry.venue,
-          shownPlace(entry.location),
+          fact(
+            ctx.input,
+            entry.source?.organization,
+            'evidence',
+            entry.id,
+            'source',
+            'organization',
+          ),
+          fact(ctx.input, entry.venue, 'evidence', entry.id, 'venue'),
+          fact(ctx.input, shownPlace(entry.location), 'evidence', entry.id, 'location'),
           entry.asOf !== undefined ? <DateText raw={entry.asOf} ctx={ctx} /> : null,
         ]}
       />
-      <LinkRow links={entry.links} ctx={ctx} />
+      <LinkRow links={entry.links} ctx={ctx} at={['evidence', entry.id, 'links']} />
     </li>
   );
 }
@@ -461,7 +650,14 @@ export function EvidenceTile({ section, input, level }: EvidenceProps) {
   const entries = evidenceOf(section, input);
   const type = evidenceType(section, input);
   const anchor = (entry: Evidence) => recordAnchor(section, entry, input);
-  const head = <TileHead title={section.title} subtitle={section.subtitle} level={level} />;
+  const head = (
+    <TileHead
+      title={section.title}
+      subtitle={section.subtitle}
+      of={{ input, id: section.id }}
+      level={level}
+    />
+  );
   if (entries.every((entry) => entry.type === 'metric')) {
     return (
       <>

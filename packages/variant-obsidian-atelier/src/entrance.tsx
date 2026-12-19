@@ -1,5 +1,7 @@
-import type { ReactElement } from 'react';
-import type { Section } from '@portfolio/schema';
+import { Fragment, type ReactElement } from 'react';
+import type { Link, Section } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   hrefFor,
   present,
@@ -97,13 +99,26 @@ export function thesisParts(source: string): { title: string; rest?: string; lon
  * the page's h1, with no thesis to name the room, or when the hero names
  * someone the identity doesn't.
  */
+/** A link's text marks: its label, else its platform; none for an address. */
+export function linkMarks(
+  input: VariantRenderInput,
+  link: Link,
+  at: readonly AddressSegment[],
+): Readonly<Record<string, string>> {
+  if (present(link.label)) return fieldMark(input, ...at, 'label');
+  return present(link.platform) ? fieldMark(input, ...at, 'platform') : {};
+}
+
 function Plaque({
   input,
   name,
+  nameAt,
   heading,
 }: {
   input: VariantRenderInput;
   name: string;
+  /** The name's field: the hero's own, else the owner's. */
+  nameAt: readonly AddressSegment[];
   /** Whether the plaque is the page's h1: when no thesis names the room. */
   heading: boolean;
 }) {
@@ -118,9 +133,20 @@ function Plaque({
       className="oa-plaque__name"
       data-type-role={heading ? undefined : 'label'}
     >
-      {named ? <span className="oa-plaque__line">{name}</span> : null}
+      {named ? (
+        <span className="oa-plaque__line" {...fieldMark(input, ...nameAt)}>
+          {name}
+        </span>
+      ) : null}
       {named && role !== undefined ? ' ' : null}
-      {role !== undefined ? <span className="oa-plaque__line oa-plaque__role">{role}</span> : null}
+      {role !== undefined ? (
+        <span
+          className="oa-plaque__line oa-plaque__role"
+          {...fieldMark(input, 'identity', 'tagline')}
+        >
+          {role}
+        </span>
+      ) : null}
     </Title>
   );
 }
@@ -140,6 +166,12 @@ export function Entrance({
   const ctx = renderContext(input, hero ?? { id: 'entrance' }, 1);
   const first = rooms[0];
   const facts = [identity.location, identity.pronouns].filter(present);
+  const factMarks = (
+    [
+      ['location', identity.location],
+      ['pronouns', identity.pronouns],
+    ] as const
+  ).flatMap(([key, text]) => (present(text) ? [{ key, text }] : []));
   // The entrance is the page's opening wall, no region of its own: its h1 heads the main,
   // and the hero and the thesis on it are each their own section's frame. The work comes
   // first, as a visitor meets it; the room's title is on the floor at its foot.
@@ -155,7 +187,12 @@ export function Entrance({
         render(hero, thesis ? 3 : 1)
       ) : (
         <div className="oa-plaque">
-          <Plaque input={input} name={identity.name} heading={!thesis} />
+          <Plaque
+            input={input}
+            name={identity.name}
+            nameAt={['identity', 'name']}
+            heading={!thesis}
+          />
         </div>
       )}
       {first ? (
@@ -165,7 +202,20 @@ export function Entrance({
       {/* The floor's front edge: where the owner is, and the way on to Room I. */}
       {first || facts.length > 0 ? (
         <p className="oa-floor__on" data-type-role="label">
-          {facts.length > 0 ? <span className="oa-floor__facts">{facts.join(', ')}</span> : null}
+          {facts.length > 0 ? (
+            <span className="oa-floor__facts">
+              {input.marks
+                ? factMarks.map(({ key, text }, index) => (
+                    <Fragment key={key}>
+                      {index > 0 ? ', ' : null}
+                      <Mark input={input} at={['identity', key]}>
+                        {text}
+                      </Mark>
+                    </Fragment>
+                  ))
+                : facts.join(', ')}
+            </span>
+          ) : null}
           {first ? (
             <a className="oa-floor__way" href={`#${first.anchor}`}>
               <Words input={input}>{`Continue to Room ${first.numeral}`}</Words>
@@ -206,15 +256,27 @@ export function EntranceWords({
   const words = [hero?.tagline, hero?.subtagline].filter(present);
   const ctas = heroLinks(input, model);
   if (!present(rest) && words.length === 0 && ctas.length === 0) return null;
+  // The hero's words and actions, outside its own section: its item goes with them.
+  const keys = (['tagline', 'subtagline'] as const).filter((key) => present(hero?.[key]));
   return (
-    <div className="oa-intro">
+    <div className="oa-intro" {...(hero ? itemMark(input, 'sections', hero.id) : {})}>
       {present(rest) || words.length > 0 ? (
         <div className="oa-intro__words">
           {present(rest) ? (
-            <RichText source={rest} className="oa-intro__thesis" input={input} />
+            <RichText
+              source={rest}
+              className="oa-intro__thesis"
+              input={input}
+              // The thesis's rest after its first sentence: its field's, derived (the review's I5).
+              field={derivedMark(input, 'practice', 'thesis')}
+            />
           ) : null}
           {words.map((text, index) => (
-            <p key={index} className={index > 0 || present(rest) ? 'oa-quiet' : undefined}>
+            <p
+              key={index}
+              className={index > 0 || present(rest) ? 'oa-quiet' : undefined}
+              {...(hero ? fieldMark(input, 'sections', hero.id, keys[index]!) : {})}
+            >
               {text}
             </p>
           ))}
@@ -222,13 +284,20 @@ export function EntranceWords({
       ) : null}
       {ctas.length > 0 ? (
         <ul className="oa-actions oa-intro__actions" role="list">
-          {ctas.map((link, index) => (
-            <li key={index}>
-              <a href={hrefFor(link.url, input)} data-platform={link.platform}>
-                {[link.label, link.platform].find(present) ?? link.url}
-              </a>
-            </li>
-          ))}
+          {ctas.map((link, index) => {
+            const at = ['sections', hero!.id, 'ctas', (hero!.ctas ?? []).indexOf(link)] as const;
+            return (
+              <li key={index} {...itemMark(input, ...at)}>
+                <a
+                  href={hrefFor(link.url, input)}
+                  data-platform={link.platform}
+                  {...linkMarks(input, link, at)}
+                >
+                  {[link.label, link.platform].find(present) ?? link.url}
+                </a>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </div>
@@ -244,24 +313,37 @@ export function EntranceWords({
 export function EntranceThesis({
   input,
   label,
+  labelMarks,
 }: {
   input: VariantRenderInput;
   /** The section's own title, the room's sign over the thesis. */
   label?: string;
+  /** The title's field mark, in a preview render. */
+  labelMarks?: Readonly<Record<string, string>>;
 }) {
   const thesis = input.portfolio.practice?.thesis;
   if (!present(thesis)) return null;
   const { title, long } = thesisParts(thesis);
   return (
     <>
-      {present(label) ? <p className="oa-visually-hidden">{label}</p> : null}
+      {present(label) ? (
+        <p className="oa-visually-hidden" {...labelMarks}>
+          {label}
+        </p>
+      ) : null}
       <h1
         id={entranceTitle(input)}
         className="oa-entrance__title"
         data-type-role={long ? 'headline' : 'display'}
         data-long={long ? '' : undefined}
       >
-        <RichText source={title} inline input={input} />
+        <RichText
+          source={title}
+          inline
+          input={input}
+          // The thesis's first sentence, derived unless it's the whole thesis.
+          field={(title === thesis.trim() ? fieldMark : derivedMark)(input, 'practice', 'thesis')}
+        />
       </h1>
     </>
   );
@@ -274,9 +356,19 @@ export function HeroRenderer({ section, input, level }: SectionRendererProps<Sec
     return (
       <>
         {present(section.title) ? (
-          <p className="oa-plaque__label oa-quiet">{section.title}</p>
+          <p
+            className="oa-plaque__label oa-quiet"
+            {...fieldMark(input, 'sections', section.id, 'title')}
+          >
+            {section.title}
+          </p>
         ) : null}
-        <Plaque input={input} name={name} heading={!atelierModel(input).thesis} />
+        <Plaque
+          input={input}
+          name={name}
+          nameAt={present(section.name) ? ['sections', section.id, 'name'] : ['identity', 'name']}
+          heading={!atelierModel(input).thesis}
+        />
       </>
     );
   }
@@ -284,21 +376,34 @@ export function HeroRenderer({ section, input, level }: SectionRendererProps<Sec
   const ctx = renderContext(input, section, level);
   const Title = `h${ctx.level}` as const;
   const words = [section.tagline, section.subtagline].filter(present);
+  const keys = (['tagline', 'subtagline'] as const).filter((key) => present(section[key]));
   return (
     <>
-      <Title className="oa-h3">
+      <Title
+        className="oa-h3"
+        {...(present(section.name)
+          ? fieldMark(input, 'sections', section.id, 'name')
+          : fieldMark(input, 'identity', 'name'))}
+      >
         {present(section.name) ? section.name : input.portfolio.identity.name}
       </Title>
       {words.map((text, index) => (
-        <p key={index} className={index > 0 ? 'oa-quiet' : undefined}>
+        <p
+          key={index}
+          className={index > 0 ? 'oa-quiet' : undefined}
+          {...fieldMark(input, 'sections', section.id, keys[index]!)}
+        >
           {text}
         </p>
       ))}
       {section.ctas?.length ? (
         <ul className="oa-links" role="list">
           {section.ctas.map((link, index) => (
-            <li key={index}>
-              <a href={hrefFor(link.url, input)}>
+            <li key={index} {...itemMark(input, 'sections', section.id, 'ctas', index)}>
+              <a
+                href={hrefFor(link.url, input)}
+                {...linkMarks(input, link, ['sections', section.id, 'ctas', index])}
+              >
                 {[link.label, link.platform].find(present) ?? link.url}
               </a>
             </li>

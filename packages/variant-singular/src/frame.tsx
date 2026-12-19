@@ -4,7 +4,10 @@ import {
   type SectionFrameProps,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import type { ReactNode } from 'react';
+import type { Section } from '@portfolio/schema';
+import { derivedMark, fieldMark, Mark } from '@portfolio/kit';
 import { foldLineOf, headOf, nestedCtasOf, planOf, present, type FoldLine } from './model';
 import { HeroRenderer } from './panels/who';
 import { ContactRenderer } from './panels/contact';
@@ -81,40 +84,56 @@ export function compositionFor(input: VariantRenderInput): SectionComposition {
     const id = `${frame.id ?? ownId(input.ids.prefix, section.id)}--h`;
     const Heading = `h${level}` as 'h3';
     const title = head.own ? head.text : <Words lang={lang}>{head.text}</Words>;
+    const titleMarks = head.own ? fieldMark(input, 'sections', section.id, 'title') : {};
+    const subtitle = present(section.subtitle) ? (
+      <p className="sg-rec__muted">
+        <Phrase
+          source={section.subtitle}
+          input={input}
+          field={fieldMark(input, 'sections', section.id, 'subtitle')}
+        />
+      </p>
+    ) : null;
     if (nested.has(section.id)) {
       return (
         <section {...frame} className="sg-contact__cta" aria-labelledby={id}>
-          <Heading id={id} className="sg-contact__cta-h" data-type-role="title">
+          <Heading id={id} className="sg-contact__cta-h" data-type-role="title" {...titleMarks}>
             {title}
           </Heading>
-          {present(section.subtitle) ? (
-            <p className="sg-rec__muted">
-              <Phrase source={section.subtitle} input={input} />
-            </p>
-          ) : null}
+          {subtitle}
           {children}
         </section>
       );
     }
     const asOf = section.kind === 'now' ? section.asOf : undefined;
+    const proseField = proseAt(section);
     return (
       <section {...frame} className="sg-grid sg-rec" aria-labelledby={id}>
         <header className="sg-rec__head">
-          <Heading id={id} className="sg-rec__title">
+          <Heading id={id} className="sg-rec__title" {...titleMarks}>
             {title}
           </Heading>
-          {present(section.subtitle) ? (
-            <p className="sg-rec__muted">
-              <Phrase source={section.subtitle} input={input} />
-            </p>
-          ) : null}
+          {subtitle}
           {asOf ? (
             <p className="sg-rec__muted">
               <Words lang={lang}>As of</Words> <When raw={asOf} input={input} />
             </p>
           ) : null}
         </header>
-        <Fold line={foldLineOf(section, input)} title={title} lang={lang}>
+        <Fold
+          line={foldLineOf(section, input)}
+          title={
+            head.own ? (
+              <Mark input={input} at={['sections', section.id, 'title']}>
+                {head.text}
+              </Mark>
+            ) : (
+              title
+            )
+          }
+          lang={lang}
+          lineMarks={proseField ? derivedMark(input, ...proseField) : {}}
+        >
           {children}
         </Fold>
       </section>
@@ -129,22 +148,47 @@ export function compositionFor(input: VariantRenderInput): SectionComposition {
  * owner's first sentence, or nothing, and the plus. Its name ends with the
  * row's title, out of sight, so each summary's name is its own.
  */
+/** The field a fold's prose line is the first sentence of. */
+function proseAt(section: Section): readonly AddressSegment[] | undefined {
+  switch (section.kind) {
+    case 'lede':
+    case 'now':
+      return ['sections', section.id, 'body'];
+    case 'quote':
+      return ['sections', section.id, 'text'];
+    case 'cta':
+      return ['sections', section.id, 'description'];
+    case 'custom':
+      return present(section.body) ? ['sections', section.id, 'body'] : undefined;
+    case 'practice':
+      return section.part === 'thesis' ? ['practice', 'thesis'] : undefined;
+    default:
+      return undefined;
+  }
+}
+
 function Fold({
   line,
   title,
   lang,
+  lineMarks,
   children,
 }: {
   line: FoldLine | undefined;
   title: ReactNode;
   lang: 'en' | undefined;
+  /** A prose line's field, derived: its first sentence, in a preview render. */
+  lineMarks: Readonly<Record<string, string>>;
   children: ReactNode;
 }) {
   return (
     <details className="sg-fold">
       <summary className="sg-fold__sum" data-type-role="body">
         {line ? (
-          <span className={`sg-fold__line sg-fold__line--${line.kind}`}>
+          <span
+            className={`sg-fold__line sg-fold__line--${line.kind}`}
+            {...(line.kind === 'prose' ? lineMarks : {})}
+          >
             {line.kind === 'count' ? <Words lang={lang}>{line.text}</Words> : line.text}
           </span>
         ) : null}

@@ -1,3 +1,5 @@
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import type { Link } from '@portfolio/schema';
 import {
   footerOutline,
   hrefFor,
@@ -42,9 +44,13 @@ export function LedeBody({
   env,
 }: SectionRendererProps<SectionOf<'lede'>> & { readonly env: Env }) {
   const split = env.place === 'band' ? firstParagraph(section.body) : undefined;
-  if (!split) return <RichText source={section.body} className="ee-prose" input={input} />;
+  const body = fieldMark(input, 'sections', section.id, 'body');
+  if (!split) {
+    return <RichText source={section.body} className="ee-prose" input={input} field={body} />;
+  }
   return (
-    <div className="ee-prose">
+    // The whole body's marker, around both its parts: it's one field.
+    <div className="ee-prose" {...body}>
       <RichText source={split.first} className="ee-prose" input={input} />
       <details className="ee-more">
         <summary className="ee-band__fold-summary" data-type-role="body-compact">
@@ -66,7 +72,12 @@ export function NowBody({ section, input, level }: SectionRendererProps<SectionO
           <LabeledDate label="As of" raw={section.asOf} ctx={ctx} />
         </p>
       ) : null}
-      <RichText source={section.body} className="ee-prose" input={input} />
+      <RichText
+        source={section.body}
+        className="ee-prose"
+        input={input}
+        field={fieldMark(input, 'sections', section.id, 'body')}
+      />
     </div>
   );
 }
@@ -74,12 +85,18 @@ export function NowBody({ section, input, level }: SectionRendererProps<SectionO
 /** Focus and things about them: a ruled list, one line each. */
 export function ShortListBody({
   section,
+  input,
 }: SectionRendererProps<SectionOf<'focus'> | SectionOf<'fun-facts'>>) {
   return (
     <ul className="ee-ruled" role="list">
-      {section.items.filter(present).map((item, index) => (
-        <li key={index}>{item}</li>
-      ))}
+      {section.items
+        .map((item, at) => ({ item, at }))
+        .filter(({ item }) => present(item))
+        .map(({ item, at }, index) => (
+          <li key={index} {...fieldMark(input, 'sections', section.id, 'items', at)}>
+            {item}
+          </li>
+        ))}
     </ul>
   );
 }
@@ -92,14 +109,18 @@ export function QuoteBody({ section, input }: SectionRendererProps<SectionOf<'qu
   return (
     <figure className="ee-pull">
       <blockquote cite={cite} className="ee-pull__text">
-        <p>{section.text}</p>
+        <p {...fieldMark(input, 'sections', section.id, 'text')}>{section.text}</p>
       </blockquote>
       {attribution !== undefined || source !== undefined ? (
         <figcaption className="ee-attrib" data-type-role="body-compact">
-          {attribution !== undefined ? <b>{attribution}</b> : null}
+          {attribution !== undefined ? (
+            <b {...fieldMark(input, 'sections', section.id, 'attribution')}>{attribution}</b>
+          ) : null}
           {attribution !== undefined && source !== undefined ? ', ' : null}
           {source !== undefined ? (
-            <cite>{cite !== undefined ? <a href={cite}>{source}</a> : source}</cite>
+            <cite {...fieldMark(input, 'sections', section.id, 'source')}>
+              {cite !== undefined ? <a href={cite}>{source}</a> : source}
+            </cite>
           ) : null}
         </figcaption>
       ) : null}
@@ -116,30 +137,49 @@ export function QuoteBody({ section, input }: SectionRendererProps<SectionOf<'qu
  */
 export function ContactBody({ input }: SectionRendererProps<SectionOf<'contact'>>) {
   const footer = footerOutline(input);
-  const links = footer.contact?.links.length ? footer.contact.links : footer.links;
+  const own = Boolean(footer.contact?.links.length);
+  const links = own ? footer.contact!.links : footer.links;
+  // Each link's place in the list it came from: the contact record's, else the portfolio's.
+  const source: readonly Link[] = own
+    ? (input.portfolio.contact?.links ?? [])
+    : input.portfolio.links;
+  const root = own ? (['contact', 'links'] as const) : (['links'] as const);
+  const placeOf = (href: string) => source.findIndex((link) => hrefFor(link.url, input) === href);
   return (
     <div className="ee-contact">
       {present(footer.contact?.message) ? (
-        <p className="ee-contact__message" data-type-role="quote">
+        <p
+          className="ee-contact__message"
+          data-type-role="quote"
+          {...fieldMark(input, 'contact', 'message')}
+        >
           {footer.contact.message}
         </p>
       ) : null}
       {footer.email ? (
         <p className="ee-contact__mail" data-type-role="headline">
-          <a href={footer.email.href}>
+          <a href={footer.email.href} {...fieldMark(input, 'identity', 'email')}>
             <Address email={footer.email.text} />
           </a>
         </p>
       ) : null}
       {links.length > 0 ? (
         <ul className="ee-links" role="list">
-          {links.map((link) => (
-            <li key={link.href}>
-              <a href={link.href} data-platform={link.platform}>
-                {link.text}
-              </a>
-            </li>
-          ))}
+          {links.map((link) => {
+            const at = placeOf(link.href);
+            const labelled = at >= 0 && present(source[at]!.label);
+            return (
+              <li key={link.href} {...(at >= 0 ? itemMark(input, ...root, at) : {})}>
+                <a
+                  href={link.href}
+                  data-platform={link.platform}
+                  {...(labelled ? fieldMark(input, ...root, at, 'label') : {})}
+                >
+                  {link.text}
+                </a>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </div>
@@ -153,12 +193,20 @@ export function ContactBody({ input }: SectionRendererProps<SectionOf<'contact'>
  */
 export function CtaBody({ section, input }: SectionRendererProps<SectionOf<'cta'>>) {
   const link = section.primaryAction ?? section.secondaryAction;
+  const which = section.primaryAction ? 'primaryAction' : 'secondaryAction';
   return (
     <div className="ee-cta">
-      {present(section.description) ? <p>{section.description}</p> : null}
+      {present(section.description) ? (
+        <p {...fieldMark(input, 'sections', section.id, 'description')}>{section.description}</p>
+      ) : null}
       {link ? (
         <p>
-          <a href={hrefFor(link.url, input)}>
+          <a
+            href={hrefFor(link.url, input)}
+            {...(present(link.label)
+              ? fieldMark(input, 'sections', section.id, which, 'label')
+              : {})}
+          >
             {[link.label, link.platform].find(present) ?? link.url}
           </a>
         </p>
@@ -174,18 +222,36 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
   return (
     <>
       {present(section.body) ? (
-        <RichText source={section.body} className="ee-prose" input={input} />
+        <RichText
+          source={section.body}
+          className="ee-prose"
+          input={input}
+          field={fieldMark(input, 'sections', section.id, 'body')}
+        />
       ) : null}
       {section.items?.length ? (
         <ul className="ee-rows" role="list">
           {section.items.map((item, index) => (
-            <li key={index} className="ee-row">
+            <li
+              key={index}
+              className="ee-row"
+              {...itemMark(input, 'sections', section.id, 'items', index)}
+            >
               <div className="ee-row__line">
-                <Heading className="ee-row__title">{item.title}</Heading>
+                <Heading
+                  className="ee-row__title"
+                  {...fieldMark(input, 'sections', section.id, 'items', index, 'title')}
+                >
+                  {item.title}
+                </Heading>
               </div>
               {present(item.summary) ? (
                 <div className="ee-row__note" data-type-role="body-compact">
-                  <RichText source={item.summary} input={input} />
+                  <RichText
+                    source={item.summary}
+                    input={input}
+                    field={fieldMark(input, 'sections', section.id, 'items', index, 'summary')}
+                  />
                 </div>
               ) : null}
               {item.media?.length ? (
@@ -208,9 +274,37 @@ export function CustomBody({ section, input, level }: SectionRendererProps<Secti
                 <div className="ee-row__sub" data-type-role="body-compact">
                   <ul className="ee-links" role="list">
                     {item.links.map((link, linkIndex) => (
-                      <li key={linkIndex}>
+                      <li
+                        key={linkIndex}
+                        {...itemMark(
+                          input,
+                          'sections',
+                          section.id,
+                          'items',
+                          index,
+                          'links',
+                          linkIndex,
+                        )}
+                      >
                         <MaybeLink url={link.url} ctx={ctx}>
-                          {[link.label, link.platform].find(present) ?? link.url}
+                          {present(link.label) ? (
+                            <Mark
+                              input={input}
+                              at={[
+                                'sections',
+                                section.id,
+                                'items',
+                                index,
+                                'links',
+                                linkIndex,
+                                'label',
+                              ]}
+                            >
+                              {link.label}
+                            </Mark>
+                          ) : (
+                            ([link.label, link.platform].find(present) ?? link.url)
+                          )}
                         </MaybeLink>
                       </li>
                     ))}

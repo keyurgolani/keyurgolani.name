@@ -1,10 +1,10 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Evidence, Section } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import {
   anchorSection,
   evidenceByIds,
   formatFigure,
-  formatNames,
   hrefFor,
   isSignature,
   MediaFigure,
@@ -90,14 +90,19 @@ function StopContent({
   readings,
   ctx,
   uiLang,
+  workId,
 }: {
   part: CaseStudyPart;
   study: CaseStudyPageProps['work']['caseStudy'];
   readings: readonly Evidence[];
   ctx: RenderContext;
   uiLang?: string;
+  /** The work the case study is, for its marks. */
+  workId: string;
 }) {
   const { input } = ctx;
+  const part$ = (...at: Array<string | number>) =>
+    fieldMark(input, 'works', workId, 'caseStudy', ...at);
   if (part.key === 'decisions') {
     return (
       <table className="kc-decisions">
@@ -110,18 +115,33 @@ function StopContent({
         </thead>
         <tbody>
           {(study.decisions ?? []).map((decision, index) => (
-            <tr key={index}>
+            <tr key={index} {...itemMark(input, 'works', workId, 'caseStudy', 'decisions', index)}>
               <th scope="row">
-                <RichText source={decision.decision} className="kc-decision" input={input} />
+                <RichText
+                  source={decision.decision}
+                  className="kc-decision"
+                  input={input}
+                  field={part$('decisions', index, 'decision')}
+                />
               </th>
               <td data-label="Why">
                 {present(decision.rationale) ? (
-                  <RichText source={decision.rationale} className="kc-prose" input={input} />
+                  <RichText
+                    source={decision.rationale}
+                    className="kc-prose"
+                    input={input}
+                    field={part$('decisions', index, 'rationale')}
+                  />
                 ) : null}
               </td>
               <td data-label="Considered instead">
                 {present(decision.alternatives) ? (
-                  <RichText source={decision.alternatives} className="kc-prose" input={input} />
+                  <RichText
+                    source={decision.alternatives}
+                    className="kc-prose"
+                    input={input}
+                    field={part$('decisions', index, 'alternatives')}
+                  />
                 ) : (
                   <span className="kc-decisions__none" lang={uiLang}>
                     Nothing recorded
@@ -138,16 +158,35 @@ function StopContent({
     return (
       <>
         {present(study.evidence) ? (
-          <RichText source={study.evidence} className="kc-prose" input={input} />
+          <RichText
+            source={study.evidence}
+            className="kc-prose"
+            input={input}
+            field={part$('evidence')}
+          />
         ) : null}
         {readings.length > 0 ? (
           <dl className="kc-readings">
             {readings.map((entry) => (
-              <div key={entry.id} className="kc-reading" lang={entry.lang}>
+              <div
+                key={entry.id}
+                className="kc-reading"
+                lang={entry.lang}
+                {...itemMark(input, 'evidence', entry.id)}
+              >
                 <dt className="kc-reading__what">
-                  {present(entry.title) ? entry.title : null}
+                  {present(entry.title) ? (
+                    <Mark input={input} at={['evidence', entry.id, 'title']}>
+                      {entry.title}
+                    </Mark>
+                  ) : null}
                   {present(entry.statement) ? (
-                    <RichText source={entry.statement} inline input={input} />
+                    <RichText
+                      source={entry.statement}
+                      inline
+                      input={input}
+                      field={fieldMark(input, 'evidence', entry.id, 'statement')}
+                    />
                   ) : null}
                 </dt>
                 <dd className="kc-reading__value">
@@ -161,7 +200,9 @@ function StopContent({
     );
   }
   const words = study[part.key];
-  return present(words) ? <RichText source={words} className="kc-prose" input={input} /> : null;
+  return present(words) ? (
+    <RichText source={words} className="kc-prose" input={input} field={part$(part.key)} />
+  ) : null;
 }
 
 export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
@@ -249,6 +290,8 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         link={link}
         ctx={ctx}
         className={index === 0 ? 'kc-button kc-button--bright' : 'kc-link-action'}
+        at={['works', work.id, 'links', index]}
+        item
       />
     )),
     work.url !== undefined ? (
@@ -271,17 +314,53 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
   const facts: Array<{ key: string; id?: string; label: string; value: ReactNode }> = [
     ...(
       [
-        ['work-role', 'Role', present(work.role) ? work.role : null],
+        [
+          'work-role',
+          'Role',
+          present(work.role) ? (
+            <Mark input={input} at={['works', work.id, 'role']}>
+              {work.role}
+            </Mark>
+          ) : null,
+        ],
         ['period', 'Period', work.period ? <PeriodText period={work.period} ctx={ctx} /> : null],
-        ['organization', 'With', present(work.organization) ? work.organization : null],
-        ['tools', 'Built with', work.tools?.length ? formatNames(work.tools, ctx) : null],
+        [
+          'organization',
+          'With',
+          present(work.organization) ? (
+            <Mark input={input} at={['works', work.id, 'organization']}>
+              {work.organization}
+            </Mark>
+          ) : null,
+        ],
+        [
+          'tools',
+          'Built with',
+          work.tools?.length ? (
+            <MarkedList
+              input={input}
+              ctx={ctx}
+              names={work.tools.map((text, index) => ({
+                text,
+                at: ['works', work.id, 'tools', index],
+              }))}
+            />
+          ) : null,
+        ],
       ] as const
     ).flatMap(([key, label, value]) => (value === null ? [] : [{ key, label, value }])),
     ...asFacts.map((part) => ({
       key: part.key,
       id: part.anchor,
       label: STOP_WORDS[part.key],
-      value: <RichText source={study[part.key] as string} className="kc-prose" input={input} />,
+      value: (
+        <RichText
+          source={study[part.key] as string}
+          className="kc-prose"
+          input={input}
+          field={fieldMark(input, 'works', work.id, 'caseStudy', part.key)}
+        />
+      ),
     })),
   ];
 
@@ -354,7 +433,11 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 </li>
               ) : null}
               <li>
-                <span aria-current="page" lang={work.lang}>
+                <span
+                  aria-current="page"
+                  lang={work.lang}
+                  {...fieldMark(input, 'works', work.id, 'title')}
+                >
                   {work.title}
                 </span>
               </li>
@@ -364,9 +447,16 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             <p className="kc-case-stage__kicker" lang={uiLang}>
               {kicker}
             </p>
-            <h1 className="kc-case-stage__title">{work.title}</h1>
+            <h1 className="kc-case-stage__title" {...fieldMark(input, 'works', work.id, 'title')}>
+              {work.title}
+            </h1>
             {present(work.summary) ? (
-              <RichText source={work.summary} className="kc-lede" input={input} />
+              <RichText
+                source={work.summary}
+                className="kc-lede"
+                input={input}
+                field={fieldMark(input, 'works', work.id, 'summary')}
+              />
             ) : null}
             <div className="kc-actions">{actions}</div>
           </div>
@@ -395,6 +485,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   source={work.description}
                   className="kc-case-intro__prose"
                   input={input}
+                  field={fieldMark(input, 'works', work.id, 'description')}
                 />
               ) : null}
             </div>
@@ -430,6 +521,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   readings={readings}
                   ctx={ctx}
                   uiLang={uiLang}
+                  workId={work.id}
                 />
               </div>
             </section>
@@ -473,6 +565,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                         readings={readings}
                         ctx={ctx}
                         uiLang={uiLang}
+                        workId={work.id}
                       />
                     </div>
                   </section>
@@ -510,11 +603,19 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 )}
                 <ol className="kc-case-records" role="list">
                   {records.map((entry) => (
-                    <li key={entry.id} className="kc-case-record" lang={entry.lang}>
+                    <li
+                      key={entry.id}
+                      className="kc-case-record"
+                      lang={entry.lang}
+                      {...itemMark(input, 'evidence', entry.id)}
+                    >
                       <span className="kc-case-record__year">{yearOf(entry)}</span>
                       <div className="kc-case-record__text">
                         {present(entry.title) ? (
-                          <p className="kc-case-record__title">
+                          <p
+                            className="kc-case-record__title"
+                            {...fieldMark(input, 'evidence', entry.id, 'title')}
+                          >
                             {entry.url !== undefined ? (
                               <a href={hrefFor(entry.url, input)}>{entry.title}</a>
                             ) : (
@@ -523,15 +624,26 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                           </p>
                         ) : null}
                         {entry.source ? (
-                          <p className="kc-case-record__source">{entry.source.name}</p>
+                          <p
+                            className="kc-case-record__source"
+                            {...fieldMark(input, 'evidence', entry.id, 'source', 'name')}
+                          >
+                            {entry.source.name}
+                          </p>
                         ) : null}
                         {present(entry.statement) ? (
-                          <RichText source={entry.statement} className="kc-summary" input={input} />
+                          <RichText
+                            source={entry.statement}
+                            className="kc-summary"
+                            input={input}
+                            field={fieldMark(input, 'evidence', entry.id, 'statement')}
+                          />
                         ) : present(entry.description) ? (
                           <RichText
                             source={entry.description}
                             className="kc-summary"
                             input={input}
+                            field={fieldMark(input, 'evidence', entry.id, 'description')}
                           />
                         ) : null}
                       </div>
@@ -542,16 +654,29 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             </div>
           ) : null}
           {onward ? (
-            <section className="kc-case-next" aria-labelledby={`${factsId}--next`}>
+            <section
+              className="kc-case-next"
+              aria-labelledby={`${factsId}--next`}
+              {...(onward.work ? itemMark(input, 'works', onward.work.id) : {})}
+            >
               {label(
                 `${factsId}--next`,
                 ring ? `Next body in the ${ring.label} ring` : 'Next body',
               )}
-              <p className="kc-case-next__title" lang={onward.lang}>
+              <p
+                className="kc-case-next__title"
+                lang={onward.lang}
+                {...(onward.work ? fieldMark(input, 'works', onward.work.id, 'title') : {})}
+              >
                 <a href={onward.href}>{onward.title}</a>
               </p>
               {onward.work && present(onward.work.summary) ? (
-                <RichText source={onward.work.summary} className="kc-summary" input={input} />
+                <RichText
+                  source={onward.work.summary}
+                  className="kc-summary"
+                  input={input}
+                  field={fieldMark(input, 'works', onward.work.id, 'summary')}
+                />
               ) : null}
               {/* The cover's box is the grid child, so it takes the right-hand columns from 64rem
                   (KIN-2); the picture in it is a cover, rounded as the home's are. */}

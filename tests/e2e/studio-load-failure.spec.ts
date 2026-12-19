@@ -7,6 +7,7 @@ import { signIn } from '../harness/preview-grants';
 import { JOURNAL_KEY, journalEntryCount, seedJournal } from '../harness/studio-journal';
 import { ownerApp } from '../harness/profile-matrix';
 import { failureStateFindings } from '../quality/lib/a11y/conditions';
+import { shellReady } from '../harness/studio-dock';
 
 // Owner Studio when its shell doesn't load (row 88c), against the built
 // server with the password provider. Failed enhancement as the quality
@@ -238,7 +239,7 @@ test(
     await expect(alert(page)).toBeVisible({ timeout: PAST_TIMEOUT_MS });
     await pause(Math.max(0, RELEASE_AT_MS - (Date.now() - started)));
     release();
-    await expect(page.locator('.studio-state__lines')).toBeAttached({ timeout: PAST_TIMEOUT_MS });
+    await shellReady(page, { timeout: PAST_TIMEOUT_MS });
     await expect(alert(page)).toHaveCount(0);
     await expect(page.locator('#studio-main')).toBeFocused();
     await signOut(page).click();
@@ -350,7 +351,7 @@ test(
     await expect(alert(page)).toBeVisible();
     await pause(Math.max(0, RELEASE_AT_MS - (Date.now() - started)));
     release();
-    await expect(page.locator('.studio-state__lines')).toBeAttached({ timeout: PAST_TIMEOUT_MS });
+    await shellReady(page, { timeout: PAST_TIMEOUT_MS });
     await expect(lateNode(page)).toHaveCount(0);
     await expect(alert(page)).toHaveCount(0);
     await expect(page.locator('.studio-load')).not.toHaveAttribute('hidden');

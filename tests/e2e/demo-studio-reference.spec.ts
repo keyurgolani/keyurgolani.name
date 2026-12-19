@@ -4,7 +4,7 @@ import type { Frame, Page, Request } from '@playwright/test';
 import { encodings, REFERENCE_CANARIES } from '../harness/canaries.mjs';
 import { expect, test } from '../harness/fixtures';
 import { DEMO_APP } from '../harness/profile-matrix';
-import { DEMO_FRAME } from '../harness/studio-tasks';
+import { DEMO_FRAME, demoReady, openDockMore } from '../harness/studio-tasks';
 
 // The read-only reference in Demo Studio, in a browser (#9, 9-4a), with the
 // CI fixture mounted: Studio opens on the sample, and the labeled action
@@ -25,7 +25,7 @@ const SHOW = "Show Wren Halloway's published portfolio (read-only)";
 async function open(page: Page, target = '/studio#appearance'): Promise<void> {
   const response = await page.goto(target);
   expect(response?.status()).toBe(200);
-  await expect(page.getByRole('button', { name: 'Reset demo' })).toBeVisible();
+  await demoReady(page);
 }
 
 /** The preview frame, once its document has loaded. */
@@ -74,8 +74,8 @@ test(
       'The neutral sample portfolio, read-only.',
     );
 
-    // The reference is a source, in the top bar's source menu.
-    await page.getByRole('button', { name: /the content source$/ }).click();
+    // The reference is a source, under More's Content source.
+    await openDockMore(page);
     await page.getByRole('button', { name: SHOW }).click();
     await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/reference(?:[?#]|$)/);
     await expect(page.locator(DEMO_FRAME)).toHaveAttribute('sandbox', 'allow-scripts');
@@ -93,7 +93,7 @@ test(
     await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample(?:[?#]|$)/);
 
     await open(page, '/studio?source=reference#appearance');
-    await page.getByRole('button', { name: /the content source$/ }).click();
+    await openDockMore(page);
     await page.getByRole('button', { name: 'Back to the neutral sample' }).click();
     await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample(?:[?#]|$)/);
     await expect(page).not.toHaveURL(/source=/);
@@ -163,5 +163,20 @@ test(
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+  },
+);
+
+test(
+  "with the reference showing, Content says so in place of the sample's entries, with the way back (the review's M7)",
+  { annotation: [STUDIO, REFERENCE, DEMO] },
+  async ({ page }) => {
+    await open(page, '/studio?source=reference#content');
+    await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/reference(?:[?#]|$)/);
+    const note = page.locator('.studio-drawer__reference');
+    await expect(note).toContainText("Showing Wren Halloway's published portfolio, read-only.");
+    await expect(page.getByRole('searchbox', { name: 'Find a field' })).toHaveCount(0);
+    await note.getByRole('button', { name: 'Back to the neutral sample' }).click();
+    await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample(?:[?#]|$)/);
+    await expect(page.getByRole('searchbox', { name: 'Find a field' })).toBeVisible();
   },
 );

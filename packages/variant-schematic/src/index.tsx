@@ -3,6 +3,7 @@ import type { Section } from '@portfolio/schema';
 import { composePages, renderSection, type HomePageProps } from '@portfolio/kit/sections';
 import { Enhancement } from '@portfolio/kit/enhancements';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { CaseStudyPage } from './case-study';
 import { Footer, IndexDialog, PhoneBar } from './chrome/drawing-index';
 import { SheetCorner } from './chrome/title-block';
@@ -104,10 +105,15 @@ function SheetView({
               data-type-role="body-compact"
             >
               {sheet.views.map((view) => (
-                <li key={view.section.id}>
+                <li key={view.section.id} {...itemMark(input, 'sections', view.section.id)}>
                   <a href={`#${input.ids.prefix}${view.section.id}`}>
                     <span data-type-role="numeric">{view.no}</span>{' '}
-                    <span lang={view.own ? undefined : lang}>{view.title}</span>
+                    <span
+                      lang={view.own ? undefined : lang}
+                      {...(view.own ? fieldMark(input, 'sections', view.section.id, 'title') : {})}
+                    >
+                      {view.title}
+                    </span>
                   </a>
                 </li>
               ))}

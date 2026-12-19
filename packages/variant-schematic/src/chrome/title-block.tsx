@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { VisitorControlSlot } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import {
   currentRole,
   drawingNumber,
@@ -10,7 +11,7 @@ import {
   titleOf,
   type Sheet,
 } from '../model';
-import { ownId, Ui, When, words } from '../parts';
+import { type Marks, ownId, Ui, When, words } from '../parts';
 
 // The title block (SC-M1): a ruled block of cells in the bottom-right
 // corner of the sheet, where drawings keep it, filled from content alone:
@@ -26,6 +27,8 @@ export function Cell({
   span = 1,
   kind,
   children,
+  marks,
+  item,
 }: {
   name: string;
   lang?: string;
@@ -33,13 +36,16 @@ export function Cell({
   /** What the cell holds, for a rule that places it (`sheets`). */
   kind?: string;
   children: ReactNode;
+  /** The value's field, and the item the cell stands for, in a preview render. */
+  marks?: Marks;
+  item?: Marks;
 }) {
   return (
-    <div className="sx-tb__cell" data-span={span} data-cell={kind}>
+    <div className="sx-tb__cell" data-span={span} data-cell={kind} {...item}>
       <span className="sx-field-name" data-type-role="label">
         <Ui lang={lang}>{name}</Ui>
       </span>
-      <span className="sx-tb__value" data-type-role="body-compact">
+      <span className="sx-tb__value" data-type-role="body-compact" {...marks}>
         {children}
       </span>
     </div>
@@ -162,6 +168,16 @@ export function TitleBlock({ input, at }: { input: VariantRenderInput; at: 'cove
     present(identity.location) ? 2 : 0,
   ];
   const sheetsSpan = (4 - (packed(before) % 4)) as 1 | 2 | 3 | 4;
+  // The Title cell's field: the thesis it's the first sentence of, else the identity's tagline.
+  const thesis = input.portfolio.practice?.thesis;
+  const titleMarks =
+    title === undefined
+      ? {}
+      : present(thesis)
+        ? title === thesis.replace(/\s+/g, ' ').trim()
+          ? fieldMark(input, 'practice', 'thesis')
+          : derivedMark(input, 'practice', 'thesis')
+        : fieldMark(input, 'identity', 'tagline');
   return (
     <div className="sx-tb" data-at={at}>
       {cover ? (
@@ -183,6 +199,8 @@ export function TitleBlock({ input, at }: { input: VariantRenderInput; at: 'cove
                 data-type-role="body-compact"
                 lang={heroLang}
                 title={heroTitle}
+                {...itemMark(input, 'sections', hero!.id)}
+                {...fieldMark(input, 'sections', hero!.id, 'title')}
               >
                 {heroTitle}
               </span>
@@ -195,13 +213,21 @@ export function TitleBlock({ input, at }: { input: VariantRenderInput; at: 'cove
         </>
       ) : null}
       <Cell name={t.drawnBy} lang={lang} span={title ? 1 : 3}>
-        {identity.name}
+        <Mark input={input} at={['identity', 'name']}>
+          {identity.name}
+        </Mark>
         {present(identity.pronouns) ? (
-          <span className="sx-muted"> ({identity.pronouns})</span>
+          <span className="sx-muted">
+            {' ('}
+            <Mark input={input} at={['identity', 'pronouns']}>
+              {identity.pronouns}
+            </Mark>
+            {')'}
+          </span>
         ) : null}
       </Cell>
       {title ? (
-        <Cell name={t.title} lang={lang} span={2}>
+        <Cell name={t.title} lang={lang} span={2} marks={titleMarks}>
           {title}
         </Cell>
       ) : null}
@@ -211,9 +237,22 @@ export function TitleBlock({ input, at }: { input: VariantRenderInput; at: 'cove
         </Cell>
       ) : null}
       {role ? (
-        <Cell name={t.current} lang={lang} span={3}>
-          {role.title}
-          {present(role.organization) ? `, ${role.organization}` : null}
+        <Cell name={t.current} lang={lang} span={3} item={itemMark(input, 'chronology', role.id)}>
+          <Mark input={input} at={['chronology', role.id, 'title']}>
+            {role.title}
+          </Mark>
+          {present(role.organization) ? (
+            input.marks ? (
+              <>
+                {', '}
+                <Mark input={input} at={['chronology', role.id, 'organization']}>
+                  {role.organization}
+                </Mark>
+              </>
+            ) : (
+              `, ${role.organization}`
+            )
+          ) : null}
         </Cell>
       ) : null}
       {revised ? (
@@ -222,7 +261,12 @@ export function TitleBlock({ input, at }: { input: VariantRenderInput; at: 'cove
         </Cell>
       ) : null}
       {!cover && present(identity.location) ? (
-        <Cell name={t.location} lang={lang} span={2}>
+        <Cell
+          name={t.location}
+          lang={lang}
+          span={2}
+          marks={fieldMark(input, 'identity', 'location')}
+        >
           {identity.location}
         </Cell>
       ) : null}

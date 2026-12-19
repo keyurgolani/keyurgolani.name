@@ -10,7 +10,7 @@ import { GooDefs } from './field/field';
 import { compositionFor } from './frame';
 import { Opening, openingHeading } from './hero';
 import { controlsOf, heroOf, sheetsOf, thesisSectionOf, wordEms, type Sheet } from './model';
-import { ownId, uiLang, WipeCurtain, Words } from './parts';
+import { ownId, sheetMarks, uiLang, WipeCurtain, Words } from './parts';
 import { Footer } from './renderers/close';
 
 // Flux (variants-10 brief §5.10): motion-first liquid on a full-bleed
@@ -71,7 +71,13 @@ function SheetView({
       aria-labelledby={`${id}--h`}
     >
       <div className="fx-sheet__tab">
-        <h2 className="fx-sheet__word" id={`${id}--h`} data-type-role="display">
+        <h2
+          className="fx-sheet__word"
+          id={`${id}--h`}
+          data-type-role="display"
+          {...sheetMarks(input, sheet).item}
+          {...sheetMarks(input, sheet).text}
+        >
           {sheet.own ? <Words lang={lang}>{sheet.word}</Words> : sheet.word}
         </h2>
         <span className="fx-sheet__drip" aria-hidden="true" />

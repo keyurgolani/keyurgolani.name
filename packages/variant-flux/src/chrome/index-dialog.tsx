@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark } from '@portfolio/kit';
 import { openingHeading } from '../hero';
 import { headOf, type Sheet } from '../model';
-import { ownId, uiLang, Words } from '../parts';
+import { entryMarks, ownId, sheetMarks, uiLang, Words } from '../parts';
 
 // The Index (brief §5.10, S3, FX-M14): every sheet and its sections, in
 // reading order. Until the enhancement has marked the page live (no
@@ -110,6 +111,7 @@ export function IndexDialog({
               className="fx-index__dest"
               href={`${home}#${openingHeading(input)}`}
               data-type-role="title"
+              {...fieldMark(input, 'identity', 'name')}
             >
               {input.portfolio.identity.name}
             </a>
@@ -120,6 +122,8 @@ export function IndexDialog({
                 className="fx-index__dest"
                 href={`${home}#${ownId(prefix, `sheet-${sheet.id}`)}`}
                 data-type-role="title"
+                {...sheetMarks(input, sheet).item}
+                {...sheetMarks(input, sheet).text}
               >
                 {sheet.word ? (
                   sheet.own ? (
@@ -135,8 +139,11 @@ export function IndexDialog({
                 {sheet.sections.map((section) => {
                   const head = headOf(section);
                   return (
-                    <li key={section.id}>
-                      <a href={`${home}#${prefix}${section.id}`}>
+                    <li key={section.id} {...entryMarks(input, section, head.own).item}>
+                      <a
+                        href={`${home}#${prefix}${section.id}`}
+                        {...entryMarks(input, section, head.own).text}
+                      >
                         {head.own ? <Words lang={lang}>{head.title}</Words> : head.title}
                       </a>
                     </li>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { CaseStudy, Work } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import {
   DateText,
   formatFigure,
@@ -80,7 +81,11 @@ function Unfold({ work, ctx }: { work: Work; ctx: RenderContext }) {
         <span className="oa-unfold__verb oa-unfold__verb--close">
           <Words input={input}>Fold the case</Words>
         </span>
-        <span className="oa-visually-hidden" lang={work.lang}>
+        <span
+          className="oa-visually-hidden"
+          lang={work.lang}
+          {...derivedMark(input, 'works', work.id, 'title')}
+        >
           {`: ${work.title}`}
         </span>
       </summary>
@@ -94,16 +99,48 @@ function Unfold({ work, ctx }: { work: Work; ctx: RenderContext }) {
               {part[0] === 'decisions' ? (
                 <ol className="oa-decisions">
                   {study.decisions!.map((decision, index) => (
-                    <li key={index}>
-                      <RichText source={decision.decision} input={input} />
+                    <li
+                      key={index}
+                      {...itemMark(input, 'works', work.id, 'caseStudy', 'decisions', index)}
+                    >
+                      <RichText
+                        source={decision.decision}
+                        input={input}
+                        field={fieldMark(
+                          input,
+                          'works',
+                          work.id,
+                          'caseStudy',
+                          'decisions',
+                          index,
+                          'decision',
+                        )}
+                      />
                       {present(decision.rationale) ? (
-                        <RichText source={decision.rationale} className="oa-quiet" input={input} />
+                        <RichText
+                          source={decision.rationale}
+                          className="oa-quiet"
+                          input={input}
+                          field={fieldMark(
+                            input,
+                            'works',
+                            work.id,
+                            'caseStudy',
+                            'decisions',
+                            index,
+                            'rationale',
+                          )}
+                        />
                       ) : null}
                     </li>
                   ))}
                 </ol>
               ) : (
-                <RichText source={study[part[0]] as string} input={input} />
+                <RichText
+                  source={study[part[0]] as string}
+                  input={input}
+                  field={fieldMark(input, 'works', work.id, 'caseStudy', part[0])}
+                />
               )}
             </dd>
           </div>
@@ -117,16 +154,24 @@ function Unfold({ work, ctx }: { work: Work; ctx: RenderContext }) {
 function Links({ work, ctx }: { work: Work; ctx: RenderContext }) {
   const { input } = ctx;
   const page = casePage(work, input);
-  const own: { href: string; text: ReactNode }[] = [
+  const own: { href: string; text: ReactNode; marks?: Readonly<Record<string, string>> }[] = [
     ...(page ? [{ href: page, text: <Words input={input}>Read the whole case</Words> }] : []),
     ...(present(work.url) && work.medium === 'writing'
       ? [{ href: hrefFor(work.url, input), text: <Words input={input}>Read the essay</Words> }]
       : present(work.url)
         ? [{ href: hrefFor(work.url, input), text: <Words input={input}>Visit</Words> }]
         : []),
-    ...(work.links ?? []).map((link) => ({
+    ...(work.links ?? []).map((link, index) => ({
       href: hrefFor(link.url, input),
       text: <>{[link.label, link.platform].find(present) ?? link.url}</>,
+      marks: {
+        ...itemMark(input, 'works', work.id, 'links', index),
+        ...(present(link.label)
+          ? fieldMark(input, 'works', work.id, 'links', index, 'label')
+          : present(link.platform)
+            ? fieldMark(input, 'works', work.id, 'links', index, 'platform')
+            : {}),
+      },
     })),
     ...(present(work.audioUrl)
       ? [{ href: hrefFor(work.audioUrl, input), text: <Words input={input}>Listen</Words> }]
@@ -140,7 +185,9 @@ function Links({ work, ctx }: { work: Work; ctx: RenderContext }) {
     <ul className="oa-links" role="list">
       {own.map((link, index) => (
         <li key={index}>
-          <a href={link.href}>{link.text}</a>
+          <a href={link.href} {...link.marks}>
+            {link.text}
+          </a>
         </li>
       ))}
     </ul>
@@ -185,14 +232,16 @@ function Pager({
         ? { href: `#${ownId(input, model.galleries[0].key)}`, text: model.galleries[0].label }
         : undefined;
   const step = (rel: string, target: Room) => (
-    <li>
+    <li {...itemMark(input, 'works', target.work.id)}>
       <a href={`#${target.anchor}`}>
         <span className="oa-pager__rel" data-type-role="label">
           <Words input={input}>{rel}</Words>
         </span>
         <span className="oa-pager__title">
           <Words input={input}>{`No. ${target.number}, `}</Words>
-          <span lang={target.work.lang}>{target.work.title}</span>
+          <span lang={target.work.lang} {...fieldMark(input, 'works', target.work.id, 'title')}>
+            {target.work.title}
+          </span>
         </span>
       </a>
     </li>
@@ -248,6 +297,7 @@ function Head({
         className="oa-roomtitle"
         data-type-role="headline"
         lang={work.lang}
+        {...fieldMark(input, 'works', work.id, 'title')}
       >
         {page ? <a href={page}>{work.title}</a> : work.title}
       </h2>
@@ -269,22 +319,36 @@ function Reading({ work, ctx }: { work: Work; ctx: RenderContext }) {
   return (
     <>
       {present(work.summary) ? (
-        <RichText source={work.summary} className="oa-premise" input={input} />
+        <RichText
+          source={work.summary}
+          className="oa-premise"
+          input={input}
+          field={fieldMark(input, 'works', work.id, 'summary')}
+        />
       ) : null}
       {present(work.description) ? (
-        <RichText source={work.description} className="oa-prose" input={input} />
+        <RichText
+          source={work.description}
+          className="oa-prose"
+          input={input}
+          field={fieldMark(input, 'works', work.id, 'description')}
+        />
       ) : null}
     </>
   );
 }
 
-function Highlights({ work }: { work: Work }) {
-  const items = (work.highlights ?? []).filter(present);
+function Highlights({ work, ctx }: { work: Work; ctx: RenderContext }) {
+  const items = (work.highlights ?? []).flatMap((item, index) =>
+    present(item) ? [{ item, index }] : [],
+  );
   if (items.length === 0) return null;
   return (
     <ul className="oa-highlights" role="list" lang={work.lang}>
-      {items.map((item, index) => (
-        <li key={index}>{item}</li>
+      {items.map(({ item, index }) => (
+        <li key={index} {...fieldMark(ctx.input, 'works', work.id, 'highlights', index)}>
+          {item}
+        </li>
       ))}
     </ul>
   );
@@ -297,14 +361,24 @@ function Folio({ work, ctx }: { work: Work; ctx: RenderContext }) {
   return (
     <div className="oa-folio" lang={work.lang}>
       {present(work.publication) ? (
-        <p className="oa-quiet" data-type-role="label">
+        <p
+          className="oa-quiet"
+          data-type-role="label"
+          {...fieldMark(input, 'works', work.id, 'publication')}
+        >
           {work.publication}
         </p>
       ) : null}
-      <p className="oa-folio__title">{page ? <a href={page}>{work.title}</a> : work.title}</p>
+      <p className="oa-folio__title" {...fieldMark(input, 'works', work.id, 'title')}>
+        {page ? <a href={page}>{work.title}</a> : work.title}
+      </p>
       {present(work.excerpt) ? (
         <blockquote className="oa-folio__excerpt">
-          <RichText source={work.excerpt} input={input} />
+          <RichText
+            source={work.excerpt}
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'excerpt')}
+          />
         </blockquote>
       ) : null}
       {work.publishedAt !== undefined || work.readingTimeMinutes !== undefined ? (
@@ -342,6 +416,7 @@ export function RoomView({
     'data-medium': work.medium,
     'data-oa-place': place,
     'aria-labelledby': ownId(input, `room-${work.id}`),
+    ...itemMark(input, 'works', work.id),
   };
   if (room.layout === 'reading') {
     return (
@@ -356,7 +431,7 @@ export function RoomView({
         </div>
         {/* The room's facts and its way on, in the declared track beside the reading. */}
         <div className="oa-reading__aside">
-          <Highlights work={work} />
+          <Highlights work={work} ctx={ctx} />
           {pager}
         </div>
       </article>
@@ -368,7 +443,7 @@ export function RoomView({
         <div className="oa-side">
           <Head room={room} ctx={ctx} total={total} linked={false} />
           <Reading work={work} ctx={ctx} />
-          <Highlights work={work} />
+          <Highlights work={work} ctx={ctx} />
           <Unfold work={work} ctx={ctx} />
           <Links work={work} ctx={ctx} />
           {pager}
@@ -390,7 +465,7 @@ export function RoomView({
       <div className="oa-side">
         <Head room={room} ctx={ctx} total={total} />
         <Reading work={work} ctx={ctx} />
-        <Highlights work={work} />
+        <Highlights work={work} ctx={ctx} />
         <Unfold work={work} ctx={ctx} />
         <Links work={work} ctx={ctx} />
         {pager}

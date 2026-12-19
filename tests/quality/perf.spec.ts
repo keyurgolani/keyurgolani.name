@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { reportsDir } from '../../ci/lib/reports.mjs';
 import { CPU_THROTTLING_RATE } from '../harness/trace/report.mjs';
+import { openTask, startCompare } from '../harness/studio-tasks';
 import { loadThresholds } from '../../quality/thresholds';
 import type * as PreviewScheduler from '../../apps/web/src/lib/studio/preview-scheduler';
 import { CHECKS_ANNOTATION, KIND_ANNOTATION, PERF_INTERACTION_KIND } from './lib/checks';
@@ -207,7 +208,10 @@ if (demoStudio) {
         const response = await page.goto('/studio');
         const status = response?.status() ?? 0;
         ran.push('status');
-        await page.getByRole('button', { name: 'Compare compositions' }).click();
+        // Since Studio v1.1 (§5.7) Demo Studio is the dock shell, and Compare starts from Look's
+        // Layout tray, as demo-studio-compare.spec.ts starts it.
+        await openTask(page, 'Appearance');
+        await startCompare(page);
         await page
           .getByRole('radiogroup', { name: 'Vary' })
           .locator('label[data-option="colorScheme"]')

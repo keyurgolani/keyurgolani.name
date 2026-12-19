@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { Placement, Work } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark, type MarkInput } from '@portfolio/kit';
 import {
   hrefFor,
   MediaFigure,
@@ -9,7 +10,22 @@ import {
   type PlacedImage,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import { longDate, readyMedia } from './model';
+
+/** Marks for Studio's click to edit, as fieldMark() and itemMark() give them: attributes in a preview render. */
+export type Marks = Readonly<Record<string, string>>;
+
+/** A field's marker, fieldMark()'s or derivedMark()'s, for an element that shows one field. */
+export type FieldMarks = ReturnType<typeof derivedMark>;
+
+/** The first of `keys` a record holds, as `a ?? b ?? c` picks it: the field its text comes from. */
+export function firstKey<K extends string>(
+  record: Partial<Record<K, unknown>>,
+  ...keys: readonly K[]
+): K | undefined {
+  return keys.find((key) => record[key] !== undefined && record[key] !== null);
+}
 
 // The small pieces every Aurora Glass component shares: its own ids, the
 // language of the words it adds, Markdown in one role, dates, outbound
@@ -64,13 +80,18 @@ export function Prose({
   input,
   role = 'body',
   className,
+  field,
 }: {
   source: string;
   input: VariantRenderInput;
   role?: string;
   className?: string;
+  /** Its field's marker, in a preview render. */
+  field?: FieldMarks;
 }) {
-  return <RichText source={source} input={input} typeRole={role} className={className} />;
+  return (
+    <RichText source={source} input={input} typeRole={role} className={className} field={field} />
+  );
 }
 
 /**
@@ -83,12 +104,18 @@ export function More({
   of,
   source,
   input,
+  field,
+  ofField,
 }: {
   label: string;
   /** What it's about, the work's or episode's title: it names the summary apart from its neighbours (delta check 2). */
   of: { title: string; lang?: string };
   source: string;
   input: VariantRenderInput;
+  /** The text's field's marker, in a preview render. */
+  field?: FieldMarks;
+  /** The title's, in a preview render. */
+  ofField?: FieldMarks;
 }) {
   const lang = uiLang(input.portfolio.locale);
   return (
@@ -97,17 +124,34 @@ export function More({
         <Words lang={lang}>{label}</Words>
         <Hidden>
           <Words lang={lang}>: </Words>
-          <span lang={of.lang}>{of.title}</span>
+          <span lang={of.lang} {...ofField}>
+            {of.title}
+          </span>
         </Hidden>
       </summary>
-      <Prose source={source} input={input} role="body-compact" className="ag-more__body" />
+      <Prose
+        source={source}
+        input={input}
+        role="body-compact"
+        className="ag-more__body"
+        field={field}
+      />
     </details>
   );
 }
 
 /** Owner Markdown as a phrase, inside a heading or a sentence. */
-export function Phrase({ source, input }: { source: string; input: VariantRenderInput }) {
-  return <RichText source={source} input={input} inline />;
+export function Phrase({
+  source,
+  input,
+  field,
+}: {
+  source: string;
+  input: VariantRenderInput;
+  /** Its field's marker, in a preview render. */
+  field?: FieldMarks;
+}) {
+  return <RichText source={source} input={input} inline field={field} />;
 }
 
 /** Whether a link leaves the site, for the outbound mark. */
@@ -135,6 +179,13 @@ export function When({ raw, lang }: { raw: string | undefined; lang: 'en' | unde
       {date.text}
     </time>
   ) : null;
+}
+
+/** Where a work's placement is: its cover, or one of its media. */
+export function placementAt(work: Work, placement: Placement): readonly AddressSegment[] {
+  return placement === work.cover
+    ? ['works', work.id, 'cover']
+    : ['works', work.id, 'media', (work.media ?? []).indexOf(placement)];
 }
 
 /** A placement's image when it's ready to show. */
@@ -201,23 +252,120 @@ export function LinkLine({
   links,
   input,
   className = 'ag-row__links',
+  at,
 }: {
   links: readonly { url: string; label?: string; platform?: string }[] | undefined;
   input: VariantRenderInput;
   className?: string;
+  /** Where the links are, `works[x].links`: each link's marks, in a preview render. */
+  at?: readonly AddressSegment[];
 }) {
-  const shown = (links ?? []).filter((link) => link.url?.trim());
+  const shown = (links ?? [])
+    .map((link, index) => ({ link, index }))
+    .filter(({ link }) => link.url?.trim());
   if (shown.length === 0) return null;
   return (
     <p className={className} data-type-role="label">
-      {shown.map((link) => (
-        <a key={link.url} href={hrefFor(link.url, input)}>
+      {shown.map(({ link, index }) => (
+        <a
+          key={link.url}
+          href={hrefFor(link.url, input)}
+          {...(at ? linkMarks(input, link, [...at, index]) : {})}
+        >
           {linkWords(link)}
           <Out href={link.url} />
         </a>
       ))}
     </p>
   );
+}
+
+/** A link's marks as linkWords() words it: its label's field where it has one, and its item. */
+export function linkMarks(
+  input: MarkInput,
+  link: { label?: string },
+  at: readonly AddressSegment[],
+): Marks {
+  return {
+    ...(link.label !== undefined ? fieldMark(input, ...at, 'label') : {}),
+    ...itemMark(input, ...at),
+  };
+}
+
+/**
+ * Fields joined by a separator: one string in a public render, each field in its Mark in a preview
+ * one. Blank parts are left out, as `filter(present)` does.
+ */
+export function Fields({
+  input,
+  parts,
+  separator = ', ',
+}: {
+  input: MarkInput;
+  parts: ReadonlyArray<
+    readonly [text: string | undefined, at: readonly AddressSegment[] | undefined]
+  >;
+  separator?: string;
+}): ReactNode {
+  const shown = parts.filter(
+    (part): part is readonly [string, readonly AddressSegment[] | undefined] =>
+      typeof part[0] === 'string' && part[0].trim() !== '',
+  );
+  if (!input.marks) return shown.map(([text]) => text).join(separator);
+  return shown.map(([text, at], index) => (
+    <Fragment key={index}>
+      {index > 0 ? separator : null}
+      {at ? (
+        <Mark input={input} at={at}>
+          {text}
+        </Mark>
+      ) : (
+        text
+      )}
+    </Fragment>
+  ));
+}
+
+/** A list field's items joined by commas, each in its Mark in a preview render: `tools.filter(present).join(', ')`. */
+export function Listed({
+  input,
+  items,
+  at,
+}: {
+  input: MarkInput;
+  items: readonly (string | undefined)[] | undefined;
+  at: readonly AddressSegment[];
+}): ReactNode {
+  return (
+    <Fields input={input} parts={(items ?? []).map((item, index) => [item, [...at, index]])} />
+  );
+}
+
+/**
+ * A band's word's marks: the contact section's item and its title's field where the word is that
+ * title; none for the composition's own word.
+ */
+export function bandMarks(
+  input: VariantRenderInput,
+  band: { own: boolean; sections: readonly { id: string; kind: string; title?: string }[] },
+): { readonly item: Marks; readonly text: Marks } {
+  const contact = band.own ? undefined : band.sections.find((one) => one.kind === 'contact');
+  return contact ? entryMarks(input, contact, false) : { item: {}, text: {} };
+}
+
+/**
+ * An index entry's marks, outside its section's frame: the section's item on the entry, and its
+ * title's field on the link where the entry shows the title as written.
+ */
+export function entryMarks(
+  input: VariantRenderInput,
+  section: { id: string; title?: string },
+  own: boolean,
+): { readonly item: Marks; readonly text: Marks } {
+  return {
+    item: itemMark(input, 'sections', section.id),
+    text: own ? {} : fieldMark(input, 'sections', section.id, 'title'),
+  };
 }
 
 const minutesSeconds = (seconds: number) => {
@@ -230,20 +378,32 @@ export function Tracks({
   tracks,
   input,
   className = 'ag-tracks',
+  at,
 }: {
   tracks: NonNullable<Work['tracks']>;
   input: VariantRenderInput;
   className?: string;
+  /** Where the tracks are, `works[x].tracks`: each track's marks, in a preview render. */
+  at?: readonly AddressSegment[];
 }) {
   if (tracks.length === 0) return null;
   return (
     <ol className={className} data-type-role="body-compact" aria-label="Tracks">
       {tracks.map((track, index) => (
-        <li key={`${track.title}-${index}`} className="ag-tracks__row">
+        <li
+          key={`${track.title}-${index}`}
+          className="ag-tracks__row"
+          {...(at ? itemMark(input, ...at, index) : {})}
+        >
           {track.url ? (
-            <a href={hrefFor(track.url, input)}>{track.title}</a>
+            <a
+              href={hrefFor(track.url, input)}
+              {...(at ? fieldMark(input, ...at, index, 'title') : {})}
+            >
+              {track.title}
+            </a>
           ) : (
-            <span>{track.title}</span>
+            <span {...(at ? fieldMark(input, ...at, index, 'title') : {})}>{track.title}</span>
           )}
           {track.durationSeconds ? (
             <span className="ag-num">{minutesSeconds(track.durationSeconds)}</span>

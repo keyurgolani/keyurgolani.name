@@ -8,7 +8,8 @@ import {
 import { titleOf } from '../frame';
 import { nameLines, recordHref, type Sticker } from '../model';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import { Out, Words } from '../parts';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
+import { Out, Words, type Marks } from '../parts';
 
 // The poster: the hero as a pasted-up bill on the prominent ground. The
 // owner's tagline and pronouns and place at its head; the name stacked a
@@ -54,22 +55,51 @@ export function PosterBody({
         <div className="rg-poster__top">
           {title !== undefined ? (
             <p className="rg-tab rg-poster__tab">
-              <span id={`${input.ids.prefix}${section.id}--head`}>{title}</span>
+              <span
+                id={`${input.ids.prefix}${section.id}--head`}
+                {...fieldMark(input, 'sections', section.id, 'title')}
+              >
+                {title}
+              </span>
             </p>
           ) : null}
           {/* A label line under the tape, as the band heads set theirs (T1's four sizes). */}
-          {subtitle ? <p className="rg-meta">{subtitle}</p> : null}
-          {present(identity.tagline) ? <p className="rg-poster__role">{identity.tagline}</p> : null}
+          {subtitle ? (
+            <p className="rg-meta" {...fieldMark(input, 'sections', section.id, 'subtitle')}>
+              {subtitle}
+            </p>
+          ) : null}
+          {present(identity.tagline) ? (
+            <p className="rg-poster__role" {...fieldMark(input, 'identity', 'tagline')}>
+              {identity.tagline}
+            </p>
+          ) : null}
           {meta.length > 0 ? (
             <p className="rg-meta" data-parts="">
               {meta.map((part, index) => (
-                <span key={index}>{part}</span>
+                <span
+                  key={index}
+                  {...fieldMark(
+                    input,
+                    'identity',
+                    part === identity.pronouns && index === 0 ? 'pronouns' : 'location',
+                  )}
+                >
+                  {part}
+                </span>
               ))}
             </p>
           ) : null}
         </div>
       ) : null}
-      <Tag className="rg-name" style={{ '--layout-name-chars': longest } as CSSProperties}>
+      <Tag
+        className="rg-name"
+        style={{ '--layout-name-chars': longest } as CSSProperties}
+        // Its lines are the name, split where it breaks: the name's field, derived.
+        {...(present(section.name)
+          ? derivedMark(input, 'sections', section.id, 'name')
+          : derivedMark(input, 'identity', 'name'))}
+      >
         {lines.map((line, index) => (
           <span key={index} className="rg-name__line">
             {line}
@@ -79,17 +109,35 @@ export function PosterBody({
       </Tag>
       {present(section.tagline) || present(section.subtagline) ? (
         <div className="rg-paste">
-          {present(section.tagline) ? <p className="rg-paste__lede">{section.tagline}</p> : null}
+          {present(section.tagline) ? (
+            <p className="rg-paste__lede" {...fieldMark(input, 'sections', section.id, 'tagline')}>
+              {section.tagline}
+            </p>
+          ) : null}
           {present(section.subtagline) ? (
-            <p className="rg-paste__status">{section.subtagline}</p>
+            <p
+              className="rg-paste__status"
+              {...fieldMark(input, 'sections', section.id, 'subtagline')}
+            >
+              {section.subtagline}
+            </p>
           ) : null}
         </div>
       ) : null}
       {ctas.length > 0 ? (
         <ul className="rg-actions" role="list">
           {ctas.map((cta, index) => (
-            <li key={index} className="rg-act" data-ui-surface={index === 0 ? 'accent' : undefined}>
-              <Out className="rg-go rg-btn" href={hrefFor(cta.url, input)}>
+            <li
+              key={index}
+              className="rg-act"
+              data-ui-surface={index === 0 ? 'accent' : undefined}
+              {...itemMark(input, 'sections', section.id, 'ctas', index)}
+            >
+              <Out
+                className="rg-go rg-btn"
+                href={hrefFor(cta.url, input)}
+                marks={fieldMark(input, 'sections', section.id, 'ctas', index, 'label')}
+              >
                 {cta.label}
               </Out>
             </li>
@@ -99,6 +147,32 @@ export function PosterBody({
       <Stickers stickers={stickers} input={input} uiLang={uiLang} />
     </>
   );
+}
+
+/** A sticker's line's and sub's fields, by its record's kind, and the record's item. */
+function stickerMarks(
+  id: string,
+  input: VariantRenderInput,
+): { readonly item: Marks; readonly line: Marks; readonly sub: Marks } {
+  const evidence = input.portfolio.evidence.find((record) => record.id === id);
+  if (evidence) {
+    const at = (key: string) => fieldMark(input, 'evidence', id, key);
+    const sub =
+      evidence.type === 'publication'
+        ? at('venue')
+        : evidence.type === 'press'
+          ? at('publication')
+          : evidence.type === 'patent'
+            ? at('number')
+            : {};
+    const line = evidence.type === 'publication' || evidence.type === 'press' ? {} : at('title');
+    return { item: itemMark(input, 'evidence', id), line, sub };
+  }
+  return {
+    item: itemMark(input, 'chronology', id),
+    line: fieldMark(input, 'chronology', id, 'title'),
+    sub: fieldMark(input, 'chronology', id, 'organization'),
+  };
 }
 
 /** The stickers: facts pinned at a tilt, each linking to its record on the page, the first in ink. */
@@ -114,24 +188,42 @@ export function Stickers({
   if (stickers.length === 0) return null;
   return (
     <ul className="rg-stickers" role="list">
-      {stickers.map((sticker) => (
-        <li
-          key={sticker.id}
-          className="rg-sticker"
-          data-tone={sticker.tone}
-          // The first sticker is ink: K-2's inverse pair gives its link a ring that shows.
-          data-ui-surface={sticker.tone === 'emphasis' ? 'inverse' : undefined}
-          lang={sticker.lang}
-        >
-          <a href={recordHref(sticker, input)}>
-            {/* The kit's own words (WRITTEN UP IN) keep one line; the venue takes the next. */}
-            <span className="rg-sticker__line" data-kit={sticker.own === 'line' ? '' : undefined}>
-              {sticker.own === 'line' ? <Words lang={uiLang}>{sticker.line}</Words> : sticker.line}
-            </span>
-            {present(sticker.sub) ? <span className="rg-sticker__sub">{sticker.sub}</span> : null}
-          </a>
-        </li>
-      ))}
+      {stickers.map((sticker) => {
+        const marks = stickerMarks(sticker.id, input);
+        // A publication's "Published in" line is the composition's: only its venue is the record's.
+        const ownLine = sticker.own === 'line';
+        return (
+          <li
+            key={sticker.id}
+            className="rg-sticker"
+            data-tone={sticker.tone}
+            {...marks.item}
+            // The first sticker is ink: K-2's inverse pair gives its link a ring that shows.
+            data-ui-surface={sticker.tone === 'emphasis' ? 'inverse' : undefined}
+            lang={sticker.lang}
+          >
+            <a href={recordHref(sticker, input)}>
+              {/* The kit's own words (WRITTEN UP IN) keep one line; the venue takes the next. */}
+              <span
+                className="rg-sticker__line"
+                data-kit={sticker.own === 'line' ? '' : undefined}
+                {...(ownLine ? {} : marks.line)}
+              >
+                {sticker.own === 'line' ? (
+                  <Words lang={uiLang}>{sticker.line}</Words>
+                ) : (
+                  sticker.line
+                )}
+              </span>
+              {present(sticker.sub) ? (
+                <span className="rg-sticker__sub" {...marks.sub}>
+                  {sticker.sub}
+                </span>
+              ) : null}
+            </a>
+          </li>
+        );
+      })}
     </ul>
   );
 }

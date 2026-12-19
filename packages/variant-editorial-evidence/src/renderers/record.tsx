@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import type { ChronologyEntry } from '@portfolio/schema';
 import {
   anchorSection,
@@ -52,9 +53,17 @@ function MadeHere({ entry, ctx, env }: { entry: ChronologyEntry; ctx: RenderCont
             ? homeRegion(input, `${input.ids.prefix}${work.id}`)
             : undefined;
         return (
-          <span key={work.id} lang={work.lang}>
+          <span key={work.id} lang={work.lang} {...itemMark(input, 'works', work.id)}>
             {index > 0 ? ', ' : null}
-            {href ? <a href={href}>{work.title}</a> : work.title}
+            {href ? (
+              <a href={href} {...fieldMark(input, 'works', work.id, 'title')}>
+                {work.title}
+              </a>
+            ) : (
+              <Mark input={input} at={['works', work.id, 'title']}>
+                {work.title}
+              </Mark>
+            )}
           </span>
         );
       })}
@@ -71,29 +80,64 @@ export function ChronologyBody({ section, input, level, env }: Props<'chronology
       {entries.map((entry) => {
         const from = entry.branchesFrom ? byId.get(entry.branchesFrom) : undefined;
         const into = entry.mergesInto ? byId.get(entry.mergesInto) : undefined;
-        const list = [...(entry.highlights ?? []), ...(entry.achievements ?? [])].filter(present);
+        const list = [
+          ...(entry.highlights ?? []).map((text, index) => ({ text, key: 'highlights', index })),
+          ...(entry.achievements ?? []).map((text, index) => ({
+            text,
+            key: 'achievements',
+            index,
+          })),
+        ].filter(({ text }) => present(text));
+        /** Another entry's title and organization, joined, each in its Mark. */
+        const other = (record: ChronologyEntry) =>
+          joined([
+            record.title === undefined || record.title === '' ? (
+              record.title
+            ) : (
+              <Mark key="title" input={input} at={['chronology', record.id, 'title']}>
+                {record.title}
+              </Mark>
+            ),
+            record.organization === undefined || record.organization === '' ? undefined : (
+              <Mark key="organization" input={input} at={['chronology', record.id, 'organization']}>
+                {record.organization}
+              </Mark>
+            ),
+          ]);
         const note: ReactNode[] = [
           // Only when it made something the page shows: an empty note is no job for the margin.
           worksByIds(entry.works, input).length > 0 ? (
             <MadeHere key="made" entry={entry} ctx={ctx} env={env} />
           ) : null,
           from ? (
-            <p key="from">
+            <p key="from" {...itemMark(input, 'chronology', from.id)}>
               <b>
                 <Words input={input}>Branches from</Words>
               </b>{' '}
-              {joined([from.title, from.organization])}
+              {other(from)}
             </p>
           ) : null,
           into ? (
-            <p key="into">
+            <p key="into" {...itemMark(input, 'chronology', into.id)}>
               <b>
                 <Words input={input}>Merges into</Words>
               </b>{' '}
-              {joined([into.title, into.organization])}
+              {other(into)}
             </p>
           ) : null,
-          entry.skills?.length ? <p key="skills">{formatNames(entry.skills, ctx)}.</p> : null,
+          entry.skills?.length ? (
+            <p key="skills">
+              <MarkedList
+                input={input}
+                ctx={ctx}
+                names={entry.skills.map((text, index) => ({
+                  text,
+                  at: ['chronology', entry.id, 'skills', index],
+                }))}
+              />
+              .
+            </p>
+          ) : null,
         ].filter((part) => part !== null);
         // With nothing else for the margin, the entry's description is its note (G2: Education),
         // but only beside a list it leaves in the text column, never an empty row body.
@@ -104,19 +148,37 @@ export function ChronologyBody({ section, input, level, env }: Props<'chronology
             id={recordAnchor(section, entry, input)}
             lang={entry.lang}
             level={ctx.itemLevel}
-            title={entry.title}
+            title={
+              <Mark input={input} at={['chronology', entry.id, 'title']}>
+                {entry.title}
+              </Mark>
+            }
             end={entry.period ? <PeriodText period={entry.period} ctx={ctx} /> : undefined}
             sub={
               entry.organization || entry.location || entry.field ? (
                 <span>
                   {joined([
-                    entry.field,
+                    entry.field === undefined || entry.field === '' ? (
+                      entry.field
+                    ) : (
+                      <Mark key="field" input={input} at={['chronology', entry.id, 'field']}>
+                        {entry.field}
+                      </Mark>
+                    ),
                     present(entry.organization) ? (
                       <MaybeLink url={entry.organizationUrl} ctx={ctx}>
-                        {entry.organization}
+                        <Mark input={input} at={['chronology', entry.id, 'organization']}>
+                          {entry.organization}
+                        </Mark>
                       </MaybeLink>
                     ) : null,
-                    entry.location,
+                    entry.location === undefined || entry.location === '' ? (
+                      entry.location
+                    ) : (
+                      <Mark key="location" input={input} at={['chronology', entry.id, 'location']}>
+                        {entry.location}
+                      </Mark>
+                    ),
                   ])}
                 </span>
               ) : undefined
@@ -125,21 +187,36 @@ export function ChronologyBody({ section, input, level, env }: Props<'chronology
               note.length > 0 ? (
                 note
               ) : margined ? (
-                <RichText source={entry.description!} input={input} />
+                <RichText
+                  source={entry.description!}
+                  input={input}
+                  field={fieldMark(input, 'chronology', entry.id, 'description')}
+                />
               ) : undefined
             }
             attributes={{
               'data-chronology-kind': entry.kind,
               'data-thread': entry.thread,
+              ...itemMark(input, 'chronology', entry.id),
             }}
           >
             {present(entry.description) && !margined ? (
-              <RichText source={entry.description} className="ee-prose" input={input} />
+              <RichText
+                source={entry.description}
+                className="ee-prose"
+                input={input}
+                field={fieldMark(input, 'chronology', entry.id, 'description')}
+              />
             ) : null}
             {list.length > 0 ? (
               <ul className="ee-highlights" role="list">
                 {list.map((item, index) => (
-                  <li key={index}>{item}</li>
+                  <li
+                    key={index}
+                    {...fieldMark(input, 'chronology', entry.id, item.key, item.index)}
+                  >
+                    {item.text}
+                  </li>
                 ))}
               </ul>
             ) : null}
@@ -162,30 +239,67 @@ export function PracticeBody({ section, input, level, env }: Props<'practice'>) 
               level={level}
               className={`ee-thesis__title${env.model.thesis.whole ? ' ee-thesis__title--whole' : ''}`}
             >
-              <RichText source={env.model.thesis.headline} inline input={input} />
+              {/* The thesis's first sentence holds its marker, derived unless it's the whole
+                  thesis; the standfirst is the rest of it. */}
+              <RichText
+                source={env.model.thesis.headline}
+                inline
+                input={input}
+                field={(env.model.thesis.whole ? fieldMark : derivedMark)(
+                  input,
+                  'practice',
+                  'thesis',
+                )}
+              />
             </Heading>
             {env.model.thesis.standfirst ? (
               <p className="ee-thesis__stand" data-type-role="quote">
-                <RichText source={env.model.thesis.standfirst} inline input={input} />
+                <RichText
+                  source={env.model.thesis.standfirst}
+                  inline
+                  input={input}
+                  field={derivedMark(input, 'practice', 'thesis')}
+                />
               </p>
             ) : null}
           </>
         ) : (
-          <RichText source={practice.thesis} className="ee-standfirst" input={input} />
+          <RichText
+            source={practice.thesis}
+            className="ee-standfirst"
+            input={input}
+            field={fieldMark(input, 'practice', 'thesis')}
+          />
         )
       ) : null;
     case 'skills':
       return practice?.skills ? (
         <dl className="ee-pairs ee-pairs--groups">
           {practice.skills.map((group, index) => (
-            <div key={index}>
-              <dt>
+            <div key={index} {...itemMark(input, 'practice', 'skills', index)}>
+              <dt
+                {...(present(group.name)
+                  ? fieldMark(input, 'practice', 'skills', index, 'name')
+                  : fieldMark(input, 'practice', 'skills', index, 'items', 0))}
+              >
                 {present(group.name) ? group.name : formatNames(group.items.slice(0, 1), ctx)}
               </dt>
               <dd>
-                {formatNames(group.items, ctx)}
+                <MarkedList
+                  input={input}
+                  ctx={ctx}
+                  names={group.items.map((text, item) => ({
+                    text,
+                    at: ['practice', 'skills', index, 'items', item],
+                  }))}
+                />
                 {present(group.description) ? (
-                  <small data-type-role="body-compact">{group.description}</small>
+                  <small
+                    data-type-role="body-compact"
+                    {...fieldMark(input, 'practice', 'skills', index, 'description')}
+                  >
+                    {group.description}
+                  </small>
                 ) : null}
               </dd>
             </div>
@@ -196,8 +310,14 @@ export function PracticeBody({ section, input, level, env }: Props<'practice'>) 
       return practice?.tools ? (
         <dl className="ee-pairs ee-pairs--groups">
           {practice.tools.map((group, index) => (
-            <div key={index}>
-              <dt>{present(group.name) ? group.name : group.items[0]?.name}</dt>
+            <div key={index} {...itemMark(input, 'practice', 'tools', index)}>
+              <dt
+                {...(present(group.name)
+                  ? fieldMark(input, 'practice', 'tools', index, 'name')
+                  : fieldMark(input, 'practice', 'tools', index, 'items', 0, 'name'))}
+              >
+                {present(group.name) ? group.name : group.items[0]?.name}
+              </dt>
               <dd>
                 {/* One run of text, so the list wraps as a sentence, never a comma to a line. */}
                 <span>
@@ -210,15 +330,47 @@ export function PracticeBody({ section, input, level, env }: Props<'practice'>) 
                             : ' and '
                           : ', '
                         : null}
-                      <MaybeLink url={item.url} ctx={ctx}>
-                        {item.name}
-                      </MaybeLink>
-                      {present(item.version) ? ` ${item.version}` : null}
+                      {input.marks ? (
+                        // A preview render's item, its name and its version each in its own mark.
+                        <Mark input={input} item={['practice', 'tools', index, 'items', itemIndex]}>
+                          <MaybeLink url={item.url} ctx={ctx}>
+                            <Mark
+                              input={input}
+                              at={['practice', 'tools', index, 'items', itemIndex, 'name']}
+                            >
+                              {item.name}
+                            </Mark>
+                          </MaybeLink>
+                          {present(item.version) ? (
+                            <>
+                              {' '}
+                              <Mark
+                                input={input}
+                                at={['practice', 'tools', index, 'items', itemIndex, 'version']}
+                              >
+                                {item.version}
+                              </Mark>
+                            </>
+                          ) : null}
+                        </Mark>
+                      ) : (
+                        <>
+                          <MaybeLink url={item.url} ctx={ctx}>
+                            {item.name}
+                          </MaybeLink>
+                          {present(item.version) ? ` ${item.version}` : null}
+                        </>
+                      )}
                     </Fragment>
                   ))}
                 </span>
                 {present(group.description) ? (
-                  <small data-type-role="body-compact">{group.description}</small>
+                  <small
+                    data-type-role="body-compact"
+                    {...fieldMark(input, 'practice', 'tools', index, 'description')}
+                  >
+                    {group.description}
+                  </small>
                 ) : null}
               </dd>
             </div>
@@ -229,27 +381,52 @@ export function PracticeBody({ section, input, level, env }: Props<'practice'>) 
       return practice?.services ? (
         <ul className="ee-offers" role="list">
           {practice.services
-            .flatMap((group) => group.items)
-            .map((item, index) => (
-              <li key={index} className={index === 0 ? 'ee-offer ee-offer--lead' : 'ee-offer'}>
+            .flatMap((group, groupIndex) =>
+              group.items.map((item, itemIndex) => ({
+                item,
+                at: ['practice', 'services', groupIndex, 'items', itemIndex] as const,
+              })),
+            )
+            .map(({ item, at }, index) => (
+              <li
+                key={index}
+                className={index === 0 ? 'ee-offer ee-offer--lead' : 'ee-offer'}
+                {...itemMark(input, ...at)}
+              >
                 <Heading level={ctx.itemLevel} className="ee-offer__name">
                   <MaybeLink url={item.url} ctx={ctx}>
-                    {item.name}
+                    <Mark input={input} at={[...at, 'name']}>
+                      {item.name}
+                    </Mark>
                   </MaybeLink>
                 </Heading>
                 {present(item.pricing) ? (
-                  <p className="ee-offer__price" data-type-role="body-compact">
+                  <p
+                    className="ee-offer__price"
+                    data-type-role="body-compact"
+                    {...fieldMark(input, ...at, 'pricing')}
+                  >
                     {item.pricing}
                   </p>
                 ) : null}
                 {present(item.description) ? (
-                  <RichText source={item.description} className="ee-prose" input={input} />
+                  <RichText
+                    source={item.description}
+                    className="ee-prose"
+                    input={input}
+                    field={fieldMark(input, ...at, 'description')}
+                  />
                 ) : null}
                 {item.highlights?.length ? (
                   <ul className="ee-highlights" role="list">
-                    {item.highlights.filter(present).map((highlight, highlightIndex) => (
-                      <li key={highlightIndex}>{highlight}</li>
-                    ))}
+                    {item.highlights
+                      .map((highlight, highlightIndex) => ({ highlight, highlightIndex }))
+                      .filter(({ highlight }) => present(highlight))
+                      .map(({ highlight, highlightIndex }, shown) => (
+                        <li key={shown} {...fieldMark(input, ...at, 'highlights', highlightIndex)}>
+                          {highlight}
+                        </li>
+                      ))}
                   </ul>
                 ) : null}
               </li>

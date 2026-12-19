@@ -1,9 +1,164 @@
-import type { ReactNode } from 'react';
-import type { Link } from '@portfolio/schema';
+import { Fragment, type ReactNode } from 'react';
+import type { Link, Work } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark, type MarkInput } from '@portfolio/kit';
 import { present } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import type { BoardId, Count, HomeModel, Lamp } from './model';
 import { countWords } from './model';
+
+/** Marks for Studio's click to edit, as fieldMark() and itemMark() give them: attributes in a preview render. */
+export type Marks = Readonly<Record<string, string>>;
+
+/** A field's marker, fieldMark()'s or derivedMark()'s, for an element that shows one field. */
+export type FieldMarks = ReturnType<typeof derivedMark>;
+
+/** One part of a joined line: its text, and its field. */
+export type Part = readonly [text: string | undefined, at: readonly AddressSegment[] | undefined];
+
+/**
+ * Fields joined by a separator: one string in a public render, each field in its Mark in a preview
+ * one. Blank parts are left out, as `filter(said)` does.
+ */
+export function Fields({
+  input,
+  parts,
+  separator = ', ',
+  blanks = false,
+}: {
+  input: MarkInput;
+  parts: readonly Part[];
+  separator?: string;
+  /** Keep blank parts, as a plain `join()` does. */
+  blanks?: boolean;
+}): ReactNode {
+  const shown = parts.filter(
+    (part): part is readonly [string, readonly AddressSegment[] | undefined] =>
+      typeof part[0] === 'string' && (blanks || part[0].trim() !== ''),
+  );
+  if (!input.marks) return shown.map(([text]) => text).join(separator);
+  return shown.map(([text, at], index) => (
+    <Fragment key={index}>
+      {index > 0 ? separator : null}
+      {at ? (
+        <Mark input={input} at={at}>
+          {text}
+        </Mark>
+      ) : (
+        text
+      )}
+    </Fragment>
+  ));
+}
+
+/** A list field's items as Fields parts, each at its own index. */
+export const listParts = (
+  items: readonly (string | undefined)[] | undefined,
+  at: readonly AddressSegment[],
+): readonly Part[] => (items ?? []).map((item, index) => [item, [...at, index]]);
+
+/** A link's marks as linkText() words it: its label's field where it has one, and its item. */
+export function linkMarks(
+  input: MarkInput,
+  link: Pick<Link, 'label'>,
+  at: readonly AddressSegment[],
+): Marks {
+  return {
+    ...(present(link.label) ? fieldMark(input, ...at, 'label') : {}),
+    ...itemMark(input, ...at),
+  };
+}
+
+/** Each lamp's marks, in order: a linked award's lamp is its title, with the award's item. */
+export function lampMarks(
+  input: VariantRenderInput,
+  work: Pick<Work, 'evidence'>,
+  lamps: readonly Lamp[],
+): readonly Marks[] {
+  return lamps.map((lamp) => {
+    if (lamp.tone !== 'information') return {};
+    const award = input.portfolio.evidence.find(
+      (record) =>
+        (work.evidence ?? []).includes(record.id) &&
+        record.type === 'award' &&
+        record.title === lamp.text,
+    );
+    return award
+      ? {
+          ...fieldMark(input, 'evidence', award.id, 'title'),
+          ...itemMark(input, 'evidence', award.id),
+        }
+      : {};
+  });
+}
+
+/**
+ * A related record's words as Linked shows them, in a preview render: each field in its Mark under
+ * the record's item (a work's title; a record's title, the first clause of its statement, or a
+ * testimonial's source; an entry's title and organization). A repository's name isn't a field.
+ */
+export function RelatedWords({
+  input,
+  id,
+  text,
+}: {
+  input: VariantRenderInput;
+  id: string;
+  text: string;
+}): ReactNode {
+  if (!input.marks) return text;
+  const { works, evidence, chronology } = input.portfolio;
+  const work = works.find((each) => each.id === id);
+  if (work) {
+    return (
+      <Mark input={input} at={['works', id, 'title']} item={['works', id]}>
+        {text}
+      </Mark>
+    );
+  }
+  const record = evidence.find((each) => each.id === id);
+  if (record) {
+    if (record.type === 'testimonial' && record.source) {
+      return (
+        <Mark input={input} item={['evidence', id]}>
+          <Fields
+            input={input}
+            parts={[
+              [record.source.name, ['evidence', id, 'source', 'name']],
+              [record.source.organization, ['evidence', id, 'source', 'organization']],
+            ]}
+          />
+        </Mark>
+      );
+    }
+    const key = present(record.title) ? 'title' : 'statement';
+    return (
+      <Mark
+        input={input}
+        at={['evidence', id, key]}
+        item={['evidence', id]}
+        derived={key === 'statement' && text !== record.statement}
+      >
+        {text}
+      </Mark>
+    );
+  }
+  const entry = chronology.find((each) => each.id === id);
+  if (entry) {
+    return (
+      <Mark input={input} item={['chronology', id]}>
+        <Fields
+          input={input}
+          parts={[
+            [entry.title, ['chronology', id, 'title']],
+            [entry.organization, ['chronology', id, 'organization']],
+          ]}
+        />
+      </Mark>
+    );
+  }
+  return text;
+}
 
 // The small pieces every Mission Control panel is built from: the
 // composition's own words (marked English in a portfolio in another
@@ -34,14 +189,17 @@ export function Out({
   children,
   className,
   lang,
+  marks,
 }: {
   href: string;
   children: ReactNode;
   className?: string;
   lang?: string;
+  /** Its text's marks, in a preview render. */
+  marks?: Marks;
 }) {
   return (
-    <a className={className} href={href} lang={lang}>
+    <a className={className} href={href} lang={lang} {...marks}>
       {children}
       {outbound(href) ? (
         <span className="mc-out" aria-hidden="true">
@@ -53,21 +211,39 @@ export function Out({
 }
 
 /** A lamp: its dot, then its word, which carries the state on its own. */
-export function LampText({ lamp, uiLang }: { lamp: Lamp; uiLang: 'en' | undefined }) {
+export function LampText({
+  lamp,
+  uiLang,
+  marks,
+}: {
+  lamp: Lamp;
+  uiLang: 'en' | undefined;
+  /** A lamp that shows a field's words: its marks, in a preview render. */
+  marks?: Marks;
+}) {
   return (
-    <span className="mc-lamp" data-lamp={lamp.tone}>
+    <span className="mc-lamp" data-lamp={lamp.tone} {...marks}>
       <Words lang={lamp.tone === 'information' ? undefined : uiLang}>{lamp.text}</Words>
     </span>
   );
 }
 
 /** A record's lamps in a row, or nothing when its fields give none. */
-export function Lamps({ lamps, uiLang }: { lamps: readonly Lamp[]; uiLang: 'en' | undefined }) {
+export function Lamps({
+  lamps,
+  uiLang,
+  marks,
+}: {
+  lamps: readonly Lamp[];
+  uiLang: 'en' | undefined;
+  /** Each lamp's marks, in order, as lampMarks() gives them. */
+  marks?: readonly Marks[];
+}) {
   if (lamps.length === 0) return null;
   return (
     <span className="mc-lamps">
       {lamps.map((lamp, index) => (
-        <LampText key={index} lamp={lamp} uiLang={uiLang} />
+        <LampText key={index} lamp={lamp} uiLang={uiLang} marks={marks?.[index]} />
       ))}
     </span>
   );
@@ -177,7 +353,7 @@ export function Linked({
 }: {
   id: string;
   model: Pick<HomeModel, 'relations' | 'uiLang'>;
-  input: Pick<VariantRenderInput, 'ids'>;
+  input: VariantRenderInput;
 }) {
   const names = model.relations.names.get(id);
   const self = model.relations.labels.get(id);
@@ -206,14 +382,25 @@ export function Linked({
       </button>
       <div popover="auto" id={pop} className="mc-pop" data-mc-pop={id}>
         <p className="mc-pop__title">
-          <Words lang={model.uiLang}>Linked to</Words> <span lang={self.lang}>{self.text}</span>
+          <Words lang={model.uiLang}>Linked to</Words>{' '}
+          <span lang={self.lang}>
+            <RelatedWords input={input} id={id} text={self.text} />
+          </span>
         </p>
         <ul className="mc-pop__list">
           {names.map((other) => {
             const label = model.relations.labels.get(other)!;
             return (
               <li key={other} lang={label.lang}>
-                {label.href ? <a href={label.href}>{label.text}</a> : <span>{label.text}</span>}
+                {label.href ? (
+                  <a href={label.href}>
+                    <RelatedWords input={input} id={other} text={label.text} />
+                  </a>
+                ) : (
+                  <span>
+                    <RelatedWords input={input} id={other} text={label.text} />
+                  </span>
+                )}
                 {label.kind ? (
                   <span className="mc-pop__kind">
                     {' '}
@@ -239,18 +426,21 @@ export function StateLine({
   anchored,
   model,
   input,
+  marks,
 }: {
   id: string;
   lamps: readonly Lamp[];
   anchored: boolean;
   model: Pick<HomeModel, 'relations' | 'uiLang'>;
-  input: Pick<VariantRenderInput, 'ids'>;
+  input: VariantRenderInput;
+  /** Each lamp's marks, in order, as lampMarks() gives them. */
+  marks?: readonly Marks[];
 }) {
   const linked = anchored && (model.relations.names.get(id)?.length ?? 0) > 0;
   if (lamps.length === 0 && !linked) return null;
   return (
     <div className="mc-state">
-      <Lamps lamps={lamps} uiLang={model.uiLang} />
+      <Lamps lamps={lamps} uiLang={model.uiLang} marks={marks} />
       {linked ? <Linked id={id} model={model} input={input} /> : null}
     </div>
   );

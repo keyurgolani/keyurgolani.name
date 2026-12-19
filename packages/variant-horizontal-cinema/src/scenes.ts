@@ -7,6 +7,7 @@ import {
   worksByIds,
   worksOf,
 } from '@portfolio/kit/sections';
+import { addresses, addressFor } from '@portfolio/kit/studio-marks';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { CHAPTERS, RESERVED_ANCHORS } from './chapters';
 import { yearOf as yearText } from './parts';
@@ -126,6 +127,10 @@ export type PlacedScene = Scene & {
   readonly own: boolean;
   /** A reel's later part. */
   readonly continued: boolean;
+  /** Its title's field address, in a preview render (Studio's click to edit); none in a public one. */
+  readonly field?: string;
+  /** The item that field is in: the title shows in the scene's bars, outside it. */
+  readonly item?: string;
 };
 
 export interface HomeScenes {
@@ -547,6 +552,34 @@ function pack(
   return scenes;
 }
 
+/** The field a scene's title is and the item it's in, in a preview render; none for the composition's words. */
+function titleAddress(
+  scene: Scene,
+  input: Pick<VariantRenderInput, 'marks'>,
+): { readonly field?: string; readonly item?: string } {
+  const none = {};
+  const ofSection = (section: ViewSection | undefined) =>
+    section
+      ? addresses({
+          field: addressFor(input, 'sections', section.id, 'title'),
+          item: addressFor(input, 'sections', section.id),
+        })
+      : addresses({ field: addressFor(input, 'identity', 'name') });
+  switch (scene.kind) {
+    case 'lead':
+      return addresses({
+        field: addressFor(input, 'works', scene.work.id, 'title'),
+        item: addressFor(input, 'works', scene.work.id),
+      });
+    case 'reel':
+      return ofSection(scene.section.title?.trim() ? scene.section : undefined);
+    case 'sections':
+      return ofSection(scene.sections.find((section) => section.title?.trim()));
+    default:
+      return none;
+  }
+}
+
 /** The title a scene takes in its bars and the scrubber. */
 function titleOf(scene: Scene, name: string): string {
   switch (scene.kind) {
@@ -580,7 +613,7 @@ const FILM_WORKS = 6;
  */
 function filmWorks(
   shown: readonly ViewSection[],
-  input: Pick<VariantRenderInput, 'portfolio' | 'capabilities'>,
+  input: Pick<VariantRenderInput, 'portfolio' | 'capabilities' | 'marks'>,
   lead: Work | undefined,
 ): ReadonlySet<ViewSection> {
   const film = new Set<ViewSection>();
@@ -615,7 +648,7 @@ const placed = new WeakMap<object, HomeScenes>();
 
 /** The home page's scenes, from the render input. */
 export function homeScenes(
-  input: Pick<VariantRenderInput, 'portfolio' | 'capabilities'>,
+  input: Pick<VariantRenderInput, 'portfolio' | 'capabilities' | 'marks'>,
 ): HomeScenes {
   const known = placed.get(input);
   if (known) return known;
@@ -624,7 +657,9 @@ export function homeScenes(
   return scenes;
 }
 
-function placeScenes(input: Pick<VariantRenderInput, 'portfolio' | 'capabilities'>): HomeScenes {
+function placeScenes(
+  input: Pick<VariantRenderInput, 'portfolio' | 'capabilities' | 'marks'>,
+): HomeScenes {
   const { portfolio } = input;
   const shown = portfolio.sections.filter((section) => sectionRenders(section, input));
   const first = shown[0];
@@ -687,6 +722,7 @@ function placeScenes(input: Pick<VariantRenderInput, 'portfolio' | 'capabilities
       base: titleOf(scene.kind === 'reel' ? { ...scene, part: 0 } : scene, portfolio.identity.name),
       own: scene.kind === 'title' || scene.kind === 'intertitle' || scene.kind === 'timeline',
       continued: scene.kind === 'reel' && scene.part > 0,
+      ...titleAddress(scene, input),
     })),
     hero,
     lead,

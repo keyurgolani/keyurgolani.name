@@ -27,6 +27,8 @@ export const DEMO_FRAME = 'iframe:not([data-twin="leaving"])';
  * history, and checks the link marks it as the current page.
  */
 export async function openTask(page: Page, label: string): Promise<void> {
+  // Owner Studio since v1.1: the dock shell, its sections in place of the tasks.
+  if ((await page.locator('.studio-dock-shell').count()) > 0) return openDockSection(page, label);
   await attached(page, page.locator('.studio-state__lines'), `${label}: the shell loads the draft`);
   const navigation = page.getByRole('navigation', { name: 'Studio tasks' });
   const link = navigation.getByRole('link', { name: label, exact: true });
@@ -39,6 +41,37 @@ export async function openTask(page: Page, label: string): Promise<void> {
   await expect(
     page.locator(`nav[aria-label="Studio tasks"] a.studio-shell__task[href="${href}"]`).first(),
   ).toHaveAttribute('aria-current', 'page');
+}
+
+/** Each classic task, as the dock shell has it: its section, or Checks (Studio v1.1). */
+const DOCK_SECTION: Readonly<Record<string, string>> = {
+  Appearance: 'Look',
+  Content: 'Content',
+  'Case studies': 'Content',
+  'Case studies and artifacts': 'Content',
+  Media: 'Content',
+  Site: 'Content',
+  'Publish history': 'History',
+  History: 'History',
+  Validation: 'Checks',
+};
+
+/** Opens the dock shell's section for a classic task, once the shell has read the draft. */
+async function openDockSection(page: Page, label: string): Promise<void> {
+  const section = DOCK_SECTION[label] ?? label;
+  await expect(page.locator('.studio-state__waiting')).toHaveCount(0);
+  if (section === 'Checks') {
+    await page.evaluate(() => {
+      window.location.hash = 'validation';
+    });
+    await shows(page, page.getByRole('region', { name: 'Checks' }), `${label}: Checks shows`);
+    return;
+  }
+  const link = page
+    .getByRole('navigation', { name: 'Studio sections' })
+    .getByRole('link', { name: section, exact: true });
+  await link.click();
+  await expect(link).toHaveAttribute('aria-current', 'page');
 }
 
 /** Waits for `target`, and on failure, logs the step and the main region's text. */
@@ -73,27 +106,58 @@ async function logMain(page: Page, step: string): Promise<void> {
  * An Appearance picker's radio group, by its accessible name, shown or in a
  * closed section of the rail's accordion, which pick() opens.
  */
-export const picker = (scope: Page | Locator, name: string) =>
-  scope.getByRole('radiogroup', { name, exact: true, includeHidden: true });
+export const picker = (scope: Page | Locator, name: string): Locator => {
+  const setting = DOCK_SETTING[name];
+  if (!setting) return scope.getByRole('radiogroup', { name, exact: true, includeHidden: true });
+  // In the dock shell the picker is its setting's tray's, named in the owner's words.
+  const group = scope.getByRole('radiogroup', {
+    name: new RegExp(`^(?:${name}|${setting} the site shows)$`),
+    includeHidden: true,
+  });
+  trays.set(group, { page: 'page' in scope ? scope.page() : scope, setting });
+  return group;
+};
 
-/** The value a picker has checked, by its option's data-option: each option is a label around a native radio. */
-export const checkedIn = (group: Locator) =>
-  group.locator('label:has(> input:checked)').getAttribute('data-option');
+/** Each Appearance picker's setting in the dock shell (Studio v1.1, §5.3.1). */
+const DOCK_SETTING: Readonly<Record<string, string>> = {
+  // Demo's pickers, by the names its split gave them (Studio v1.1, §5.7).
+  Composition: 'Layout',
+  'Color scheme': 'Colors',
+  Typography: 'Fonts',
+  'Design language': 'Style',
+  'Display mode': 'Light & dark',
+  'Composition the site shows': 'Layout',
+  'Color scheme the site shows': 'Colors',
+  'Typography the site shows': 'Fonts',
+  'Design language the site shows': 'Style',
+  'Display mode the site shows': 'Light & dark',
+};
+
+/** The dock setting whose tray holds a picker() group, for reveal(). */
+const trays = new WeakMap<Locator, { page: Page; setting: string }>();
 
 /**
- * Before the composition picker is read, every family in it, as pick() does: with more than 8
- * compositions ready it opens on the checked one's family (pickers.tsx), so a read of the open
- * family alone misses the rest (demo-studio-compare's grid of four counted 3 of 14). Its section
- * opens first, as for a pick. One out of reach, a phone's sheet on another tab with no section to
- * open, reads as it stands. Any other picker has no families and reads as it stands.
+ * The value a picker has checked, by its option's data-option: each option is a label around a
+ * native radio. In the dock shell, a closed tray opens first.
+ */
+export async function checkedIn(group: Locator): Promise<string | null> {
+  if (trays.has(group) && !(await group.isVisible())) await reveal(group);
+  return group.locator('label:has(> input:checked)').getAttribute('data-option');
+}
+
+/**
+ * Before the composition picker is read, every family in it, as pick() does: it opens on All
+ * (v1.1 G2), but a family chip picked earlier narrows it, and a read of one family alone misses
+ * the rest (demo-studio-compare's grid of four counted 3 of 14). Its section opens first, as for
+ * a pick. One out of reach, a phone's sheet on another tab with no section to open, reads as it
+ * stands. Any other picker has no families and reads as it stands.
  */
 async function underAll(group: Locator): Promise<void> {
   const box = group.locator(
     'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " studio-compositions ")]',
   );
   if ((await box.count()) === 0) return;
-  const fold = group.locator('xpath=ancestor::details[contains(@class, "studio-split__fold")]');
-  if (!(await group.isVisible()) && (await fold.count()) === 0) return;
+  if (!(await group.isVisible())) return;
   await reveal(group);
   await showAllFamilies(group);
 }
@@ -123,8 +187,16 @@ export const heldIn = (group: Locator) =>
  */
 export async function reveal(group: Locator): Promise<void> {
   if (await group.isVisible()) return;
-  const fold = group.locator('xpath=ancestor::details[contains(@class, "studio-split__fold")]');
-  if ((await fold.count()) > 0) await fold.locator(':scope > summary').click();
+  const tray = trays.get(group);
+  if (tray && (await tray.page.getByRole('navigation', { name: 'Look' }).count()) > 0) {
+    // The dock shell: the setting's tray opens it.
+    const open = tray.page
+      .getByRole('group', { name: 'Settings' })
+      .getByRole('button', { name: new RegExp(`^${tray.setting}\\s*:`) });
+    if ((await open.getAttribute('aria-expanded')) !== 'true') await open.click();
+    await expect(group).toBeVisible();
+    return;
+  }
   await expect(group).toBeVisible();
 }
 
@@ -133,13 +205,18 @@ export async function reveal(group: Locator): Promise<void> {
  * than 8 compositions ready the picker opens on the current one's family (pickers.tsx), so one
  * from another family isn't in the group until All is pressed. Nothing when it has no chips.
  */
-export async function showAllFamilies(group: Locator): Promise<void> {
+/** The composition picker's family chips, the nearest group of them around `group`. */
+export function familyChips(group: Locator): Locator {
   const name = 'Layout families, ready ones';
-  const chips = group
+  return group
     .locator('xpath=ancestor::*')
     .filter({ has: group.page().getByRole('group', { name, exact: true }) })
     .last()
     .getByRole('group', { name, exact: true });
+}
+
+export async function showAllFamilies(group: Locator): Promise<void> {
+  const chips = familyChips(group);
   if ((await chips.count()) === 0) return;
   const all = chips.getByRole('button', { name: /^All/ });
   if ((await all.getAttribute('aria-pressed')) !== 'true') await all.click();
@@ -155,4 +232,36 @@ export async function pick(group: Locator, value: string): Promise<void> {
   await option.scrollIntoViewIfNeeded();
   await option.click();
   await expect(option.locator('input')).toBeChecked();
+}
+
+/** Opens the dock shell's More, if it isn't open, and returns it. */
+export async function openDockMore(page: Page): Promise<Locator> {
+  const more = page.locator('details.studio-more');
+  if ((await more.getAttribute('open')) === null) await more.locator(':scope > summary').click();
+  return more;
+}
+
+/** Reset demo, from More in the dock shell (Studio v1.1, §5.7). */
+export async function resetDemo(page: Page): Promise<void> {
+  const more = await openDockMore(page);
+  await more.getByRole('button', { name: 'Reset demo', exact: true }).click();
+}
+
+/** Compare, from the Layout tray in the dock shell (Studio v1.1, §5.3.2). */
+export async function startCompare(page: Page): Promise<void> {
+  const layout = page
+    .getByRole('group', { name: 'Settings' })
+    .getByRole('button', { name: /^Layout\s*:/ });
+  if ((await layout.getAttribute('aria-expanded')) !== 'true') await layout.click();
+  await page
+    .getByRole('dialog', { name: 'Layout', exact: true })
+    .getByRole('button', { name: 'Compare', exact: true })
+    .click();
+}
+
+/** Demo Studio is ready: the dock shell, its backend loaded (Studio v1.1, §5.7). */
+export async function demoReady(page: Page): Promise<void> {
+  await expect(page.locator('.studio-dock-shell')).toBeVisible();
+  await expect(page.locator('.studio-state__waiting')).toHaveCount(0);
+  await expect(page.locator('details.studio-more > summary')).toBeVisible();
 }

@@ -1,3 +1,4 @@
+import { fieldMark, itemMark } from '@portfolio/kit';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import type { Chapter } from './navigation';
 import { present } from './model';
@@ -78,10 +79,14 @@ export function ContentsSheet({
                     present(section.title) && section.href !== undefined && section.id !== thesis,
                 )
                 .map((section, index) => (
-                  <li key={section.id}>
+                  <li key={section.id} {...itemMark(input, 'sections', section.id)}>
                     <a href={section.href} className="ee-sheet__entry" data-ee-section={section.id}>
                       <span className="ee-sheet__no">{`${chapter.number}.${index + 1}`}</span>{' '}
-                      <span className="ee-sheet__title" lang={section.lang}>
+                      <span
+                        className="ee-sheet__title"
+                        lang={section.lang}
+                        {...fieldMark(input, 'sections', section.id, 'title')}
+                      >
                         {section.title}
                       </span>
                       {section.count > 0 ? (

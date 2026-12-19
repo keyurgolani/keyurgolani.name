@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { fieldMark } from '@portfolio/kit';
 import { footerOutline, VisitorControlSlot } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { ContentsButton, ContentsSheet } from './contents';
@@ -43,7 +44,12 @@ export function Masthead({
   const label = regionId(input, 'masthead-label');
   return (
     <header className="ee-masthead">
-      <a className="ee-masthead__name" href={home} aria-current={atHome ? 'page' : undefined}>
+      <a
+        className="ee-masthead__name"
+        href={home}
+        aria-current={atHome ? 'page' : undefined}
+        {...fieldMark(input, 'identity', 'name')}
+      >
         {input.portfolio.identity.name}
       </a>
       {folio ? (

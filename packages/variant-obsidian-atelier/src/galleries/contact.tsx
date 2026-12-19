@@ -1,4 +1,6 @@
 import type { Link } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { linkMarks } from '../entrance';
 import {
   evidenceByIds,
   formatFigure,
@@ -47,7 +49,9 @@ export function ContactSection({
       ? [label.primaryAction?.url, label.secondaryAction?.url].filter(present)
       : [],
   );
-  const links = (contact?.links?.length ? contact.links : portfolioLinks).filter(
+  const source = contact?.links?.length ? contact.links : portfolioLinks;
+  const listAt = contact?.links?.length ? (['contact', 'links'] as const) : (['links'] as const);
+  const links = source.filter(
     (link) =>
       (mailto === undefined || link.url.toLowerCase() !== mailto.toLowerCase()) &&
       !called.has(link.url),
@@ -55,21 +59,34 @@ export function ContactSection({
   return (
     <>
       <SectionTitle section={section} ctx={ctx} />
-      {present(contact?.message) ? <p className="oa-quiet">{contact.message}</p> : null}
+      {present(contact?.message) ? (
+        <p className="oa-quiet" {...fieldMark(input, 'contact', 'message')}>
+          {contact.message}
+        </p>
+      ) : null}
       {mailto !== undefined ? (
         <p className="oa-address" data-type-role="headline">
-          <a href={mailto}>{email}</a>
+          <a href={mailto} {...fieldMark(input, 'identity', 'email')}>
+            {email}
+          </a>
         </p>
       ) : null}
       {links.length > 0 ? (
         <ul className="oa-links" role="list">
-          {links.map((link, index) => (
-            <li key={index}>
-              <a href={hrefFor(link.url, input)} data-platform={link.platform}>
-                {linkText(link)}
-              </a>
-            </li>
-          ))}
+          {links.map((link, index) => {
+            const at = [...listAt, source.indexOf(link)] as const;
+            return (
+              <li key={index} {...itemMark(input, ...at)}>
+                <a
+                  href={hrefFor(link.url, input)}
+                  data-platform={link.platform}
+                  {...linkMarks(input, link, at)}
+                >
+                  {linkText(link)}
+                </a>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </>
@@ -83,16 +100,29 @@ export function CtaSection({ section, input, level }: SectionRendererProps<Secti
   return (
     <>
       <SectionTitle section={section} ctx={ctx} />
-      {present(section.description) ? <p className="oa-quiet">{section.description}</p> : null}
+      {present(section.description) ? (
+        <p className="oa-quiet" {...fieldMark(input, 'sections', section.id, 'description')}>
+          {section.description}
+        </p>
+      ) : null}
       {primaryAction || secondaryAction ? (
         <p className="oa-actions">
           {primaryAction ? (
-            <a className="oa-actions__first" href={hrefFor(primaryAction.url, input)}>
+            <a
+              className="oa-actions__first"
+              href={hrefFor(primaryAction.url, input)}
+              {...linkMarks(input, primaryAction, ['sections', section.id, 'primaryAction'])}
+            >
               {linkText(primaryAction)}
             </a>
           ) : null}
           {secondaryAction ? (
-            <a href={hrefFor(secondaryAction.url, input)}>{linkText(secondaryAction)}</a>
+            <a
+              href={hrefFor(secondaryAction.url, input)}
+              {...linkMarks(input, secondaryAction, ['sections', section.id, 'secondaryAction'])}
+            >
+              {linkText(secondaryAction)}
+            </a>
           ) : null}
         </p>
       ) : null}
@@ -111,18 +141,22 @@ export function QuoteSection({ section, input, level }: SectionRendererProps<Sec
       <SectionTitle section={section} ctx={ctx} />
       <figure className="oa-inscription">
         <blockquote cite={url !== undefined ? hrefFor(url, input) : undefined}>
-          <p data-type-role="headline">{section.text}</p>
+          <p data-type-role="headline" {...fieldMark(input, 'sections', section.id, 'text')}>
+            {section.text}
+          </p>
         </blockquote>
         {attribution !== undefined || source !== undefined || url !== undefined ? (
           <figcaption className="oa-credit" data-type-role="label">
             {attribution !== undefined ? (
-              <MaybeLink url={source === undefined ? url : undefined} ctx={ctx}>
-                {attribution}
-              </MaybeLink>
+              <Mark input={input} at={['sections', section.id, 'attribution']}>
+                <MaybeLink url={source === undefined ? url : undefined} ctx={ctx}>
+                  {attribution}
+                </MaybeLink>
+              </Mark>
             ) : null}
             {attribution !== undefined && source !== undefined ? ', ' : null}
             {source !== undefined ? (
-              <cite>
+              <cite {...fieldMark(input, 'sections', section.id, 'source')}>
                 <MaybeLink url={url} ctx={ctx}>
                   {source}
                 </MaybeLink>
@@ -235,7 +269,12 @@ export function CustomSection({
     <>
       <SectionTitle section={section} ctx={ctx} />
       {present(section.body) ? (
-        <RichText source={section.body} className="oa-prose" input={input} />
+        <RichText
+          source={section.body}
+          className="oa-prose"
+          input={input}
+          field={fieldMark(input, 'sections', section.id, 'body')}
+        />
       ) : null}
       {section.items?.length ? (
         <ul className="oa-ruled oa-custom" role="list">
@@ -245,11 +284,19 @@ export function CustomSection({
               return image ? [image] : [];
             });
             const evidence = evidenceByIds(item.evidence, input);
+            const at = ['sections', section.id, 'items', index] as const;
             return (
-              <li key={index}>
-                <p className="oa-materials__name">{item.title}</p>
+              <li key={index} {...itemMark(input, ...at)}>
+                <p className="oa-materials__name" {...fieldMark(input, ...at, 'title')}>
+                  {item.title}
+                </p>
                 {present(item.summary) ? (
-                  <RichText source={item.summary} className="oa-quiet" input={input} />
+                  <RichText
+                    source={item.summary}
+                    className="oa-quiet"
+                    input={input}
+                    field={fieldMark(input, ...at, 'summary')}
+                  />
                 ) : null}
                 {media.map((image, mediaIndex) => (
                   <MediaFigure
@@ -270,8 +317,13 @@ export function CustomSection({
                 {item.links?.length ? (
                   <ul className="oa-links" role="list">
                     {item.links.map((link, linkIndex) => (
-                      <li key={linkIndex}>
-                        <a href={hrefFor(link.url, input)}>{linkText(link)}</a>
+                      <li key={linkIndex} {...itemMark(input, ...at, 'links', linkIndex)}>
+                        <a
+                          href={hrefFor(link.url, input)}
+                          {...linkMarks(input, link, [...at, 'links', linkIndex])}
+                        >
+                          {linkText(link)}
+                        </a>
                       </li>
                     ))}
                   </ul>

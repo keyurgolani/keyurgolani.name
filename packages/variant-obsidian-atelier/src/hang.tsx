@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { MediaFigure, placedImage, present, type RenderContext } from '@portfolio/kit/sections';
 import { mediumLine, ownId, Words } from './parts';
 import { atelierModel, type Room } from './model';
@@ -38,6 +39,25 @@ export function WallLabel({
   const credit = [work.role, work.organization].filter(present).join(', ');
   // What it's made with, or for writing what it's about.
   const tools = (work.tools?.length ? work.tools : (work.tags ?? [])).filter(present);
+  const { input } = ctx;
+  // In a preview render each of a joined line's parts in its own field's Mark, the same words.
+  const marked = (
+    parts: ReadonlyArray<readonly [string | undefined, readonly (string | number)[]]>,
+  ) =>
+    parts
+      .filter(([text]) => present(text))
+      .map(([text, at], index) => (
+        <Fragment key={index}>
+          {index > 0 ? ', ' : null}
+          <Mark input={input} at={['works', work.id, ...at]}>
+            {text}
+          </Mark>
+        </Fragment>
+      ));
+  const toolsKey = work.tools?.length ? 'tools' : 'tags';
+  const toolParts = (work.tools?.length ? work.tools : (work.tags ?? [])).map(
+    (text, index) => [text, [toolsKey, index]] as const,
+  );
   const reading =
     work.readingTimeMinutes !== undefined ? `A ${work.readingTimeMinutes}-minute read` : undefined;
   return (
@@ -45,6 +65,7 @@ export function WallLabel({
       className="oa-label"
       id={labelId(ctx, room)}
       data-type-role={caption ? 'label' : 'body'}
+      {...itemMark(input, 'works', work.id)}
     >
       <span className="oa-label__no">
         <Words input={ctx.input}>
@@ -52,7 +73,11 @@ export function WallLabel({
         </Words>
       </span>
       {untitled ? null : (
-        <span className="oa-label__title" lang={work.lang}>
+        <span
+          className="oa-label__title"
+          lang={work.lang}
+          {...fieldMark(input, 'works', work.id, 'title')}
+        >
           {work.title}
         </span>
       )}
@@ -66,8 +91,19 @@ export function WallLabel({
           <Words input={ctx.input}>{reading}</Words>
         </span>
       ) : null}
-      {present(credit) ? <span lang={work.lang}>{credit}</span> : null}
-      {tools.length > 0 ? <span lang={work.lang}>{tools.join(', ')}</span> : null}
+      {present(credit) ? (
+        <span lang={work.lang}>
+          {input.marks
+            ? marked([
+                [work.role, ['role']],
+                [work.organization, ['organization']],
+              ])
+            : credit}
+        </span>
+      ) : null}
+      {tools.length > 0 ? (
+        <span lang={work.lang}>{input.marks ? marked(toolParts) : tools.join(', ')}</span>
+      ) : null}
       {children}
     </figcaption>
   );

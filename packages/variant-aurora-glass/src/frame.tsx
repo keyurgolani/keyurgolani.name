@@ -1,6 +1,7 @@
 import type { Section } from '@portfolio/schema';
 import type { SectionComposition, SectionFrameProps } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark } from '@portfolio/kit';
 import { HeroRenderer, openingHeading } from './hero';
 import { evidenceRuns, headOf, heroOf, present, thesisSectionOf, workRuns } from './model';
 import { ownId, Phrase, uiLang, Words } from './parts';
@@ -78,11 +79,12 @@ export function compositionFor(input: VariantRenderInput): SectionComposition {
     const head = headOf(section);
     const id = `${frame.id ?? ownId(input.ids.prefix, section.id)}--h`;
     const title = head.own ? <Words lang={lang}>{head.title}</Words> : head.title;
+    const titleMarks = head.own ? {} : fieldMark(input, 'sections', section.id, 'title');
     if (section.id === thesis) {
       const Heading = `h${level}` as 'h2';
       return (
         <section {...frame} className="ag-standfirst" aria-labelledby={id}>
-          <Heading id={id} className="ag-hidden">
+          <Heading id={id} className="ag-hidden" {...titleMarks}>
             {title}
           </Heading>
           {children}
@@ -108,12 +110,17 @@ export function compositionFor(input: VariantRenderInput): SectionComposition {
             id={id}
             className="ag-sec__title"
             data-type-role={kind === 'contact' || kind === 'cta' ? 'headline' : 'title'}
+            {...titleMarks}
           >
             {title}
           </Heading>
           {present(section.subtitle) ? (
             <p className="ag-sec__sub" data-type-role="body-compact">
-              <Phrase source={section.subtitle} input={input} />
+              <Phrase
+                source={section.subtitle}
+                input={input}
+                field={fieldMark(input, 'sections', section.id, 'subtitle')}
+              />
             </p>
           ) : null}
         </header>

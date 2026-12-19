@@ -1,11 +1,11 @@
 import { Fragment, type ReactNode } from 'react';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import { Surface } from '@portfolio/appearance/primitives';
 import type { Evidence, Work } from '@portfolio/schema';
 import {
   DateText,
   evidenceByIds,
   formatFigure,
-  formatNames,
   hrefFor,
   MaybeLink,
   PeriodText,
@@ -76,8 +76,18 @@ function wayBack(input: VariantRenderInput, model: HomeModel, work: Work): Way {
     .flatMap((chapter) => chapter.bands)
     .find(({ section }) => section.id === model.selection)?.section;
   const sectionHref = (id: string) => homeRegion(input, `${input.ids.prefix}${id}`);
-  const titled = (section: { readonly title?: string; readonly lang?: string } | undefined) =>
-    present(section?.title) ? <span lang={section.lang}>{section.title}</span> : undefined;
+  const titled = (
+    section: { readonly id: string; readonly title?: string; readonly lang?: string } | undefined,
+  ) =>
+    present(section?.title) ? (
+      <span
+        lang={section.lang}
+        {...fieldMark(input, 'sections', section.id, 'title')}
+        {...itemMark(input, 'sections', section.id)}
+      >
+        {section.title}
+      </span>
+    ) : undefined;
   switch (placement.kind) {
     case 'plate':
       return {
@@ -172,8 +182,13 @@ function citation(work: Work, input: VariantRenderInput): ReactNode {
   const where = linksOf(work)[0]?.url;
   return (
     <>
-      {input.portfolio.identity.name}
-      {year ? ` (${year})` : null}. <i>{work.title}</i>
+      <Mark input={input} at={['identity', 'name']}>
+        {input.portfolio.identity.name}
+      </Mark>
+      {year ? ` (${year})` : null}
+      {/* One text node, as it was before Studio's marks: ". " */}
+      {'. '}
+      <i {...fieldMark(input, 'works', work.id, 'title')}>{work.title}</i>
       {medium ? (
         <>
           {' ['}
@@ -198,17 +213,29 @@ const evidenceDate = (entry: Evidence) =>
 
 /** A record as a reference line: its venue or title, linked where it has an address, and its date. */
 function citedLine(entry: Evidence, ctx: RenderContext): ReactNode {
+  const { input } = ctx;
   const name = present(entry.publication)
     ? entry.publication
     : present(entry.title)
       ? entry.title
       : entry.source?.name;
+  const nameAt = present(entry.publication)
+    ? ['evidence', entry.id, 'publication']
+    : present(entry.title)
+      ? ['evidence', entry.id, 'title']
+      : ['evidence', entry.id, 'source', 'name'];
   const raw = evidenceDate(entry);
   return joined([
     <MaybeLink key="n" url={entry.url ?? entry.source?.url} ctx={ctx}>
-      {name}
+      <Mark input={input} at={nameAt}>
+        {name}
+      </Mark>
     </MaybeLink>,
-    entry.type === 'award' ? entry.organization : null,
+    entry.type === 'award' && entry.organization !== undefined && entry.organization !== '' ? (
+      <Mark key="o" input={input} at={['evidence', entry.id, 'organization']}>
+        {entry.organization}
+      </Mark>
+    ) : null,
     raw !== undefined ? <DateText key="d" raw={raw} ctx={ctx} /> : null,
   ]);
 }
@@ -267,9 +294,20 @@ function Band({
 }
 
 /** A callout in a band's margin: a small head and what it says. */
-function Callout({ title, id, children }: { title: ReactNode; id: string; children: ReactNode }) {
+function Callout({
+  title,
+  id,
+  children,
+  attributes,
+}: {
+  title: ReactNode;
+  id: string;
+  children: ReactNode;
+  /** A preview render's item marker for what it calls out. */
+  attributes?: Readonly<Record<string, string>>;
+}) {
   return (
-    <aside className="ee-aside" aria-labelledby={id}>
+    <aside className="ee-aside" aria-labelledby={id} {...attributes}>
       <p className="ee-aside__head-title" id={id}>
         {title}
       </p>
@@ -305,7 +343,9 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
   // What cites the work: every record but its own figures.
   const cited = evidence.filter((entry) => entry.metric?.value === undefined);
   const quoted = evidence.find((entry) => quoteOf(entry) !== undefined);
-  const highlights = (work.highlights ?? []).filter(present);
+  const highlights = (work.highlights ?? [])
+    .map((text, index) => ({ text, index }))
+    .filter(({ text }) => present(text));
   const links = linksOf(work);
   const chapter = chapterOfWork(work, model);
 
@@ -315,6 +355,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
   const nextPlate = at >= 0 ? order[at + 1] : undefined;
   const next = nextPlate
     ? {
+        id: nextPlate.id,
         title: nextPlate.title,
         lang: nextPlate.lang,
         summary: nextPlate.summary,
@@ -325,6 +366,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       }
     : outline.next
       ? {
+          id: outline.next.id,
           title: outline.next.title,
           lang: outline.next.lang,
           summary: input.portfolio.works.find(({ id }) => id === outline.next!.id)?.summary,
@@ -361,7 +403,9 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           <>
             {way.section ?? null}
             {way.section ? ' ' : null}
-            <span lang={work.lang}>{work.title}</span>
+            <span lang={work.lang} {...fieldMark(input, 'works', work.id, 'title')}>
+              {work.title}
+            </span>
           </>
         }
       />
@@ -373,7 +417,9 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         data-work-id={work.id}
       >
         <header className="ee-band ee-case__open">
-          <h1 className="ee-case__title">{work.title}</h1>
+          <h1 className="ee-case__title" {...fieldMark(input, 'works', work.id, 'title')}>
+            {work.title}
+          </h1>
           <div className="ee-band__head">
             <nav
               className="ee-case__way"
@@ -389,27 +435,77 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           </div>
           <div className="ee-band__body">
             {present(work.summary) ? (
-              <RichText source={work.summary} className="ee-case__lede" input={input} />
+              <RichText
+                source={work.summary}
+                className="ee-case__lede"
+                input={input}
+                field={fieldMark(input, 'works', work.id, 'summary')}
+              />
             ) : null}
             {/* The fact sheet on the language's subtle surface, its rows still ruled. */}
             <Facts
               surfaceClassName="ee-case__facts"
               facts={[
-                present(work.role) ? [words('Role'), work.role] : null,
+                present(work.role)
+                  ? [
+                      words('Role'),
+                      <Mark key="v" input={input} at={['works', work.id, 'role']}>
+                        {work.role}
+                      </Mark>,
+                    ]
+                  : null,
                 work.period
                   ? [words('When'), <PeriodText key="v" period={work.period} ctx={ctx} />]
                   : work.publishedAt
                     ? [words('Published'), <DateText key="v" raw={work.publishedAt} ctx={ctx} />]
                     : null,
-                present(work.organization) ? [words('Context'), work.organization] : null,
-                work.tools?.length ? [words('Made with'), formatNames(work.tools, ctx)] : null,
+                present(work.organization)
+                  ? [
+                      words('Context'),
+                      <Mark key="v" input={input} at={['works', work.id, 'organization']}>
+                        {work.organization}
+                      </Mark>,
+                    ]
+                  : null,
+                work.tools?.length
+                  ? [
+                      words('Made with'),
+                      <MarkedList
+                        key="v"
+                        input={input}
+                        ctx={ctx}
+                        names={work.tools.map((text, index) => ({
+                          text,
+                          at: ['works', work.id, 'tools', index],
+                        }))}
+                      />,
+                    ]
+                  : null,
                 awards.length > 0
                   ? [
                       words('Recognition'),
                       awards.map((entry, index) => (
-                        <span key={entry.id} lang={entry.lang}>
+                        <span
+                          key={entry.id}
+                          lang={entry.lang}
+                          {...itemMark(input, 'evidence', entry.id)}
+                        >
                           {index > 0 ? '; ' : null}
-                          {joined([entry.title, entry.organization, yearOf(entry.receivedAt)])}
+                          {joined([
+                            <Mark key="t" input={input} at={['evidence', entry.id, 'title']}>
+                              {entry.title}
+                            </Mark>,
+                            entry.organization === undefined || entry.organization === '' ? null : (
+                              <Mark
+                                key="o"
+                                input={input}
+                                at={['evidence', entry.id, 'organization']}
+                              >
+                                {entry.organization}
+                              </Mark>
+                            ),
+                            yearOf(entry.receivedAt),
+                          ])}
                         </span>
                       )),
                     ]
@@ -419,7 +515,18 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                       words('Links'),
                       <span key="l" className="ee-links">
                         {links.map((link, index) => (
-                          <a key={index} href={hrefFor(link.url, input)}>
+                          <a
+                            key={index}
+                            href={hrefFor(link.url, input)}
+                            {...(index < (work.links?.length ?? 0)
+                              ? itemMark(input, 'works', work.id, 'links', index)
+                              : {})}
+                            {...(index < (work.links?.length ?? 0) &&
+                            present(work.links![index]!.label) &&
+                            link.text === work.links![index]!.label
+                              ? fieldMark(input, 'works', work.id, 'links', index, 'label')
+                              : {})}
+                          >
                             {/* A bare address breaks after its slashes, as the back matter's do (row 98). */}
                             {link.text === bare(link.url) ? (
                               <Breakable url={link.url} />
@@ -447,7 +554,11 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 </Surface>
                 <Caption
                   className="ee-plate__side"
-                  title={<span lang={work.lang}>{work.title}</span>}
+                  title={
+                    <span lang={work.lang} {...fieldMark(input, 'works', work.id, 'title')}>
+                      {work.title}
+                    </span>
+                  }
                   index={plate !== undefined ? words(`Pl. ${plate}`) : undefined}
                 />
               </>
@@ -463,8 +574,10 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             margin={
               highlights.length > 0 ? (
                 <ul className="ee-ruled" role="list" data-type-role="body-compact">
-                  {highlights.map((line, index) => (
-                    <li key={index}>{line}</li>
+                  {highlights.map(({ text, index }, shown) => (
+                    <li key={shown} {...fieldMark(input, 'works', work.id, 'highlights', index)}>
+                      {text}
+                    </li>
                   ))}
                 </ul>
               ) : undefined
@@ -475,6 +588,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 source={work.description}
                 className="ee-prose ee-case__work"
                 input={input}
+                field={fieldMark(input, 'works', work.id, 'description')}
               />
             ) : null}
             {plates.length > 0 ? (
@@ -512,14 +626,22 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   {present(study.role) ? (
                     <div id={own('role', backgroundId)}>
                       <Callout title={words('Role')} id={`${backgroundId}-role`}>
-                        <RichText source={study.role} input={input} />
+                        <RichText
+                          source={study.role}
+                          input={input}
+                          field={fieldMark(input, 'works', work.id, 'caseStudy', 'role')}
+                        />
                       </Callout>
                     </div>
                   ) : null}
                   {present(study.constraints) ? (
                     <div id={own('constraints', backgroundId)}>
                       <Callout title={words('Constraints')} id={`${backgroundId}-constraints`}>
-                        <RichText source={study.constraints} input={input} />
+                        <RichText
+                          source={study.constraints}
+                          input={input}
+                          field={fieldMark(input, 'works', work.id, 'caseStudy', 'constraints')}
+                        />
                       </Callout>
                     </div>
                   ) : null}
@@ -530,12 +652,22 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             <div className="ee-prose">
               {present(study.challenge) ? (
                 <div id={own('challenge', backgroundId)}>
-                  <RichText source={study.challenge} className="ee-prose" input={input} />
+                  <RichText
+                    source={study.challenge}
+                    className="ee-prose"
+                    input={input}
+                    field={fieldMark(input, 'works', work.id, 'caseStudy', 'challenge')}
+                  />
                 </div>
               ) : null}
               {present(study.context) ? (
                 <div id={own('context', backgroundId)}>
-                  <RichText source={study.context} className="ee-prose" input={input} />
+                  <RichText
+                    source={study.context}
+                    className="ee-prose"
+                    input={input}
+                    field={fieldMark(input, 'works', work.id, 'caseStudy', 'context')}
+                  />
                 </div>
               ) : null}
             </div>
@@ -555,18 +687,60 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           >
             <ol className="ee-rows ee-decisions" role="list">
               {decisions.map((decision, index) => (
-                <li key={index} className="ee-row">
+                <li
+                  key={index}
+                  className="ee-row"
+                  {...itemMark(input, 'works', work.id, 'caseStudy', 'decisions', index)}
+                >
                   <h3 className="ee-decision">
                     <span className="ee-n">{index + 1}</span>{' '}
-                    <RichText source={decision.decision} inline input={input} />
+                    <RichText
+                      source={decision.decision}
+                      inline
+                      input={input}
+                      field={fieldMark(
+                        input,
+                        'works',
+                        work.id,
+                        'caseStudy',
+                        'decisions',
+                        index,
+                        'decision',
+                      )}
+                    />
                   </h3>
                   {present(decision.rationale) ? (
-                    <RichText source={decision.rationale} className="ee-prose" input={input} />
+                    <RichText
+                      source={decision.rationale}
+                      className="ee-prose"
+                      input={input}
+                      field={fieldMark(
+                        input,
+                        'works',
+                        work.id,
+                        'caseStudy',
+                        'decisions',
+                        index,
+                        'rationale',
+                      )}
+                    />
                   ) : null}
                   {present(decision.alternatives) ? (
                     <div className="ee-row__note" data-type-role="body-compact">
                       <p className="ee-aside__head-title">{words('Considered instead')}</p>
-                      <RichText source={decision.alternatives} input={input} />
+                      <RichText
+                        source={decision.alternatives}
+                        input={input}
+                        field={fieldMark(
+                          input,
+                          'works',
+                          work.id,
+                          'caseStudy',
+                          'decisions',
+                          index,
+                          'alternatives',
+                        )}
+                      />
                     </div>
                   ) : null}
                 </li>
@@ -582,28 +756,62 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             input={input}
             after={
               quoted ? (
-                <figure className="ee-case__quote" lang={quoted.lang}>
+                <figure
+                  className="ee-case__quote"
+                  lang={quoted.lang}
+                  {...itemMark(input, 'evidence', quoted.id)}
+                >
                   <blockquote
                     className="ee-quote__text"
                     data-type-role="headline"
                     cite={quoted.url ? hrefFor(quoted.url, input) : undefined}
                   >
-                    <RichText source={quoteOf(quoted)!} input={input} />
+                    <RichText
+                      source={quoteOf(quoted)!}
+                      input={input}
+                      field={fieldMark(
+                        input,
+                        'evidence',
+                        quoted.id,
+                        present(quoted.excerpt) ? 'excerpt' : 'statement',
+                      )}
+                    />
                   </blockquote>
                   <figcaption className="ee-attrib" data-type-role="body-compact">
                     {joined([
                       present(quoted.author) || quoted.source ? (
-                        <b key="a">
+                        <b
+                          key="a"
+                          {...(present(quoted.author)
+                            ? fieldMark(input, 'evidence', quoted.id, 'author')
+                            : fieldMark(input, 'evidence', quoted.id, 'source', 'name'))}
+                        >
                           {present(quoted.author) ? quoted.author : quoted.source?.name}
                         </b>
                       ) : null,
                       present(quoted.title) ? (
                         <MaybeLink key="t" url={quoted.url} ctx={ctx}>
-                          “{quoted.title}”
+                          “
+                          <Mark input={input} at={['evidence', quoted.id, 'title']}>
+                            {quoted.title}
+                          </Mark>
+                          ”
                         </MaybeLink>
                       ) : null,
-                      quoted.publication,
-                      quoted.source?.role,
+                      quoted.publication === undefined || quoted.publication === '' ? (
+                        quoted.publication
+                      ) : (
+                        <Mark key="p" input={input} at={['evidence', quoted.id, 'publication']}>
+                          {quoted.publication}
+                        </Mark>
+                      ),
+                      quoted.source?.role === undefined || quoted.source.role === '' ? (
+                        quoted.source?.role
+                      ) : (
+                        <Mark key="r" input={input} at={['evidence', quoted.id, 'source', 'role']}>
+                          {quoted.source.role}
+                        </Mark>
+                      ),
                       evidenceDate(quoted) !== undefined ? (
                         <DateText key="d" raw={evidenceDate(quoted)!} ctx={ctx} />
                       ) : null,
@@ -617,7 +825,14 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 <>
                   <Facts
                     facts={figures.map((entry) => [
-                      <span key="t" lang={entry.lang}>
+                      <span
+                        key="t"
+                        lang={entry.lang}
+                        {...(entry.title !== undefined
+                          ? fieldMark(input, 'evidence', entry.id, 'title')
+                          : {})}
+                        {...itemMark(input, 'evidence', entry.id)}
+                      >
                         {entry.title ?? entry.metric?.key}
                       </span>,
                       <data key="v" value={entry.metric!.value!}>
@@ -627,12 +842,35 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     ])}
                   />
                   {awards.map((entry) => (
-                    <Callout key={entry.id} title={entry.title} id={`${resultsId}-${entry.id}`}>
+                    <Callout
+                      key={entry.id}
+                      title={
+                        <Mark input={input} at={['evidence', entry.id, 'title']}>
+                          {entry.title}
+                        </Mark>
+                      }
+                      id={`${resultsId}-${entry.id}`}
+                      attributes={itemMark(input, 'evidence', entry.id)}
+                    >
                       <p lang={entry.lang}>
-                        {joined([entry.organization, yearOf(entry.receivedAt)])}
+                        {joined([
+                          entry.organization === undefined || entry.organization === '' ? (
+                            entry.organization
+                          ) : (
+                            <Mark key="o" input={input} at={['evidence', entry.id, 'organization']}>
+                              {entry.organization}
+                            </Mark>
+                          ),
+                          yearOf(entry.receivedAt),
+                        ])}
                         {entry.organization || entry.receivedAt ? '. ' : null}
                         {present(entry.description) ? (
-                          <RichText source={entry.description} inline input={input} />
+                          <RichText
+                            source={entry.description}
+                            inline
+                            input={input}
+                            field={fieldMark(input, 'evidence', entry.id, 'description')}
+                          />
                         ) : null}
                       </p>
                     </Callout>
@@ -643,11 +881,21 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           >
             <div className="ee-prose">
               {present(study.evidence) ? (
-                <RichText source={study.evidence} className="ee-prose" input={input} />
+                <RichText
+                  source={study.evidence}
+                  className="ee-prose"
+                  input={input}
+                  field={fieldMark(input, 'works', work.id, 'caseStudy', 'evidence')}
+                />
               ) : null}
               {present(study.outcomes) ? (
                 <div id={own('outcomes', resultsId)}>
-                  <RichText source={study.outcomes} className="ee-prose" input={input} />
+                  <RichText
+                    source={study.outcomes}
+                    className="ee-prose"
+                    input={input}
+                    field={fieldMark(input, 'works', work.id, 'caseStudy', 'outcomes')}
+                  />
                 </div>
               ) : null}
             </div>
@@ -656,7 +904,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
 
         {present(study.reflection) ? (
           <Band id={anchor('reflection')!} label="In hindsight" input={input}>
-            <RichText source={study.reflection} className="ee-case__lede" input={input} />
+            <RichText
+              source={study.reflection}
+              className="ee-case__lede"
+              input={input}
+              field={fieldMark(input, 'works', work.id, 'caseStudy', 'reflection')}
+            />
           </Band>
         ) : null}
 
@@ -681,7 +934,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 <h3 className="ee-aside__head-title">{words('Cited in')}</h3>
                 <ul role="list">
                   {cited.map((entry) => (
-                    <li key={entry.id} lang={entry.lang}>
+                    <li key={entry.id} lang={entry.lang} {...itemMark(input, 'evidence', entry.id)}>
                       {citedLine(entry, ctx)}
                     </li>
                   ))}
@@ -699,15 +952,22 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           <div className="ee-band__head" />
           <div className="ee-band__body">
             {next ? (
-              <div className="ee-case__next">
+              <div className="ee-case__next" {...itemMark(input, 'works', next.id)}>
                 <p id={region('next')} className="ee-label" data-type-role="body-compact">
                   {words(next.label)}
                 </p>
                 <p className="ee-case__next-title" data-type-role="headline" lang={next.lang}>
-                  <a href={next.href}>{next.title}</a>
+                  <a href={next.href} {...fieldMark(input, 'works', next.id, 'title')}>
+                    {next.title}
+                  </a>
                 </p>
                 {present(next.summary) ? (
-                  <RichText source={next.summary} className="ee-prose" input={input} />
+                  <RichText
+                    source={next.summary}
+                    className="ee-prose"
+                    input={input}
+                    field={fieldMark(input, 'works', next.id, 'summary')}
+                  />
                 ) : null}
               </div>
             ) : (

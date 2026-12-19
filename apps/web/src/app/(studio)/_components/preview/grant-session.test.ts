@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createGrantSession,
   renewalDelay,
+  type GrantSessionOptions,
   type GrantState,
   type LeftGrant,
   type MintRequest,
@@ -43,7 +44,11 @@ function tabStore() {
 type Reply = { status: number; data?: unknown } | Error;
 
 /** A session over a stand-in studioFetch that answers each operation from `replies`, in turn. */
-function setup(replies: Record<string, Reply[]>, left?: LeftGrant) {
+function setup(
+  replies: Record<string, Reply[]>,
+  left?: LeftGrant,
+  extra: Partial<Pick<GrantSessionOptions, 'latest'>> = {},
+) {
   const sent: Array<{ name: string; body: unknown; csrfToken?: string; keepalive?: boolean }> = [];
   const states: GrantState[] = [];
   const timers: Array<{ run: () => void; ms: number; cleared: boolean }> = [];
@@ -51,6 +56,7 @@ function setup(replies: Record<string, Reply[]>, left?: LeftGrant) {
   const session = createGrantSession({
     csrfToken: 'csrf',
     ...(left ? { left } : {}),
+    ...extra,
     call: async (name, { body, csrfToken, keepalive }) => {
       sent.push({
         name,
@@ -476,4 +482,22 @@ test('a mint that fails says so, and stop revokes the grant and ends the heartbe
   const count = states.length;
   await session.mint(REQUEST);
   assert.equal(states.length, count);
+});
+
+test("a mint again, after a grant is superseded or expires, asks for what the frame shows now: a kept frame's draft at its newest version (Studio v1.1)", async () => {
+  // The frame keeps its grant over this tab's own look-only saves, so the draft has moved on, and
+  // the store mints only its newest version (server/owner/preview.ts, version_conflict).
+  const newest: MintRequest = {
+    ...REQUEST,
+    subject: { draft: `drf_${'a'.repeat(32)}`, version: 5 },
+  };
+  const { session, sent, beat } = setup(
+    { 'preview.grant.renew': [{ status: 200, data: { status: 'expired' } }] },
+    undefined,
+    { latest: () => newest },
+  );
+  await session.mint(REQUEST);
+  await beat();
+  const mints = sent.filter(({ name }) => name === 'preview.grant.mint').map(({ body }) => body);
+  assert.deepEqual(mints, [REQUEST, newest]);
 });

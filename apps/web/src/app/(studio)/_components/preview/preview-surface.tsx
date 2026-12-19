@@ -24,7 +24,15 @@ import {
 } from '~/lib/preview-frame';
 import { announceSignedOut, AUTH_REQUIRED, onSignedOut, studioFetch } from '~/lib/studio-fetch';
 import { openStudioChannel, type StudioChannel } from '~/preview/studio-channel';
-import { readMessage, envelope, TO_FRAME, type ToFramePayload } from '~/preview/protocol';
+import {
+  readMessage,
+  envelope,
+  TO_FRAME,
+  type EditTarget,
+  type Rect,
+  type ToFramePayload,
+  type ToStudioPayload,
+} from '~/preview/protocol';
 import type { ScrollPosition } from './frame-link';
 import { pageLifecycle, type FrameLifecycle } from './frame-lifecycle';
 import {
@@ -67,6 +75,12 @@ export interface PreviewSurfaceProps {
   readonly csrfToken: string;
   /** What the frame shows and the environment it starts in. */
   readonly request: MintRequest;
+  /**
+   * The subject every mint asks for, where it isn't `request`'s: the draft at its newest version,
+   * while the frame keeps showing an older one over this tab's own saves (Studio v1.1). `request`
+   * still decides when the frame mints again, so a save alone never reloads it.
+   */
+  readonly mintSubject?: MintRequest['subject'] | undefined;
   /** The frame's sandbox, which the page decided: '' when JavaScript is off. */
   readonly sandbox: string;
   /** The preview origin frames load from, or null for the deployment's own. */
@@ -131,6 +145,12 @@ export interface PreviewSurfaceProps {
   readonly onScrolled?: (position: ScrollPosition) => void;
   /** What a linked pair asks of this frame. */
   readonly handle?: Ref<PreviewSurfaceHandle>;
+  /**
+   * Click to edit (Studio v1.1, §5.4.2): the frame's edit mode, its picks and focuses, and the
+   * labelled outline that follows the piece being edited. Undefined, nothing changes: Look,
+   * Compare and /studio/preview stay as they are.
+   */
+  readonly edit?: EditBridge;
 }
 
 /** What a linked pair asks of a frame: false when it has no channel open to take it. */
@@ -143,6 +163,12 @@ export interface PreviewSurfaceHandle {
    * frame's document is left as a visitor's: nothing in it changes.
    */
   focus(anchor: string): boolean;
+  /** In edit mode, follows `target` with the labelled outline, or stops, with null. */
+  track(target: EditTarget | null): boolean;
+  /** In edit mode, focuses the first piece with `target`'s field in the frame. */
+  focusTarget(target: EditTarget): boolean;
+  /** Shows a committed text in the frame at once: true once the frame says it did. */
+  show(change: ShowChange): Promise<boolean>;
 }
 
 /** How many in-place switches a frame takes a second at most: about 6 full repaints, the photosensitivity ceiling. */
@@ -163,6 +189,190 @@ export function createSwitchGate(
 /** Whether an `appearance` payload is one the protocol takes, so a bad one never goes. */
 export const sendableAppearance = (payload: ToFramePayload<'appearance'>) =>
   readMessage(envelope('appearance', payload, 1), TO_FRAME).ok;
+
+/** A box in the surface's own coordinates: the frame's box scaled, plus the frame's offset in the stage. */
+export interface StageBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A piece the frame picked or focused, in the surface's coordinates. */
+export interface FramePick {
+  readonly target: EditTarget;
+  readonly box: StageBox;
+  /** What the frame showed there: '' for a focus. */
+  readonly text: string;
+  readonly via: 'pointer' | 'keyboard';
+  /** The field's marker is derived: its text may be a part of the value from anywhere in it. */
+  readonly derived?: boolean;
+}
+
+/** A committed text the frame shows at once: its field, what the frame shows there, and the new text. */
+export interface ShowChange {
+  readonly field: string;
+  readonly was: string;
+  readonly text: string;
+}
+
+/** What a frame's edit mode lets Studio do: follow a piece with the outline, focus one, show text. */
+export interface EditControls {
+  /** Follows `target` with the labelled outline, or stops, with null. */
+  track(target: EditTarget | null): boolean;
+  /** Focuses the first piece with `target`'s field in the frame. */
+  focusTarget(target: EditTarget): boolean;
+  /**
+   * Shows a committed text in the frame at once (the owner's decision, §5.4.2): true once the
+   * frame says it did; false when it can't, takes over a second, or loads meanwhile.
+   */
+  show(change: ShowChange): Promise<boolean>;
+}
+
+/**
+ * Click to edit's bridge (Studio v1.1, §5.4.2): whether the frame is in edit mode, the tag the
+ * tracked piece's outline carries, and what Studio does with a pick and a focus. `controls`, a
+ * ref the surface fills, reaches the frame from the far side of the preview's lazy chunk.
+ */
+export interface EditBridge {
+  readonly on: boolean;
+  readonly label: string | null;
+  onPick(pick: FramePick): void;
+  onFocused(pick: FramePick): void;
+  /** The tracked piece's box as it moves, or null once it's gone. */
+  onBox?(box: StageBox | null): void;
+  readonly controls?: Ref<EditControls>;
+}
+
+type EditSend = <K extends 'edit' | 'track' | 'focus' | 'show'>(
+  type: K,
+  payload: ToFramePayload<K>,
+) => boolean;
+
+/** Two targets that name the same piece, its copy's index included (the fix-pass check's N1). */
+const sameTarget = (a: EditTarget | null, b: EditTarget | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.field === b.field &&
+    a.item === b.item &&
+    a.section === b.section &&
+    a.nth === b.nth);
+
+/**
+ * The surface's half of the edit bridge, free of React and the DOM: it sends the frame edit mode
+ * as it changes and again after every `ready`, takes picks and focuses into stage coordinates,
+ * and moves the outline with the tracked piece's `box`, which a load drops.
+ */
+export function createEditLink(options: {
+  readonly send: EditSend;
+  readonly bridge: () => EditBridge | undefined;
+  /** The frame's scale, and its offset in the stage. */
+  readonly place: () => { readonly scale: number; readonly x: number; readonly y: number };
+  readonly outline: (box: StageBox | null) => void;
+  /** How long a `show` waits for the frame's answer, in milliseconds. */
+  readonly showTimeout?: number;
+}) {
+  const { send, bridge, place, outline, showTimeout = 1000 } = options;
+  let tracked: EditTarget | null = null;
+  /** The shows waiting for the frame's answer, each by its field, the oldest first. */
+  const asked: Array<{ field: string; answer: (ok: boolean) => void }> = [];
+  const answer = (index: number, ok: boolean) => {
+    const [waiting] = asked.splice(index, 1);
+    waiting?.answer(ok);
+  };
+  const toStage = (rect: Rect): StageBox => {
+    const { scale, x, y } = place();
+    return {
+      x: x + rect.x * scale,
+      y: y + rect.y * scale,
+      width: rect.width * scale,
+      height: rect.height * scale,
+    };
+  };
+  return {
+    /** The frame's document loaded: edit mode goes to it again, and the old outline goes. */
+    ready() {
+      // A show still waiting is answered no: the new document shows the saved text.
+      while (asked.length > 0) answer(0, false);
+      outline(null);
+      const edit = bridge();
+      if (!edit) return;
+      send('edit', { on: edit.on });
+      if (tracked) send('track', { target: tracked });
+    },
+    setOn(on: boolean) {
+      if (!bridge()) return;
+      send('edit', { on });
+      if (!on) this.track(null);
+    },
+    picked({ target, rect, text, via, derived }: ToStudioPayload<'picked'>) {
+      const edit = bridge();
+      if (edit?.on)
+        edit.onPick({ target, box: toStage(rect), text, via, ...(derived ? { derived } : {}) });
+    },
+    focused({ target, rect }: ToStudioPayload<'focused'>) {
+      const edit = bridge();
+      if (edit?.on) edit.onFocused({ target, box: toStage(rect), text: '', via: 'keyboard' });
+    },
+    box({ target, rect }: ToStudioPayload<'box'>) {
+      if (!sameTarget(target, tracked)) return;
+      const box = rect ? toStage(rect) : null;
+      outline(box);
+      bridge()?.onBox?.(box);
+      if (!rect) tracked = null;
+    },
+    track(target: EditTarget | null): boolean {
+      tracked = target;
+      if (!target) outline(null);
+      return send('track', { target });
+    },
+    focus(target: EditTarget): boolean {
+      return send('focus', { target });
+    },
+    show(change: ShowChange): Promise<boolean> {
+      return new Promise<boolean>((resolve) => {
+        if (!send('show', change)) {
+          resolve(false);
+          return;
+        }
+        const waiting = { field: change.field, answer: resolve };
+        asked.push(waiting);
+        setTimeout(() => {
+          const at = asked.indexOf(waiting);
+          if (at >= 0) answer(at, false);
+        }, showTimeout);
+      });
+    },
+    shown({ field, ok }: ToStudioPayload<'shown'>) {
+      const at = asked.findIndex((waiting) => waiting.field === field);
+      if (at >= 0) answer(at, ok);
+    },
+  };
+}
+
+/** How tall the outline's tag runs: a piece nearer the stage's top than this has its tag below it. */
+const TAG_ROOM = 24;
+
+/** The tracked piece's outline, in the stage's coordinates, tagged with its label. It never fades. */
+export function EditOutline({ box, label }: { box: StageBox; label: string | null }) {
+  return (
+    <div
+      className="preview-surface__focus preview-surface__focus--edit"
+      aria-hidden="true"
+      data-testid="preview-edit-outline"
+      {...(box.y < TAG_ROOM ? { 'data-tag': 'below' } : {})}
+      style={{
+        insetInlineStart: `${box.x}px`,
+        insetBlockStart: `${box.y}px`,
+        inlineSize: `${box.width}px`,
+        blockSize: `${box.height}px`,
+      }}
+    >
+      {label ? <span className="preview-surface__tag">{label}</span> : null}
+    </div>
+  );
+}
 
 /** How long a focused section's outline shows. */
 const FOCUS_OUTLINE_MS = 2500;
@@ -224,6 +434,13 @@ const heldRequest = (request: MintRequest): MintRequest => ({
   ...request,
   environment: heldToSystem(request.environment, window.matchMedia(REDUCED_MOTION).matches),
 });
+
+/** What a mint asks for now: the frame's request, over its newest subject where it has one. */
+const mintOf = ({
+  request,
+  mintSubject,
+}: Pick<PreviewSurfaceProps, 'request' | 'mintSubject'>): MintRequest =>
+  heldRequest(mintSubject ? { ...request, subject: mintSubject } : request);
 
 /**
  * Sends a linked pair's move over `channel`: false with no channel open, or
@@ -315,6 +532,28 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
     width: number;
     height: number;
   } | null>(null);
+  /** The scale the frame shows at, for picks and the edit outline in stage coordinates. */
+  const scaleNow = useRef(1);
+  /** The piece being edited's outline, in the stage's coordinates. */
+  const [editBox, setEditBox] = useState<StageBox | null>(null);
+  const editLink = useRef<ReturnType<typeof createEditLink> | null>(null);
+  editLink.current ??= createEditLink({
+    send: (type, payload) => channel.current?.send(type, payload) ?? false,
+    bridge: () => latest.current.props.edit,
+    place: () => {
+      const element = frame.current;
+      const holder = stage.current;
+      const offset =
+        element && holder
+          ? {
+              x: element.getBoundingClientRect().left - holder.getBoundingClientRect().left,
+              y: element.getBoundingClientRect().top - holder.getBoundingClientRect().top,
+            }
+          : { x: 0, y: 0 };
+      return { scale: scaleNow.current, ...offset };
+    },
+    outline: setEditBox,
+  });
 
   const settle = useCallback((next: Phase) => {
     clearTimeout(timers.current.ready);
@@ -370,6 +609,8 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
             ...(origin === undefined ? {} : { frameOrigin: origin }),
             on: {
               ready: ({ route }) => {
+                // Edit mode first, so what the settle asks of the frame (a focus) finds it on.
+                editLink.current?.ready();
                 settle('ready');
                 latest.current.props.onArrived?.(route);
                 // Back where the reader was before this load, as the Appearance view keeps it.
@@ -392,6 +633,10 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
                 focusing.current = null;
                 setOutline(rect);
               },
+              picked: (payload) => editLink.current?.picked(payload),
+              focused: (payload) => editLink.current?.focused(payload),
+              box: (payload) => editLink.current?.box(payload),
+              shown: (payload) => editLink.current?.shown(payload),
               status: ({ state }) => {
                 if (state === 'ready') settle('ready');
                 else if (state === 'version_mismatch') settle('outdated');
@@ -448,6 +693,7 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
       call: studioFetch,
       csrfToken: latest.current.props.csrfToken,
       left: TAB_LEFT_GRANTS,
+      latest: () => mintOf(latest.current.props),
       onState: (state) => {
         if (state.kind === 'minting') setPhase((now) => (now === 'expired' ? now : 'loading'));
         else if (state.kind === 'active') load(state);
@@ -463,14 +709,14 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
     });
     session.current = grants;
     throttle.current = createRefreshThrottle({
-      run: () => void grants.mint(heldRequest(latest.current.props.request)),
+      run: () => void grants.mint(mintOf(latest.current.props)),
     });
-    void grants.mint(heldRequest(latest.current.props.request));
+    void grants.mint(mintOf(latest.current.props));
     // A reload or a closed tab unmounts nothing, so the grant goes with the
     // page, and a page back from the back-forward cache mints a new one.
     const onPageHide = () => grants.leave();
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) void grants.mint(heldRequest(latest.current.props.request));
+      if (event.persisted) void grants.mint(mintOf(latest.current.props));
     };
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
@@ -536,6 +782,25 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
           seq: (scrollSteps.current += 1),
         });
       },
+      track: (target) => editLink.current?.track(target) ?? false,
+      focusTarget: (target) => editLink.current?.focus(target) ?? false,
+      show: (change) => editLink.current?.show(change) ?? Promise.resolve(false),
+    }),
+    [],
+  );
+
+  // Edit mode goes to the frame as it changes, and again after every ready (editLink.ready()).
+  const editOn = props.edit?.on;
+  useEffect(() => {
+    if (editOn !== undefined) editLink.current?.setOn(editOn);
+  }, [editOn]);
+  // The bridge's controls reach the frame from the far side of the preview's lazy chunk.
+  useImperativeHandle(
+    props.edit?.controls,
+    () => ({
+      track: (target) => editLink.current?.track(target) ?? false,
+      focusTarget: (target) => editLink.current?.focus(target) ?? false,
+      show: (change) => editLink.current?.show(change) ?? Promise.resolve(false),
     }),
     [],
   );
@@ -659,12 +924,13 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
   }, [viewport, contain, fill]);
   const onScale = props.onScale;
   useEffect(() => {
+    scaleNow.current = scale;
     onScale?.(scale);
   }, [scale, onScale]);
 
   const retry = () => {
     setPhase('loading');
-    void session.current?.mint(heldRequest(latest.current.props.request));
+    void session.current?.mint(mintOf(latest.current.props));
   };
   const openLink = () => {
     if (link) window.open(link.href, '_blank', 'noopener,noreferrer');
@@ -712,6 +978,9 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
               blockSize: `${Math.min(outline.height, shown.height) * scale}px`,
             }}
           />
+        ) : null}
+        {editBox && phase === 'ready' && props.edit?.on ? (
+          <EditOutline box={editBox} label={props.edit.label} />
         ) : null}
       </div>
       {phase === 'failed' ? (

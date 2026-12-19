@@ -29,14 +29,14 @@ export const STUDIO_TASKS: readonly StudioTask[] = Object.freeze([
     short: 'Case studies',
     capability: 'draft.read',
     pending:
-      'Structured editing for case studies and artifacts arrives with the next Studio release. Until then, edit them in the content source.',
+      'Structured editing for case studies and artifacts arrives with the next Studio release. Until then, edit them in Edit as file.',
   },
   {
     id: 'media',
     label: 'Media',
     capability: 'asset.write',
     pending:
-      'The media library arrives with a later Studio release. Until then, edit the media document in the content source.',
+      'The media library arrives with a later Studio release. Until then, edit the media document in Edit as file.',
   },
   {
     id: 'appearance',
@@ -50,7 +50,7 @@ export const STUDIO_TASKS: readonly StudioTask[] = Object.freeze([
     short: 'Site',
     capability: 'draft.write',
     pending:
-      'Structured site settings arrive with the next Studio release. Until then, edit the site document in the content source.',
+      'Structured site settings arrive with the next Studio release. Until then, edit the site document in Edit as file.',
   },
   { id: 'validation', label: 'Validation', capability: 'draft.read', pending: null },
   {

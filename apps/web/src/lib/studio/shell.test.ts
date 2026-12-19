@@ -115,7 +115,8 @@ test("Studio writes no cookie and no key the public site reads, and never the vi
     forbidden.filter(([pattern]) => pattern.test(text)).map(([, what]) => `${file}: ${what}`),
   );
   assert.deepEqual(found, []);
-  // The keys Studio does write are its own: RAIL_KEY is the workspace rail's width, 'studio.layout.rail'.
+  // The keys Studio does write are its own: RAIL_KEY is the workspace rail's width, 'studio.layout.rail',
+  // and LOCKS_KEY the dock's locks, 'studio.locks' (locks.ts).
   const keys = studioSources().flatMap(({ text }) =>
     [
       ...text.matchAll(
@@ -125,5 +126,5 @@ test("Studio writes no cookie and no key the public site reads, and never the vi
   );
   assert.ok(keys.length > 0);
   for (const key of keys)
-    assert.match(key, /^(?:LEFT_GRANTS_KEY|JOURNAL_KEY|RAIL_KEY|'studio\.[^']*')$/, key);
+    assert.match(key, /^(?:LEFT_GRANTS_KEY|JOURNAL_KEY|RAIL_KEY|LOCKS_KEY|'studio\.[^']*')$/, key);
 });

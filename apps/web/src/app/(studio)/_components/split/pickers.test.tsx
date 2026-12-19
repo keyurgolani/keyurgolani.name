@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { compositionStatus } from '@portfolio/variant-contract/status';
 import type { AppearanceCatalog } from '~/lib/studio/appearance';
 import { STUDIO_THUMBNAILS } from '~/lib/generated/registry.thumbnails';
 import { ALL } from '~/lib/studio/catalog-filter';
@@ -16,11 +15,7 @@ import {
   loudness,
   modeLine,
   paletteOf,
-  readyCount,
-  RecipeStrip,
   SchemeChip,
-  scrollEdges,
-  stepOption,
   TypeSpecimen,
 } from './pickers';
 
@@ -118,10 +113,11 @@ const CATALOG: AppearanceCatalog = {
   ],
 };
 
-const picker = (axis: AppearanceCatalog['axes'][number]['axis'], value: string) =>
+const picker = (axis: AppearanceCatalog['axes'][number]['axis'], value: string, about = false) =>
   renderToStaticMarkup(
     <AxisPicker
       axis={axis}
+      about={about}
       catalog={CATALOG}
       label={`${axis} the site shows`}
       value={value}
@@ -160,7 +156,12 @@ const OTHER_STOP = /<(button|summary|a|select|textarea)\b|<input(?![^>]*type="ra
 test('no axis is a native select: each is a radio group with one Tab stop, the checked option', () => {
   for (const { axis, options } of CATALOG.axes) {
     const html = picker(axis, options[0]!.id);
-    assert.doesNotMatch(html, /<select/, axis);
+    // The tray's family is a menu (Studio v1.1, §5.3.2); the axis itself is never a select.
+    assert.doesNotMatch(
+      html.replace(/<select class="[^"]*studio-family-menu__select"[\s\S]*?<\/select>/g, ''),
+      /<select/,
+      axis,
+    );
     assert.equal((html.match(/role="radiogroup"/g) ?? []).length, 1, axis);
     // One checked, so the browser's one Tab stop is it, and every input of the group shares a name.
     assert.equal((html.match(/checked=""/g) ?? []).length, 1, axis);
@@ -241,7 +242,7 @@ test('a scheme is a split chip on its own light and dark grounds, its name under
   // chip carries its own name under it.
   assert.doesNotMatch(schemes, /studio-readout/);
   assert.match(schemes, /class="studio-choice__label studio-scheme__name">Arctic Aurora</);
-  assert.match(schemes, /placeholder="Find a scheme, like sage or night"/);
+  assert.match(schemes, /placeholder="Search all \d+"/);
   assert.match(schemes, /role="switch" class="studio-toggle" aria-checked="false"/);
   assert.match(schemes, /aria-label="Arctic Aurora, light and dark"/);
   const type = renderToStaticMarkup(
@@ -258,7 +259,7 @@ test('the design languages have a search, a quiet-to-loud count, real geometry, 
   const html = picker('designLanguage', 'neobrutalist');
   assert.match(
     html,
-    /<input id="[^"]+" class="studio-search__input" type="search" placeholder="Find a language, like brutalist"/,
+    /<input id="[^"]+" class="studio-search__input" type="search" placeholder="Search all \d+"/,
   );
   // Quiet to loud is said once, in the panel's line (A P2-4); the picker lists, under All, a run
   // a family, each with its count, and a family view says how many of all it holds.
@@ -274,18 +275,14 @@ test('the design languages have a search, a quiet-to-loud count, real geometry, 
     />,
   );
   assert.deepEqual(
-    [
-      ...all.matchAll(
-        /class="studio-group__name">([A-Za-z ]+?) <span class="studio-group__count">/g,
-      ),
-    ].map(([, name]) => name),
+    [...all.matchAll(/class="studio-group__name">([A-Za-z ]+?)</g)].map(([, name]) => name),
     ['Quiet', 'Product systems', 'Expressive', 'Raw', 'Retro'],
   );
   // A tier is never a tag on the row, where it took the name's room (P1-1): it's the About's,
   // in words an owner reads.
   assert.doesNotMatch(html, /studio-choice__tier/);
   assert.match(
-    picker('designLanguage', 'glassmorphism'),
+    picker('designLanguage', 'glassmorphism', true),
     /<dt>Tier<\/dt><dd>Experimental: held to the same contract as the stable ones<\/dd>/,
   );
   // Quiet first: the glass card with no tokens before the hard-shadowed, heavy-bordered one.
@@ -399,72 +396,13 @@ test("a composition's thumbnail is its package's own drawing, and one with no ./
   }
 });
 
-test("the rail's count is the options that can be picked, by their status, so one counts once it's signed off (S2)", () => {
-  assert.equal(readyCount([{ id: 'a' }, { id: 'b', status: 'ready' }]), 2);
-  assert.equal(
-    readyCount([
-      { id: 'a', status: 'ready' },
-      { id: 'b', status: 'pending' },
-    ]),
-    1,
-  );
-  assert.equal(readyCount([]), 0);
-  // The build's compositions: as many as the contract's status calls ready, whichever they are.
-  const compositions = appearanceCatalog().axes.find((entry) => entry.axis === 'variant')!.options;
-  assert.equal(
-    readyCount(compositions),
-    compositions.filter(({ id }) => compositionStatus(id) !== 'pending').length,
-  );
-});
-
-test('previous and next step through an axis and wrap; a recipe card names what it applies', () => {
-  const options = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-  assert.equal(stepOption(options, 'a', 1), 'b');
-  assert.equal(stepOption(options, 'c', 1), 'a');
-  assert.equal(stepOption(options, 'a', -1), 'c');
-  assert.equal(stepOption(options, 'missing', 1), 'a');
-  assert.equal(stepOption([], 'a', 1), null);
-  const strip = renderToStaticMarkup(
-    <RecipeStrip
-      id="strip"
-      catalog={CATALOG}
-      recipes={[
-        {
-          id: 'night',
-          name: 'Night Reading',
-          description: '',
-          selection: {
-            variant: 'spatial-bento',
-            designLanguage: 'neobrutalist',
-            colorScheme: 'arctic-aurora',
-            typography: 'editorial-serif',
-            displayMode: 'dark',
-          },
-        },
-      ]}
-      onApply={() => {}}
-      onSurprise={() => {}}
-    />,
-  );
-  // Its name starts with what it shows: the recipe, its composition, then its scheme and type.
-  assert.match(
-    strip,
-    />Night Reading<\/span><span class="studio-recipe__meta">Arctic Aurora<span class="studio-recipe__type">, Editorial Serif<\/span><\/span><span class="studio-visually-hidden">, Spatial Bento<\/span>/,
-  );
-  assert.match(strip, /fill="#0b1d28"/, "drawn in the recipe's own scheme and mode");
-  assert.match(
-    strip,
-    />Surprise me<\/span><span class="studio-surprise__hint">a recipe, keeping pinned axes</,
-  );
-});
-
 test("what an option is sits behind its info disclosure, and a value the build doesn't offer shows first with what renders instead", () => {
-  const html = picker('variant', 'editorial-evidence');
+  const html = picker('variant', 'editorial-evidence', true);
   assert.match(
     html,
     /<details class="studio-info" data-axis="variant"><summary class="studio-info__summary"><svg[^>]*>.*?<\/svg><span>About Editorial Evidence<\/span>/,
   );
-  const missing = picker('variant', 'missing-variant');
+  const missing = picker('variant', 'missing-variant', true);
   assert.deepEqual(
     radiosIn(missing)
       .filter(({ checked }) => checked)
@@ -494,6 +432,7 @@ test("a composition's disclosure says what its description says and nothing from
   };
   const html = renderToStaticMarkup(
     <AxisPicker
+      about
       axis="variant"
       catalog={sourced}
       label="variant the site shows"
@@ -506,10 +445,13 @@ test("a composition's disclosure says what its description says and nothing from
   assert.doesNotMatch(html, /Provenance/);
   assert.doesNotMatch(html, /reference board|museum catalogue|First party/);
   // A pack's disclosure keeps its credit.
-  assert.match(picker('colorScheme', 'arctic-aurora'), /<dt>Provenance<\/dt><dd>First party<\/dd>/);
+  assert.match(
+    picker('colorScheme', 'arctic-aurora', true),
+    /<dt>Provenance<\/dt><dd>First party<\/dd>/,
+  );
 });
 
-test('a composition still in progress is listed after the ready ones, off, "In progress", with no drawing and no idiom line, and never a step (A2)', () => {
+test('a composition still in progress is listed after the ready ones, off, "In progress", with no drawing and no idiom line (A2)', () => {
   const variant = CATALOG.axes.find((entry) => entry.axis === 'variant')!;
   const withPending: AppearanceCatalog = {
     axes: CATALOG.axes.map((entry) =>
@@ -531,6 +473,7 @@ test('a composition still in progress is listed after the ready ones, off, "In p
   const render = (value: string) =>
     renderToStaticMarkup(
       <AxisPicker
+        about
         axis="variant"
         catalog={withPending}
         label="variant the site shows"
@@ -552,7 +495,7 @@ test('a composition still in progress is listed after the ready ones, off, "In p
     'singular',
   ]);
   assert.match(html, /<details class="studio-later"><summary class="studio-later__summary">/);
-  assert.match(html, /In progress <span class="studio-group__count">5<\/span>/);
+  assert.match(html, /In progress/);
   // The disclosure, and Compare where the owner may compare, follow the radio group, never sit
   // in it: its checked radio stays its one Tab stop.
   const comparing = renderToStaticMarkup(
@@ -586,17 +529,12 @@ test('a composition still in progress is listed after the ready ones, off, "In p
   assert.match(heldInput, /checked=""/);
   // Checked, it's in the group, its Tab stop, never behind the disclosure, which holds the rest.
   assert.match(groupOf(held), /data-option="shell"/);
-  assert.match(held, /In progress <span class="studio-group__count">4<\/span>/);
+  assert.match(held, /In progress/);
   assert.match(
     held,
     /In progress: its lane hasn&#x27;t signed it off, so it can&#x27;t be picked yet\./,
   );
   assert.doesNotMatch(held, /Replace this/);
-  // Previous and next go round the ready ones only, from it too.
-  const options = withPending.axes[0]!.options;
-  assert.equal(stepOption(options, 'spatial-bento', 1), 'editorial-evidence');
-  assert.equal(stepOption(options, 'editorial-evidence', -1), 'spatial-bento');
-  assert.equal(stepOption(options, 'shell', 1), 'editorial-evidence');
 });
 
 test('a composition still in progress is a compact card, its name and "In progress", with no empty drawing plate (A2)', () => {
@@ -652,14 +590,13 @@ test("the typography picker shows each web-font pack as its two stills and the s
       unoffered={() => null}
     />,
   );
-  // The style chips open on the current pack's style: Swiss Grotesque is a sans.
-  assert.match(markup, /aria-label="Type styles"/);
-  assert.match(markup, /aria-pressed="true">Sans<span class="studio-family__count">\d+</);
-  assert.match(
-    markup,
-    /class="studio-group__name">Web fonts <span class="studio-group__count">\d+</,
-  );
-  assert.match(markup, /class="studio-group__name">On every device </);
+  // The style chips open on All (v1.1 G2), Swiss Grotesque's Sans among them, unpressed.
+  assert.match(markup, /<span class="studio-visually-hidden">Type styles<\/span>/);
+  assert.match(markup, new RegExp(`<option value="${ALL}" selected="">All families</option>`));
+  assert.match(markup, /<option value="[^"]+">Sans</);
+  // Two runs, each named, with no count (Studio v1.1, G6).
+  assert.match(markup, /class="studio-group__name">Web fonts</);
+  assert.match(markup, /class="studio-group__name">On every device</);
   const shot = catalog.axes
     .find((entry) => entry.axis === 'typography')!
     .options.filter((each) => each.specimen?.kind === 'type' && each.specimen.stills);
@@ -682,7 +619,7 @@ test("the typography picker shows each web-font pack as its two stills and the s
         unoffered={() => null}
       />,
     );
-    assert.match(all, /aria-pressed="true">All</);
+    assert.match(all, new RegExp(`<option value="${ALL}" selected="">All families</option>`));
     assert.equal((all.match(/loading="eager"/g) ?? []).length, 8);
     assert.equal((all.match(/loading="lazy"/g) ?? []).length, 10);
   }
@@ -742,11 +679,12 @@ test("a self-hosted pack the build has no stills for, as a third party's, shows 
   assert.match(row, /class="studio-type__meta" aria-hidden="true">Shown in its fallback faces</);
   assert.match(
     markup,
-    /Web fonts, 40 KB, which the preview loads once you choose it\. Shown in its fallback faces: Studio shows no picture of it\./,
+    // A tray leaves the download size to About's Performance (Studio v1.1, G6).
+    /Web fonts, which the preview loads once you choose it\. Shown in its fallback faces: Studio shows no picture of it\./,
   );
 });
 
-test('the schemes run by character under All, Earthy, Neutral and Vivid, each with its count, the generated ones last, an Accessible scheme tagged (ruling Q2)', () => {
+test('the schemes run by character under All families, Earthy, Neutral and Vivid, the generated ones last, and the menu opens on All (ruling Q2, G2)', () => {
   const catalog = appearanceCatalog();
   const all = renderToStaticMarkup(
     <AxisPicker
@@ -758,21 +696,14 @@ test('the schemes run by character under All, Earthy, Neutral and Vivid, each wi
       unoffered={() => null}
     />,
   );
-  const heads = [
-    ...all.matchAll(
-      /class="studio-group__name">([A-Za-z]+) <span class="studio-group__count">(\d+)</g,
-    ),
-  ].map(([, name, count]) => `${name} ${count}`);
-  assert.deepEqual(
-    heads.map((head) => head.split(' ')[0]),
-    ['Earthy', 'Neutral', 'Vivid', 'Generated'],
+  // A tray names each run, with no count or tag (Studio v1.1, G6).
+  const heads = [...all.matchAll(/class="studio-group__name">([A-Za-z]+)</g)].map(
+    ([, name]) => name,
   );
+  assert.deepEqual(heads, ['Earthy', 'Neutral', 'Vivid', 'Generated']);
+  // Every scheme the build offers is listed once.
   const options = catalog.axes.find((entry) => entry.axis === 'colorScheme')!.options;
-  // Every scheme the build offers is in one run or another, once.
-  const total = heads.reduce((sum, head) => sum + Number(head.split(' ')[1]), 0);
-  assert.equal(total, options.length);
-  assert.match(all, /class="studio-scheme__tag">Accessible</);
-  // The chips count each character, and open on the current one's.
+  for (const option of options) assert.ok(all.includes(`data-option="${option.id}"`), option.id);
   const warm = renderToStaticMarkup(
     <AxisPicker
       axis="colorScheme"
@@ -783,8 +714,8 @@ test('the schemes run by character under All, Earthy, Neutral and Vivid, each wi
       unoffered={() => null}
     />,
   );
-  assert.match(warm, /aria-pressed="true">Earthy<span class="studio-family__count">\d+</);
-  assert.match(warm, /<div class="studio-listhead"><span>Earthy<\/span>/);
+  assert.match(warm, new RegExp(`<option value="${ALL}" selected="">All families</option>`));
+  assert.match(warm, /<option value="earthy">Earthy</);
 });
 
 test("under a family chip that isn't its own, the checked composition leads the view, in the group, so it stays the Tab stop and an arrow steps from it (M1)", () => {
@@ -823,14 +754,39 @@ test("under a family chip that isn't its own, the checked composition leads the 
   assert.ok(!all.behind.includes(pending));
 });
 
-test("a chip row fades only at an end with more past it, so a chip at an end that shows whole keeps its ring whole (the Studio quality cells' focus perimeter)", () => {
-  // Owner's composition chips at 1440x900: All 10 to Surface 3 in a 319px row, 319.5px wide.
-  assert.equal(scrollEdges(0, 319, 319), 'none');
-  assert.equal(scrollEdges(0, 319, 319.4), 'none');
-  assert.equal(scrollEdges(0, 319, 400), 'end');
-  assert.equal(scrollEdges(40, 319, 400), 'both');
-  assert.equal(scrollEdges(81, 319, 400), 'start');
-  // A right-to-left row scrolls by negative offsets.
-  assert.equal(scrollEdges(-81, 319, 400), 'start');
-  assert.equal(scrollEdges(-40, 319, 400), 'both');
+test('every picker opens on All, whatever the current option and however many are ready (G2)', () => {
+  const catalog = appearanceCatalog();
+  for (const [axis, value] of [
+    ['variant', 'editorial-evidence'], // 16 ready, past the old 8
+    ['colorScheme', 'warm-parchment'], // Earthy
+    ['typography', 'humanist-ui'], // Sans
+    ['designLanguage', 'platform-neutral'], // Quiet
+  ] as const) {
+    const html = renderToStaticMarkup(
+      <AxisPicker
+        axis={axis}
+        catalog={catalog}
+        label={axis}
+        value={value}
+        onChange={() => {}}
+        unoffered={() => null}
+      />,
+    );
+    assert.match(
+      html,
+      new RegExp(`<option value="${ALL}" selected="">All families</option>`),
+      `${axis} opens on All`,
+    );
+  }
+});
+
+test('AxisPicker draws one presentation: names and drawings, the family a menu, a search on every option axis', () => {
+  // The tray's (Studio v1.1, §5.3.2), with no presentation to pick: the rail's is gone.
+  const schemes = picker('colorScheme', 'arctic-aurora');
+  assert.match(schemes, /placeholder="Search all \d+"/);
+  assert.match(schemes, /class="studio-choice__label studio-scheme__name">Arctic Aurora</);
+  for (const axis of ['typography', 'designLanguage'] as const) {
+    const first = CATALOG.axes.find((entry) => entry.axis === axis)!.options[0]!.id;
+    assert.match(picker(axis, first), /placeholder="Search all \d+"/, axis);
+  }
 });

@@ -30,6 +30,12 @@ export interface SignOutState {
   readonly failed: boolean;
   /** The keep-or-discard question is open. */
   readonly asking: boolean;
+  /**
+   * What the question is about (Studio v1.1's autosave): a Look change that didn't save, which
+   * signing out loses, and whether this browser holds unsaved text too. Absent, the text alone.
+   */
+  readonly look?: boolean;
+  readonly text?: boolean;
 }
 
 export const SIGN_OUT_IDLE: SignOutState = Object.freeze({
@@ -99,26 +105,54 @@ export function SignOut({
         aria-labelledby="studio-sign-out-heading"
         onClose={onCancel}
       >
-        <h2 id="studio-sign-out-heading">Keep your unsaved changes?</h2>
-        <p>
-          This browser holds changes you haven&apos;t saved to the draft. Keep them here for when
-          you sign in again, or discard them, as you should on a shared computer.
-        </p>
-        <div className="studio-dialog__actions">
-          <button type="button" className="studio-button" onClick={() => onChoose(true)}>
-            Keep them and sign out
-          </button>
-          <button
-            type="button"
-            className="studio-button studio-button--quiet"
-            onClick={() => onChoose(false)}
-          >
-            Discard them and sign out
-          </button>
-          <button type="button" className="studio-button studio-button--quiet" onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
+        {state.look && !state.text ? (
+          <>
+            <h2 id="studio-sign-out-heading">Sign out without your Look change?</h2>
+            <p>Your last Look change isn&apos;t saved to the draft, and signing out loses it.</p>
+            <div className="studio-dialog__actions">
+              <button type="button" className="studio-button" onClick={() => onChoose(true)}>
+                Sign out anyway
+              </button>
+              <button
+                type="button"
+                className="studio-button studio-button--quiet"
+                onClick={onCancel}
+              >
+                Cancel
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 id="studio-sign-out-heading">Keep your unsaved changes?</h2>
+            <p>
+              This browser holds changes you haven&apos;t saved to the draft. Keep them here for
+              when you sign in again, or discard them, as you should on a shared computer.
+              {state.look
+                ? ' Your last Look change isn\u2019t saved either, and signing out loses it.'
+                : ''}
+            </p>
+            <div className="studio-dialog__actions">
+              <button type="button" className="studio-button" onClick={() => onChoose(true)}>
+                Keep them and sign out
+              </button>
+              <button
+                type="button"
+                className="studio-button studio-button--quiet"
+                onClick={() => onChoose(false)}
+              >
+                Discard them and sign out
+              </button>
+              <button
+                type="button"
+                className="studio-button studio-button--quiet"
+                onClick={onCancel}
+              >
+                Cancel
+              </button>
+            </div>
+          </>
+        )}
       </dialog>
     </>
   );

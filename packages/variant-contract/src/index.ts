@@ -32,6 +32,15 @@ export {
 } from './status';
 export { BUDGET_KINDS, BudgetsSchema, type BudgetKind, type Budgets } from './budgets';
 export {
+  FIELD_ATTRIBUTE,
+  fieldAddress,
+  ITEM_ATTRIBUTE,
+  MAX_ADDRESS,
+  parseFieldAddress,
+  RECORD_ROOTS,
+  type AddressSegment,
+} from './field-address';
+export {
   COMPOSITION_SETTABLE,
   COMPOSITION_SETTABLE_RULE,
   compositionSettableProblem,

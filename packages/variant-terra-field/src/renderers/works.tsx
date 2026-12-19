@@ -1,9 +1,9 @@
+import type { ReactNode } from 'react';
 import type { Work } from '@portfolio/schema';
 import {
   DateText,
   formatFigure,
   formatMinutes,
-  formatNames,
   Heading,
   hrefFor,
   MediaFigure,
@@ -19,7 +19,8 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import { chromeIds, idOf, MEDIUM_WORDS, said, workHref, worksForm } from '../model';
-import { Line, linkText, Links, Out, Words } from '../parts';
+import { fieldMark, itemMark, Mark, MarkedList, type MarkInput } from '@portfolio/kit';
+import { Fields, Line, linkMarks, linkText, Links, marked, Out, Words } from '../parts';
 import type { Env } from './env';
 
 // Works, by medium (brief §5.5): every work in a mixed section takes the
@@ -37,9 +38,13 @@ const titleHref = (work: Work, ctx: RenderContext) =>
   workHref(work, ctx.input) ?? (work.url ? hrefFor(work.url, ctx.input) : undefined);
 
 /** The work's links: its own, then its audio or video. */
-function workLinks(work: Work) {
+function workLinks(work: Work, input: MarkInput) {
   return [
-    ...(work.links ?? []).map((link) => ({ url: link.url, text: linkText(link) })),
+    ...(work.links ?? []).map((link, index) => ({
+      url: link.url,
+      text: linkText(link),
+      marks: linkMarks(input, link, ['works', work.id, 'links', index]),
+    })),
     ...(work.audioUrl ? [{ url: work.audioUrl, text: 'Listen' }] : []),
     ...(work.videoUrl ? [{ url: work.videoUrl, text: 'Watch' }] : []),
   ];
@@ -111,10 +116,19 @@ function BackReference({
     <p
       className="tf-backref tf-compact"
       id={recordAnchor(section, work, ctx.input)}
+      {...itemMark(ctx.input, 'works', work.id)}
       lang={work.lang}
     >
       <Words lang={ctx.uiLang}>The signature work, in the opening:</Words>{' '}
-      {href ? <a href={href}>{work.title}</a> : work.title}
+      {href ? (
+        <a href={href} {...fieldMark(ctx.input, 'works', work.id, 'title')}>
+          {work.title}
+        </a>
+      ) : (
+        <Mark input={ctx.input} at={['works', work.id, 'title']}>
+          {work.title}
+        </Mark>
+      )}
     </p>
   );
 }
@@ -134,33 +148,65 @@ function Entry({
   const href = titleHref(work, ctx);
   const routed = workHref(work, input);
   const standfirst = work.excerpt ?? (cover ? undefined : work.description);
-  const facts: [string, string][] = [
-    ...(said(work.role) ? ([['Role', work.role]] as [string, string][]) : []),
-    ...(said(work.organization) ? ([['With', work.organization]] as [string, string][]) : []),
-    ...(work.tools?.length ? ([['Tools', work.tools.join(', ')]] as [string, string][]) : []),
+  const facts: [string, ReactNode][] = [
+    ...(said(work.role)
+      ? ([['Role', marked(input, work.role, 'works', work.id, 'role')]] as [string, ReactNode][])
+      : []),
+    ...(said(work.organization)
+      ? ([['With', marked(input, work.organization, 'works', work.id, 'organization')]] as [
+          string,
+          ReactNode,
+        ][])
+      : []),
+    ...(work.tools?.length
+      ? ([
+          [
+            'Tools',
+            <Fields
+              key="t"
+              input={input}
+              blanks
+              parts={work.tools.map((tool, index) => [tool, ['works', work.id, 'tools', index]])}
+            />,
+          ],
+        ] as [string, ReactNode][])
+      : []),
   ];
   return (
     <article
       className="tf-entry"
       id={recordAnchor(section, work, input)}
+      {...itemMark(input, 'works', work.id)}
       lang={work.lang}
       data-lead={cover ? 'media' : present(standfirst) ? 'words' : 'none'}
     >
       <div className="tf-entry__text">
         <Kicker work={work} ctx={ctx} />
-        <Heading level={ctx.itemLevel} className="tf-headline tf-entry__title">
+        <Heading
+          level={ctx.itemLevel}
+          className="tf-headline tf-entry__title"
+          field={fieldMark(ctx.input, 'works', work.id, 'title')}
+        >
           {href ? <a href={href}>{work.title}</a> : work.title}
         </Heading>
         {present(work.summary) ? (
-          <RichText source={work.summary} className="tf-entry__sum" input={input} />
+          <RichText
+            source={work.summary}
+            field={fieldMark(input, 'works', work.id, 'summary')}
+            className="tf-entry__sum"
+            input={input}
+          />
         ) : null}
         {work.highlights?.length ? (
           <ul className="tf-ruled tf-compact" role="list">
             {work.highlights
-              .filter(present)
+              .map((item, which) => ({ item, which }))
+              .filter(({ item }) => present(item))
               .slice(0, 3)
-              .map((item, index) => (
-                <li key={index}>{item}</li>
+              .map(({ item, which }, index) => (
+                <li key={index} {...fieldMark(input, 'works', work.id, 'highlights', which)}>
+                  {item}
+                </li>
               ))}
           </ul>
         ) : null}
@@ -183,7 +229,7 @@ function Entry({
             </a>
           ) : null}
           <Links
-            links={workLinks(work).filter((link) => hrefFor(link.url, input) !== href)}
+            links={workLinks(work, input).filter((link) => hrefFor(link.url, input) !== href)}
             input={input}
           />
         </div>
@@ -194,7 +240,17 @@ function Entry({
         </div>
       ) : present(standfirst) ? (
         <blockquote className="tf-entry__lead tf-standfirst">
-          <RichText source={standfirst} className="tf-quote" input={input} />
+          <RichText
+            source={standfirst}
+            className="tf-quote"
+            input={input}
+            field={fieldMark(
+              input,
+              'works',
+              work.id,
+              work.excerpt !== undefined ? 'excerpt' : 'description',
+            )}
+          />
         </blockquote>
       ) : null}
     </article>
@@ -243,7 +299,12 @@ function Episodes({ section, ctx }: { section: SectionOf<'works'>; ctx: RenderCo
         const href = titleHref(work, ctx);
         const listen = work.audioUrl ?? work.videoUrl;
         return (
-          <li key={work.id} id={recordAnchor(section, work, input)} lang={work.lang}>
+          <li
+            key={work.id}
+            id={recordAnchor(section, work, input)}
+            {...itemMark(input, 'works', work.id)}
+            lang={work.lang}
+          >
             <p className="tf-log__no tf-title tf-num">
               {work.number !== undefined ? (
                 <>
@@ -252,21 +313,39 @@ function Episodes({ section, ctx }: { section: SectionOf<'works'>; ctx: RenderCo
               ) : null}
             </p>
             <div className="tf-log__main">
-              <Heading level={ctx.itemLevel} className="tf-title tf-log__title">
+              <Heading
+                level={ctx.itemLevel}
+                className="tf-title tf-log__title"
+                field={fieldMark(ctx.input, 'works', work.id, 'title')}
+              >
                 {href ? <Out href={href}>{work.title}</Out> : work.title}
               </Heading>
               {present(work.description) ? (
                 <RichText
                   source={work.description}
+                  field={fieldMark(input, 'works', work.id, 'description')}
                   className="tf-compact tf-second"
                   input={input}
                 />
               ) : present(work.summary) ? (
-                <RichText source={work.summary} className="tf-compact tf-second" input={input} />
+                <RichText
+                  source={work.summary}
+                  field={fieldMark(input, 'works', work.id, 'summary')}
+                  className="tf-compact tf-second"
+                  input={input}
+                />
               ) : null}
               {work.guests?.length ? (
                 <p className="tf-compact tf-muted">
-                  <Words lang={ctx.uiLang}>With</Words> {formatNames(work.guests, ctx)}
+                  <Words lang={ctx.uiLang}>With</Words>{' '}
+                  <MarkedList
+                    input={input}
+                    ctx={ctx}
+                    names={work.guests.map((guest, index) => ({
+                      text: guest,
+                      at: ['works', work.id, 'guests', index],
+                    }))}
+                  />
                 </p>
               ) : null}
             </div>
@@ -306,13 +385,18 @@ function Gallery({ section, ctx }: { section: SectionOf<'works'>; ctx: RenderCon
             key={work.id}
             className="tf-gallery"
             id={recordAnchor(section, work, input)}
+            {...itemMark(input, 'works', work.id)}
             role="group"
             aria-label={work.title}
             lang={work.lang}
             data-count={Math.min(frames.length, 4)}
           >
             {titled ? (
-              <Heading level={ctx.itemLevel} className="tf-title tf-gallery__title">
+              <Heading
+                level={ctx.itemLevel}
+                className="tf-title tf-gallery__title"
+                field={fieldMark(ctx.input, 'works', work.id, 'title')}
+              >
                 {titleHref(work, ctx) ? (
                   <Out href={titleHref(work, ctx)!}>{work.title}</Out>
                 ) : (
@@ -378,6 +462,7 @@ function Sleeve({ section, ctx }: { section: SectionOf<'works'>; ctx: RenderCont
             key={work.id}
             className="tf-sleeve"
             id={recordAnchor(section, work, input)}
+            {...itemMark(input, 'works', work.id)}
             lang={work.lang}
             data-cover={cover ? undefined : 'none'}
           >
@@ -392,23 +477,42 @@ function Sleeve({ section, ctx }: { section: SectionOf<'works'>; ctx: RenderCont
               </div>
             ) : null}
             <div className="tf-sleeve__text">
-              <Heading level={ctx.itemLevel} className="tf-headline">
+              <Heading
+                level={ctx.itemLevel}
+                className="tf-headline"
+                field={fieldMark(ctx.input, 'works', work.id, 'title')}
+              >
                 {href ? <Out href={href}>{work.title}</Out> : work.title}
               </Heading>
               <Line
                 className="tf-compact tf-second"
-                parts={[work.artist, work.label, <When key="w" work={work} ctx={ctx} />, work.role]}
+                parts={[
+                  marked(input, work.artist, 'works', work.id, 'artist'),
+                  marked(input, work.label, 'works', work.id, 'label'),
+                  <When key="w" work={work} ctx={ctx} />,
+                  marked(input, work.role, 'works', work.id, 'role'),
+                ]}
               />
               {present(work.description) ? (
-                <RichText source={work.description} className="tf-sleeve__desc" input={input} />
+                <RichText
+                  source={work.description}
+                  field={fieldMark(input, 'works', work.id, 'description')}
+                  className="tf-sleeve__desc"
+                  input={input}
+                />
               ) : present(work.summary) ? (
-                <RichText source={work.summary} className="tf-sleeve__desc" input={input} />
+                <RichText
+                  source={work.summary}
+                  field={fieldMark(input, 'works', work.id, 'summary')}
+                  className="tf-sleeve__desc"
+                  input={input}
+                />
               ) : null}
               {tracks.length > 0 ? (
                 <ol className="tf-tracks tf-ruled tf-compact">
                   {tracks.map((track, index) => (
-                    <li key={index}>
-                      <span>
+                    <li key={index} {...itemMark(input, 'works', work.id, 'tracks', index)}>
+                      <span {...fieldMark(input, 'works', work.id, 'tracks', index, 'title')}>
                         {track.url ? (
                           <Out href={hrefFor(track.url, input)}>{track.title}</Out>
                         ) : (
@@ -423,7 +527,7 @@ function Sleeve({ section, ctx }: { section: SectionOf<'works'>; ctx: RenderCont
                 </ol>
               ) : null}
               <Links
-                links={workLinks(work).filter((link) => hrefFor(link.url, input) !== href)}
+                links={workLinks(work, input).filter((link) => hrefFor(link.url, input) !== href)}
                 input={input}
               />
             </div>
@@ -447,6 +551,7 @@ function Essays({ section, ctx }: { section: SectionOf<'works'>; ctx: RenderCont
             key={work.id}
             className="tf-essay"
             id={recordAnchor(section, work, input)}
+            {...itemMark(input, 'works', work.id)}
             lang={work.lang}
           >
             <p className="tf-label tf-muted">
@@ -460,19 +565,38 @@ function Essays({ section, ctx }: { section: SectionOf<'works'>; ctx: RenderCont
                 </>
               ) : null}
             </p>
-            <Heading level={ctx.itemLevel} className="tf-title tf-essay__title">
+            <Heading
+              level={ctx.itemLevel}
+              className="tf-title tf-essay__title"
+              field={fieldMark(ctx.input, 'works', work.id, 'title')}
+            >
               {href ? <Out href={href}>{work.title}</Out> : work.title}
             </Heading>
             {present(work.excerpt) ? (
               <blockquote className="tf-essay__pull">
-                <RichText source={work.excerpt} className="tf-quote" input={input} />
+                <RichText
+                  source={work.excerpt}
+                  field={fieldMark(input, 'works', work.id, 'excerpt')}
+                  className="tf-quote"
+                  input={input}
+                />
               </blockquote>
             ) : null}
             {present(work.summary) ? (
-              <RichText source={work.summary} className="tf-compact tf-second" input={input} />
+              <RichText
+                source={work.summary}
+                field={fieldMark(input, 'works', work.id, 'summary')}
+                className="tf-compact tf-second"
+                input={input}
+              />
             ) : null}
             {said(work.publication) ? (
-              <p className="tf-compact tf-muted">{work.publication}</p>
+              <p
+                className="tf-compact tf-muted"
+                {...fieldMark(input, 'works', work.id, 'publication')}
+              >
+                {work.publication}
+              </p>
             ) : null}
           </article>
         );

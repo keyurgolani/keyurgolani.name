@@ -2,6 +2,7 @@
 
 import type { MouseEvent, ReactNode } from 'react';
 import { useBoundary } from '@portfolio/appearance/react';
+import { markProps } from '@portfolio/kit/studio-marks';
 import { land, placeOf } from './reveal';
 
 // A link in the plan when the Index dialog shows it (redesign, stream C).
@@ -16,11 +17,14 @@ export function PlanLink({
   href,
   className,
   lang,
+  field = null,
   children,
 }: {
   readonly href: string;
   readonly className?: string;
   readonly lang?: string;
+  /** Its text's field address in a preview render (Studio's click to edit); null in a public one. */
+  readonly field?: string | null;
   readonly children: ReactNode;
 }) {
   const { plate } = useBoundary();
@@ -48,7 +52,13 @@ export function PlanLink({
     dialog.close();
   };
   return (
-    <a href={href} className={className} lang={lang} onClick={plate ? undefined : follow}>
+    <a
+      href={href}
+      className={className}
+      lang={lang}
+      onClick={plate ? undefined : follow}
+      {...markProps(field)}
+    >
       {children}
     </a>
   );

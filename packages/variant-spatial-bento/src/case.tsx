@@ -1,10 +1,11 @@
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import type { Evidence } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   anchorSection,
   evidenceByIds,
   footerOutline,
-  formatNames,
   MediaFigure,
   PeriodText,
   present,
@@ -23,7 +24,7 @@ import { AwardFigure, captionable, ChangeFigure } from './case-figures';
 import { changeIn } from './figures';
 import { FooterTile, uiLangOf } from './chrome';
 import { overviewOf, overviewPlane, showcaseOrder, type Overview } from './model';
-import { Button, linkWords, placed } from './parts';
+import { Button, linkMarks, linkWords, placed } from './parts';
 import { Plane } from './plane';
 import { EvidenceItems } from './renderers/evidence';
 import { SECTIONS } from './home';
@@ -169,12 +170,16 @@ function PartBody({
   study,
   ctx,
   figures,
+  workId,
 }: {
   part: CaseStudyPart;
   study: Study;
   ctx: RenderContext;
   figures: Drawn;
+  workId: string;
 }): ReactNode {
+  const own = (...at: AddressSegment[]) =>
+    fieldMark(ctx.input, 'works', workId, 'caseStudy', ...at);
   if (part.key === 'decisions') {
     return (
       <table className="sb-table">
@@ -189,18 +194,33 @@ function PartBody({
         </thead>
         <tbody>
           {(study.decisions ?? []).map((decision, index) => (
-            <tr key={index}>
+            <tr
+              key={index}
+              {...itemMark(ctx.input, 'works', workId, 'caseStudy', 'decisions', index)}
+            >
               <td data-label={DECISION_HEADS[0]}>
-                <RichText source={decision.decision} input={ctx.input} />
+                <RichText
+                  source={decision.decision}
+                  input={ctx.input}
+                  field={own('decisions', index, 'decision')}
+                />
               </td>
               <td data-label={present(decision.rationale) ? DECISION_HEADS[1] : undefined}>
                 {present(decision.rationale) ? (
-                  <RichText source={decision.rationale} input={ctx.input} />
+                  <RichText
+                    source={decision.rationale}
+                    input={ctx.input}
+                    field={own('decisions', index, 'rationale')}
+                  />
                 ) : null}
               </td>
               <td data-label={present(decision.alternatives) ? DECISION_HEADS[2] : undefined}>
                 {present(decision.alternatives) ? (
-                  <RichText source={decision.alternatives} input={ctx.input} />
+                  <RichText
+                    source={decision.alternatives}
+                    input={ctx.input}
+                    field={own('decisions', index, 'alternatives')}
+                  />
                 ) : null}
               </td>
             </tr>
@@ -213,7 +233,12 @@ function PartBody({
     return (
       <>
         {present(study.evidence) ? (
-          <RichText source={study.evidence} input={ctx.input} className="sb-prose" />
+          <RichText
+            source={study.evidence}
+            input={ctx.input}
+            className="sb-prose"
+            field={own('evidence')}
+          />
         ) : null}
         <EvidenceItems entries={figures.records} ctx={ctx} figures={figures.evidence} />
       </>
@@ -221,7 +246,7 @@ function PartBody({
   }
   const text = study[part.key];
   return typeof text === 'string' && present(text) ? (
-    <RichText source={text} input={ctx.input} className="sb-prose" />
+    <RichText source={text} input={ctx.input} className="sb-prose" field={own(part.key)} />
   ) : null;
 }
 
@@ -232,6 +257,8 @@ export const DECISION_HEADS = ['The call', 'Why', 'What else was on the table'] 
 interface FactTile {
   readonly label: string;
   readonly value: ReactNode;
+  /** The value's field marks, in a preview render. */
+  readonly marks?: Readonly<Record<string, string>>;
   readonly more?: ReactNode;
 }
 
@@ -244,17 +271,38 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
   const cover = placed(work.cover ?? work.media?.[0], ctx);
   // The facts as tiles (E3): who the owner was in it and for whom; when, and what it's made with.
   const period = work.period ? <PeriodText period={work.period} ctx={ctx} /> : undefined;
-  const tools = work.tools?.length ? formatNames(work.tools, ctx) : undefined;
+  const tools = work.tools?.length ? (
+    <MarkedList
+      input={input}
+      ctx={ctx}
+      names={work.tools.map((text, index) => ({ text, at: ['works', work.id, 'tools', index] }))}
+    />
+  ) : undefined;
+  const own = (...at: AddressSegment[]) => fieldMark(input, 'works', work.id, ...at);
   const candidates: (FactTile | null)[] = [
     present(work.role)
       ? {
           // "Role", since "My part" is the case's own stop about it.
           label: 'Role',
           value: work.role,
-          ...(present(work.organization) ? { more: `For ${work.organization}` } : {}),
+          marks: own('role'),
+          ...(present(work.organization)
+            ? {
+                more: input.marks ? (
+                  <>
+                    {'For '}
+                    <Mark input={input} at={['works', work.id, 'organization']}>
+                      {work.organization}
+                    </Mark>
+                  </>
+                ) : (
+                  `For ${work.organization}`
+                ),
+              }
+            : {}),
         }
       : present(work.organization)
-        ? { label: 'For', value: work.organization }
+        ? { label: 'For', value: work.organization, marks: own('organization') }
         : null,
     period !== undefined
       ? {
@@ -290,15 +338,33 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
               Back to the field
             </a>
             {outline.previous ? (
-              <a className="sb-case__step" href={outline.previous.href}>
+              <a
+                className="sb-case__step"
+                href={outline.previous.href}
+                {...itemMark(input, 'works', outline.previous.id)}
+              >
                 <span className="sb-label">Previous</span>
-                <span lang={outline.previous.lang}>{outline.previous.title}</span>
+                <span
+                  lang={outline.previous.lang}
+                  {...fieldMark(input, 'works', outline.previous.id, 'title')}
+                >
+                  {outline.previous.title}
+                </span>
               </a>
             ) : null}
             {outline.next ? (
-              <a className="sb-case__step" href={outline.next.href}>
+              <a
+                className="sb-case__step"
+                href={outline.next.href}
+                {...itemMark(input, 'works', outline.next.id)}
+              >
                 <span className="sb-label">Next</span>
-                <span lang={outline.next.lang}>{outline.next.title}</span>
+                <span
+                  lang={outline.next.lang}
+                  {...fieldMark(input, 'works', outline.next.id, 'title')}
+                >
+                  {outline.next.title}
+                </span>
               </a>
             ) : null}
             {/* Rendered once CaseFocus listens for Escape: the server sends none of its words. */}
@@ -307,22 +373,42 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           <header className="sb-case__head">
             <div className="sb-tile sb-tile--large sb-case__title">
               <CaseFocus target={`${input.ids.prefix}sb--case-title`} back={backId} />
-              <h1 className="sb-case__name" id={`${input.ids.prefix}sb--case-title`} tabIndex={-1}>
+              <h1
+                className="sb-case__name"
+                id={`${input.ids.prefix}sb--case-title`}
+                tabIndex={-1}
+                {...own('title')}
+              >
                 {work.title}
               </h1>
               {present(work.summary) ? (
-                <RichText source={work.summary} input={input} className="sb-case__lede" />
+                <RichText
+                  source={work.summary}
+                  input={input}
+                  className="sb-case__lede"
+                  field={own('summary')}
+                />
               ) : null}
               {primary ? (
                 <ul className="sb-hero__actions" role="list">
-                  <li>
-                    <Button url={primary.url} ctx={ctx} tone="strong">
+                  <li {...itemMark(input, 'works', work.id, 'links', 0)}>
+                    <Button
+                      url={primary.url}
+                      ctx={ctx}
+                      tone="strong"
+                      marks={linkMarks(input, primary, ['works', work.id, 'links', 0])}
+                    >
                       {linkWords(primary)}
                     </Button>
                   </li>
                   {rest.map((link, index) => (
-                    <li key={index}>
-                      <Button url={link.url} ctx={ctx} tone="ghost">
+                    <li key={index} {...itemMark(input, 'works', work.id, 'links', index + 1)}>
+                      <Button
+                        url={link.url}
+                        ctx={ctx}
+                        tone="ghost"
+                        marks={linkMarks(input, link, ['works', work.id, 'links', index + 1])}
+                      >
                         {linkWords(link)}
                       </Button>
                     </li>
@@ -337,7 +423,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     <dt className="sb-label" lang={uiLang}>
                       {fact.label}
                     </dt>
-                    <dd className="sb-fact__value" lang={work.lang}>
+                    <dd className="sb-fact__value" lang={work.lang} {...fact.marks}>
                       {fact.value}
                     </dd>
                     {fact.more !== undefined ? (
@@ -353,9 +439,15 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                       What it did
                     </p>
                     <ul className="sb-checks" role="list" lang={work.lang}>
-                      {work.highlights.filter(present).map((highlight) => (
-                        <li key={highlight}>{highlight}</li>
-                      ))}
+                      {work.highlights.flatMap((highlight, index) =>
+                        present(highlight)
+                          ? [
+                              <li key={highlight} {...own('highlights', index)}>
+                                {highlight}
+                              </li>,
+                            ]
+                          : [],
+                      )}
                     </ul>
                   </div>
                 ) : null}
@@ -376,7 +468,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             {present(work.description) && aside ? (
               // The opening words, and beside them on the parts' two tracks what others said of the work and gave it.
               <div className="sb-sheet__parts">
-                <RichText source={work.description} input={input} className="sb-prose" />
+                <RichText
+                  source={work.description}
+                  input={input}
+                  className="sb-prose"
+                  field={own('description')}
+                />
                 <EvidenceItems
                   entries={figures.quote ? [figures.quote] : []}
                   ctx={parts}
@@ -390,6 +487,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 source={work.description}
                 input={input}
                 className="sb-prose sb-sheet__about"
+                field={own('description')}
               />
             ) : null}
             <div className="sb-sheet__parts">
@@ -408,7 +506,13 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                       <h2 className="sb-title" lang={uiLang}>
                         {STOPS[part.key]}
                       </h2>
-                      <PartBody part={part} study={study} ctx={parts} figures={figures} />
+                      <PartBody
+                        part={part}
+                        study={study}
+                        ctx={parts}
+                        figures={figures}
+                        workId={work.id}
+                      />
                     </section>
                     {part.key === 'outcomes' && figures.outcomes ? (
                       // What it changed's figure, a stop of its own in the next track: beside it,
@@ -427,11 +531,19 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
               })}
             </div>
             {outline.next ? (
-              <a className="sb-sheet__next" href={outline.next.href}>
+              <a
+                className="sb-sheet__next"
+                href={outline.next.href}
+                {...itemMark(input, 'works', outline.next.id)}
+              >
                 <span className="sb-label" lang={uiLang}>
                   Next
                 </span>
-                <span className="sb-case__next-title" lang={outline.next.lang}>
+                <span
+                  className="sb-case__next-title"
+                  lang={outline.next.lang}
+                  {...fieldMark(input, 'works', outline.next.id, 'title')}
+                >
                   {outline.next.title}
                 </span>
               </a>
@@ -444,15 +556,27 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   <span className="sb-case__next-title">Back to the field</span>
                 </a>
                 {other ? (
-                  <div className="sb-sheet__other" lang={other.work.lang}>
+                  <div
+                    className="sb-sheet__other"
+                    lang={other.work.lang}
+                    {...itemMark(input, 'works', other.work.id)}
+                  >
                     <p className="sb-label" lang={uiLang}>
                       Also on the field
                     </p>
-                    <p className="sb-case__other">
+                    <p
+                      className="sb-case__other"
+                      {...fieldMark(input, 'works', other.work.id, 'title')}
+                    >
                       <a href={`${outline.home}#${other.anchor}`}>{other.work.title}</a>
                     </p>
                     {present(other.work.summary) ? (
-                      <RichText source={other.work.summary} input={input} className="sb-prose" />
+                      <RichText
+                        source={other.work.summary}
+                        input={input}
+                        className="sb-prose"
+                        field={fieldMark(input, 'works', other.work.id, 'summary')}
+                      />
                     ) : null}
                   </div>
                 ) : null}

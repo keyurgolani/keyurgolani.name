@@ -1,10 +1,24 @@
 import type { ReactNode } from 'react';
 import type { Section } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import { hrefFor, type SectionRendererProps } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import { Lens } from './lens';
-import { controlsOf, heroOf, openingOf, present, proofTiles, signatureSheet } from './model';
 import {
+  controlsOf,
+  heroOf,
+  leadOf,
+  openingOf,
+  plainInline,
+  present,
+  proofTiles,
+  signatureSheet,
+  squash,
+  type Tile,
+} from './model';
+import {
+  firstKey,
   Hidden,
   Img,
   LinkLine,
@@ -55,26 +69,72 @@ export const signatureId = (input: Pick<VariantRenderInput, 'ids'>) =>
 export const caseHref = (input: VariantRenderInput) => (work: { slug: string }) =>
   routeHref(input, { route: 'work', slug: work.slug });
 
+/** The display line's marks: its source's field, derived where it's a first sentence or flattened. */
+function lineMarks(input: VariantRenderInput) {
+  const { line } = openingOf(input);
+  const hero = heroOf(input);
+  const whole = (value: string, at: readonly AddressSegment[]) =>
+    leadOf(value).rest === undefined && line.text === squash(value)
+      ? fieldMark(input, ...at)
+      : derivedMark(input, ...at);
+  switch (line.source) {
+    case 'thesis':
+      return whole(input.portfolio.practice!.thesis!, ['practice', 'thesis']);
+    case 'hero':
+      return whole(hero!.tagline!, ['sections', hero!.id, 'tagline']);
+    case 'tagline':
+      return fieldMark(input, 'identity', 'tagline');
+    default:
+      return fieldMark(input, 'identity', 'name');
+  }
+}
+
 function Identity({ input, standfirst }: { input: VariantRenderInput; standfirst: ReactNode }) {
   const opening = openingOf(input);
+  const hero = heroOf(input);
   // The hero's own title, when the owner gave one, heads the meta row.
-  const label = heroOf(input)?.title?.trim() || undefined;
+  const label = hero?.title?.trim() || undefined;
   // And its subtitle, the owner's own line under it, beside the tagline.
-  const subtitle = heroOf(input)?.subtitle?.trim() || undefined;
+  const subtitle = hero?.subtitle?.trim() || undefined;
   const { meta } = opening;
-  const where = [meta.location, meta.pronouns].filter(Boolean) as string[];
+  const where = (
+    [
+      [meta.location, 'location'],
+      [meta.pronouns, 'pronouns'],
+    ] as const
+  ).filter((part): part is readonly [string, 'location' | 'pronouns'] => Boolean(part[0]));
+  // The hero's own fields: none where the opening stands without a hero.
+  const heroField = (key: string) => (hero ? fieldMark(input, 'sections', hero.id, key) : {});
+  const nameMarks = present(hero?.name) ? heroField('name') : fieldMark(input, 'identity', 'name');
+  // The call to action's place in the hero's list, which the opening keeps without its blanks.
+  const ctaAt = (cta: { label: string; url: string }) =>
+    (hero?.ctas ?? []).findIndex((one) => squash(one.label) === cta.label && one.url === cta.url);
   return (
     <Pane frost className="ag-id">
       <div className="ag-id__top">
         {label || meta.tagline || subtitle || where.length > 0 ? (
           <div className="ag-id__meta" data-type-role="label">
-            {label ? <p className="ag-id__tagline">{label}</p> : null}
-            {meta.tagline ? <p className="ag-id__tagline">{meta.tagline}</p> : null}
-            {subtitle ? <p className="ag-id__tagline">{subtitle}</p> : null}
+            {label ? (
+              <p className="ag-id__tagline" {...heroField('title')}>
+                {label}
+              </p>
+            ) : null}
+            {meta.tagline ? (
+              <p className="ag-id__tagline" {...fieldMark(input, 'identity', 'tagline')}>
+                {meta.tagline}
+              </p>
+            ) : null}
+            {subtitle ? (
+              <p className="ag-id__tagline" {...heroField('subtitle')}>
+                {subtitle}
+              </p>
+            ) : null}
             {where.length > 0 ? (
               <p className="ag-id__where">
-                {where.map((part) => (
-                  <span key={part}>{part}</span>
+                {where.map(([part, key]) => (
+                  <span key={part} {...fieldMark(input, 'identity', key)}>
+                    {part}
+                  </span>
                 ))}
               </p>
             ) : null}
@@ -82,7 +142,7 @@ function Identity({ input, standfirst }: { input: VariantRenderInput; standfirst
         ) : null}
         <div className="ag-id__head">
           {opening.greeting ? (
-            <p className="ag-id__greet" data-type-role="label">
+            <p className="ag-id__greet" data-type-role="label" {...heroField('greeting')}>
               {opening.greeting}
             </p>
           ) : null}
@@ -92,12 +152,13 @@ function Identity({ input, standfirst }: { input: VariantRenderInput; standfirst
                 className="ag-id__line"
                 data-type-role="display"
                 data-length={opening.line.length}
+                {...lineMarks(input)}
               >
                 {opening.line.text}
               </span>
             ) : (
               <>
-                <span className="ag-id__name" data-type-role="title">
+                <span className="ag-id__name" data-type-role="title" {...nameMarks}>
                   {opening.name}
                 </span>
                 <Hidden>: </Hidden>
@@ -105,6 +166,7 @@ function Identity({ input, standfirst }: { input: VariantRenderInput; standfirst
                   className="ag-id__line"
                   data-type-role="display"
                   data-length={opening.line.length}
+                  {...lineMarks(input)}
                 >
                   {opening.line.text}
                 </span>
@@ -117,13 +179,24 @@ function Identity({ input, standfirst }: { input: VariantRenderInput; standfirst
         {standfirst}
         {opening.lede ? (
           <p className="ag-id__lede" data-type-role="body">
-            <Phrase source={opening.lede} input={input} />
+            {/* The hero's tagline whole, or its rest after the first sentence, derived (I5). */}
+            <Phrase
+              source={opening.lede}
+              input={input}
+              field={
+                opening.line.source === 'hero'
+                  ? hero
+                    ? derivedMark(input, 'sections', hero.id, 'tagline')
+                    : undefined
+                  : heroField('tagline')
+              }
+            />
           </p>
         ) : null}
         {opening.status ? (
           <p className="ag-id__status" data-type-role="body-compact">
             <span className="ag-pip" aria-hidden="true" />
-            <Phrase source={opening.status} input={input} />
+            <Phrase source={opening.status} input={input} field={heroField('subtagline')} />
           </p>
         ) : null}
         {opening.ctas.length > 0 ? (
@@ -136,6 +209,12 @@ function Identity({ input, standfirst }: { input: VariantRenderInput; standfirst
                   className={cta.primary ? 'ag-btn' : 'ag-link'}
                   href={href}
                   data-type-role="label"
+                  {...(hero && ctaAt(cta) >= 0
+                    ? {
+                        ...fieldMark(input, 'sections', hero.id, 'ctas', ctaAt(cta), 'label'),
+                        ...itemMark(input, 'sections', hero.id, 'ctas', ctaAt(cta)),
+                      }
+                    : {})}
                 >
                   {cta.label}
                   <Out href={href} />
@@ -157,12 +236,15 @@ function SignatureSheet({ input }: { input: VariantRenderInput }) {
   const placed = sheet.media ? readyImage(sheet.media, input) : undefined;
   const titleId = `${signatureId(input)}--h`;
   const summary = work.summary ?? work.description;
+  const summaryKey = firstKey(work, 'summary', 'description');
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
   return (
     <Sheet
       className={placed ? 'ag-sig' : 'ag-sig ag-sig--text'}
       id={signatureId(input)}
       aria-labelledby={titleId}
       lang={work.lang}
+      {...itemMark(input, ...at())}
     >
       {placed ? (
         <div className="ag-sig__media">
@@ -180,9 +262,14 @@ function SignatureSheet({ input }: { input: VariantRenderInput }) {
           <Words lang={lang}>{sheet.since ? 'Signature work, since ' : 'Signature work'}</Words>
           {sheet.since ? <When raw={work.period?.start} lang={lang} /> : null}
         </p>
-        <h2 className="ag-sig__title" id={titleId} data-type-role="title">
+        <h2
+          className="ag-sig__title"
+          id={titleId}
+          data-type-role="title"
+          {...(sheet.link ? {} : fieldMark(input, ...at('title')))}
+        >
           {sheet.link ? (
-            <a className="ag-stretch" href={sheet.link.href}>
+            <a className="ag-stretch" href={sheet.link.href} {...fieldMark(input, ...at('title'))}>
               {work.title}
               <Out href={sheet.link.href} />
             </a>
@@ -192,25 +279,41 @@ function SignatureSheet({ input }: { input: VariantRenderInput }) {
         </h2>
         {summary ? (
           <p className="ag-sig__sum" data-type-role="body-compact">
-            <Phrase source={summary} input={input} />
+            <Phrase
+              source={summary}
+              input={input}
+              field={summaryKey ? fieldMark(input, ...at(summaryKey)) : undefined}
+            />
           </p>
         ) : null}
         {[work.role, work.organization, work.publication, work.artist, work.label].some(present) ? (
           <p className="ag-sig__meta" data-type-role="caption">
-            {[work.role, work.organization, work.publication, work.artist, work.label]
-              .filter(present)
-              .map((part) => (
-                <span key={part}>{part}</span>
+            {(['role', 'organization', 'publication', 'artist', 'label'] as const)
+              .filter((key) => present(work[key]))
+              .map((key) => (
+                <span key={work[key]} {...fieldMark(input, ...at(key))}>
+                  {work[key]}
+                </span>
               ))}
           </p>
         ) : null}
         {/* A release with no page of its own lists its tracks here, over the stretched link (blocker 2). */}
         {!sheet.link?.caseStudy && work.tracks?.length ? (
-          <Tracks tracks={work.tracks} input={input} className="ag-tracks ag-sig__tracks" />
+          <Tracks
+            tracks={work.tracks}
+            input={input}
+            className="ag-tracks ag-sig__tracks"
+            at={at('tracks')}
+          />
         ) : null}
         {/* Its own links by their labels, over the sheet's stretched link; on its page they lead it. */}
         {!sheet.link?.caseStudy ? (
-          <LinkLine links={work.links} input={input} className="ag-row__links ag-sig__links" />
+          <LinkLine
+            links={work.links}
+            input={input}
+            className="ag-row__links ag-sig__links"
+            at={at('links')}
+          />
         ) : null}
         {sheet.link?.caseStudy ? (
           <p className="ag-sig__cue" data-type-role="label" aria-hidden="true">
@@ -222,17 +325,36 @@ function SignatureSheet({ input }: { input: VariantRenderInput }) {
   );
 }
 
+/**
+ * A tile's label's field: an award's title, a metric's statement where the label holds it whole
+ * (derived where its stop or marks are dropped), else its title. A label cut at a comma is unmarked.
+ */
+function tileMarks(input: VariantRenderInput, tile: Tile) {
+  const entry = input.portfolio.evidence.find((one) => one.id === tile.id);
+  if (!entry) return {};
+  if (entry.type === 'award' || !present(entry.statement)) {
+    return fieldMark(input, 'evidence', entry.id, 'title');
+  }
+  if (tile.label === squash(entry.statement)) {
+    return fieldMark(input, 'evidence', entry.id, 'statement');
+  }
+  const plain = plainInline(entry.statement)
+    .replace(/[.!?。]$/u, '')
+    .trim();
+  return tile.label === plain ? derivedMark(input, 'evidence', entry.id, 'statement') : {};
+}
+
 function Tiles({ input }: { input: VariantRenderInput }) {
   const tiles = proofTiles(input);
   if (tiles.length === 0) return null;
   return (
     <ul className="ag-tiles" aria-label="In short" data-count={String(tiles.length)}>
       {tiles.map((tile) => (
-        <li key={tile.id} className="ag-pane ag-tile">
+        <li key={tile.id} className="ag-pane ag-tile" {...itemMark(input, 'evidence', tile.id)}>
           <span className="ag-tile__value ag-num" data-type-role="numeric">
             {tile.value}
           </span>{' '}
-          <span className="ag-tile__label" data-type-role="label">
+          <span className="ag-tile__label" data-type-role="label" {...tileMarks(input, tile)}>
             {tile.label}
           </span>
         </li>
@@ -274,12 +396,20 @@ export function HeroRenderer({
     <div className="ag-sec__body">
       {section.tagline ? (
         <p data-type-role="title">
-          <Phrase source={section.tagline} input={input} />
+          <Phrase
+            source={section.tagline}
+            input={input}
+            field={fieldMark(input, 'sections', section.id, 'tagline')}
+          />
         </p>
       ) : null}
       {section.subtagline ? (
         <p data-type-role="body">
-          <Phrase source={section.subtagline} input={input} />
+          <Phrase
+            source={section.subtagline}
+            input={input}
+            field={fieldMark(input, 'sections', section.id, 'subtagline')}
+          />
         </p>
       ) : null}
     </div>

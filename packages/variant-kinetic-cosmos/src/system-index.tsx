@@ -2,6 +2,7 @@
 
 import type { FocusEvent, MouseEvent, ReactNode } from 'react';
 import { useBoundary } from '@portfolio/appearance/react';
+import { markProps } from '@portfolio/kit/studio-marks';
 
 // The system index (redesign, stream E): every section of the page, on the
 // ring it belongs to, in a native modal dialog that two triggers open, the
@@ -136,11 +137,14 @@ export function IndexLink({
   lang,
   at,
   readout,
+  field = null,
   children,
 }: {
   readonly href: string;
   readonly className?: string;
   readonly lang?: string;
+  /** Its text's field address in a preview render (Studio's click to edit), from addressFor; null in a public one. */
+  readonly field?: string | null;
   /** Its section's body on the index's orrery, as fractions of the drawing. */
   readonly at?: { readonly x: number; readonly y: number } | undefined;
   readonly readout?: string;
@@ -177,6 +181,7 @@ export function IndexLink({
       onClick={plate ? undefined : follow}
       onFocus={plate ? undefined : point}
       onMouseEnter={plate ? undefined : point}
+      {...markProps(field)}
     >
       {children}
     </a>

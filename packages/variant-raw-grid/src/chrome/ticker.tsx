@@ -1,6 +1,7 @@
 import { MotionControl } from '@portfolio/kit/runtime';
 import type { MotionPolicy } from '@portfolio/schema';
 import type { TickerFact } from '../model';
+import type { Marks } from '../parts';
 
 // The proof ticker: the facts across the top, at full bleed on the
 // prominent ground. The track is decoration over facts the page shows as
@@ -20,17 +21,20 @@ export function Ticker({
   facts,
   uiLang,
   policy,
+  marks,
 }: {
   facts: readonly TickerFact[];
   uiLang: 'en' | undefined;
   /** The site's motion policy, input.presentation.motionPolicy. */
   policy: MotionPolicy;
+  /** Each fact's marks by its record's id, in a preview render (Studio's click to edit). */
+  marks?: (id: string) => Marks;
 }) {
   if (facts.length === 0) return null;
   const run = (copy: boolean) => (
     <ul className="rg-ticker__run" role="list" data-copy={copy ? '' : undefined}>
       {facts.map((fact) => (
-        <li key={fact.id} lang={fact.lang}>
+        <li key={fact.id} lang={fact.lang} {...marks?.(fact.id)}>
           {fact.text}
         </li>
       ))}

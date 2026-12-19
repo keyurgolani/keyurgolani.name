@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { Action } from '@portfolio/appearance/primitives';
 import { useBoundary } from '@portfolio/appearance/react';
+import { markProps } from '@portfolio/kit/studio-marks';
 import { arrowStep, sceneAlong, snapAlong, wordSpans } from './chapters';
 import { numeralOf, Own, Phrase, SceneTitle, Words, type TitleMark } from './parts';
 import { Runtime } from './runtime';
@@ -107,7 +108,13 @@ export interface StageProps {
   /** The full record after the film, which the chapter sheet lists section by section. */
   readonly record?: {
     readonly href: string;
-    readonly marks: readonly { readonly title: string; readonly href: string }[];
+    readonly marks: readonly {
+      readonly title: string;
+      readonly href: string;
+      /** Its title's field and its section's item, in a preview render; none in a public one. */
+      readonly field?: string;
+      readonly item?: string;
+    }[];
   };
   /** `en` when the portfolio isn't in English, for the words the controller adds. */
   readonly lang: 'en' | undefined;
@@ -143,7 +150,7 @@ function Contents({ marks, lang }: { marks: readonly TitleMark[]; lang: 'en' | u
       {marks.map((mark, index) => (
         <span key={index}>
           {index > 0 ? ', ' : null}
-          <SceneTitle mark={mark} lang={lang} />
+          <SceneTitle mark={mark} lang={lang} copy />
         </span>
       ))}
     </>
@@ -388,7 +395,9 @@ function Jump({
             <ul className="hc-jump__scenes" role="list" data-type-role="label">
               {record.marks.map((mark) => (
                 <li key={mark.href}>
-                  <a href={mark.href}>{mark.title}</a>
+                  <a href={mark.href} {...markProps(mark.field ?? null, mark.item ?? null)}>
+                    {mark.title}
+                  </a>
                 </li>
               ))}
             </ul>

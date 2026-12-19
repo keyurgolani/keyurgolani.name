@@ -15,10 +15,21 @@ import {
   type CaseStudyPageProps,
   type RenderContext,
 } from '@portfolio/kit/sections';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import { caseModel, MEDIUM_WORDS, type CaseModel, type CasePart } from './case-model';
 import { Colophon, Rail, StatusLine } from './chrome';
 import { chromeIds, dateText, pack, recordState, said } from './model';
-import { BoardIcon, CountText, Lamps, linkText, Out, Words } from './parts';
+import {
+  BoardIcon,
+  CountText,
+  lampMarks,
+  Lamps,
+  linkMarks,
+  linkText,
+  type Marks,
+  Out,
+  Words,
+} from './parts';
 import { Bar } from './wall/panel';
 import { Excerpt, Frames, Tracks } from './renderers/detail';
 
@@ -45,20 +56,45 @@ function Inspector({ work, model, ctx }: { work: Work; model: CaseModel; ctx: Re
   const uiLang = model.home.uiLang;
   const medium = MEDIUM_WORDS[work.medium];
   const outcomes = model.parts.some((part) => part.key === 'outcomes');
-  const highlights = (work.highlights ?? []).filter(present);
-  const links = [
-    ...(work.links ?? []).map((link) => ({ url: link.url, text: linkText(link) })),
+  const highlights = (work.highlights ?? [])
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => present(item));
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  const links: { url: string; text: string; marks?: Marks }[] = [
+    ...(work.links ?? []).map((link, index) => ({
+      url: link.url,
+      text: linkText(link),
+      marks: linkMarks(input, link, at('links', index)),
+    })),
     ...(said(work.url) ? [{ url: work.url, text: 'Project site' }] : []),
   ];
+  /** A row's value of one field, in its Mark in a preview render. */
+  const field = (key: 'role' | 'organization' | 'artist' | 'series' | 'publication' | 'label') => (
+    <Mark key={key} input={input} at={at(key)}>
+      {work[key]}
+    </Mark>
+  );
+  /** A list field's names as formatNames() joins them, each in its Mark in a preview render. */
+  const names = (key: 'guests' | 'tools' | 'tags') =>
+    input.marks ? (
+      <MarkedList
+        key={key}
+        input={input}
+        ctx={ctx}
+        names={work[key]!.map((text, index) => ({ text, at: at(key, index) }))}
+      />
+    ) : (
+      formatNames(work[key]!, ctx)
+    );
   const rows: [string, ReactNode][] = [];
-  if (said(work.role)) rows.push(['Role', work.role]);
+  if (said(work.role)) rows.push(['Role', field('role')]);
   if (work.period) rows.push(['Period', <PeriodText key="p" period={work.period} ctx={ctx} />]);
-  if (said(work.organization)) rows.push(['With', work.organization]);
-  if (said(work.artist)) rows.push(['Artist', work.artist]);
-  if (said(work.series)) rows.push(['Series', work.series]);
-  if (said(work.publication)) rows.push(['Published in', work.publication]);
-  if (said(work.label)) rows.push(['Label', work.label]);
-  if (work.guests?.length) rows.push(['Guests', formatNames(work.guests, ctx)]);
+  if (said(work.organization)) rows.push(['With', field('organization')]);
+  if (said(work.artist)) rows.push(['Artist', field('artist')]);
+  if (said(work.series)) rows.push(['Series', field('series')]);
+  if (said(work.publication)) rows.push(['Published in', field('publication')]);
+  if (said(work.label)) rows.push(['Label', field('label')]);
+  if (work.guests?.length) rows.push(['Guests', names('guests')]);
   if (work.tracks?.some((track) => said(track.title)))
     rows.push(['Tracks', <Tracks key="t" work={work} ctx={ctx} />]);
   if (medium)
@@ -68,15 +104,17 @@ function Inspector({ work, model, ctx }: { work: Work; model: CaseModel; ctx: Re
         {medium}
       </Words>,
     ]);
-  if (work.tools?.length) rows.push(['Tools', formatNames(work.tools, ctx)]);
-  if (work.tags?.length) rows.push(['Tags', formatNames(work.tags, ctx)]);
+  if (work.tools?.length) rows.push(['Tools', names('tools')]);
+  if (work.tags?.length) rows.push(['Tags', names('tags')]);
   if (model.awards.length > 0)
     rows.push([
       'Recognition',
       model.awards.map((award, index) => (
-        <span key={award.id} lang={award.lang}>
+        <span key={award.id} lang={award.lang} {...itemMark(input, 'evidence', award.id)}>
           {index > 0 ? '; ' : null}
-          {award.title}
+          <Mark input={input} at={['evidence', award.id, 'title']}>
+            {award.title}
+          </Mark>
           {award.receivedAt ? (
             <>
               {', '}
@@ -90,8 +128,10 @@ function Inspector({ work, model, ctx }: { work: Work; model: CaseModel; ctx: Re
     rows.push([
       'Highlights',
       <ul key="h" className="mc-ticks">
-        {highlights.map((item, index) => (
-          <li key={index}>{item}</li>
+        {highlights.map(({ item, index }, key) => (
+          <li key={key} {...fieldMark(input, ...at('highlights', index))}>
+            {item}
+          </li>
         ))}
       </ul>,
     ]);
@@ -101,7 +141,7 @@ function Inspector({ work, model, ctx }: { work: Work; model: CaseModel; ctx: Re
       <ul key="l" className="mc-actions">
         {links.map((link) => (
           <li key={link.url}>
-            <Out href={hrefFor(link.url, input)} className="mc-link">
+            <Out href={hrefFor(link.url, input)} className="mc-link" marks={link.marks}>
               {link.text}
             </Out>
           </li>
@@ -142,9 +182,23 @@ function Cited({ records, ctx }: { records: readonly Evidence[]; ctx: RenderCont
           record.publishedAt ?? record.presentedAt ?? record.grantedAt ?? record.receivedAt;
         const url = record.url ?? record.links?.[0]?.url;
         const title = record.title ?? record.statement;
+        const titleField = fieldMark(
+          input,
+          'evidence',
+          record.id,
+          record.title !== undefined ? 'title' : 'statement',
+        );
         const place = [record.venue, record.publication, record.organization].find(said);
+        const placeKey = (['venue', 'publication', 'organization'] as const).find((key) =>
+          said(record[key]),
+        );
         return (
-          <li key={record.id} className="mc-log__row" lang={record.lang}>
+          <li
+            key={record.id}
+            className="mc-log__row"
+            lang={record.lang}
+            {...itemMark(input, 'evidence', record.id)}
+          >
             {date ? (
               <time className="mc-log__date mc-num" dateTime={date}>
                 {dateText(date, input.portfolio.locale)}
@@ -157,19 +211,26 @@ function Cited({ records, ctx }: { records: readonly Evidence[]; ctx: RenderCont
                 <Heading level={ctx.itemLevel} className="mc-log__title">
                   {url ? (
                     <Out href={hrefFor(url, input)}>
-                      <RichText source={title} inline input={input} />
+                      <RichText source={title} inline input={input} field={titleField} />
                     </Out>
                   ) : (
-                    <RichText source={title} inline input={input} />
+                    <RichText source={title} inline input={input} field={titleField} />
                   )}
                 </Heading>
               ) : null}
               {record.title !== undefined && said(record.statement) ? (
-                <RichText source={record.statement} className="mc-log__summary" input={input} />
+                <RichText
+                  source={record.statement}
+                  className="mc-log__summary"
+                  input={input}
+                  field={fieldMark(input, 'evidence', record.id, 'statement')}
+                />
               ) : null}
             </div>
             <div className="mc-log__meta">
-              {place ? <span>{place}</span> : null}
+              {place ? (
+                <span {...fieldMark(input, 'evidence', record.id, placeKey!)}>{place}</span>
+              ) : null}
               <Lamps lamps={recordState(record, input)} uiLang={ctx.uiLang} />
             </div>
           </li>
@@ -214,14 +275,29 @@ function PartBody({
           ) : null}
           <div className="mc-panel__body">
             {said(work.summary) ? (
-              <RichText source={work.summary} className="mc-case__summary" input={input} />
+              <RichText
+                source={work.summary}
+                className="mc-case__summary"
+                input={input}
+                field={fieldMark(input, 'works', work.id, 'summary')}
+              />
             ) : null}
             <Excerpt work={work} ctx={ctx} />
             {said(work.description) ? (
-              <RichText source={work.description} className="mc-prose" input={input} />
+              <RichText
+                source={work.description}
+                className="mc-prose"
+                input={input}
+                field={fieldMark(input, 'works', work.id, 'description')}
+              />
             ) : null}
             {said(work.showNotes) ? (
-              <RichText source={work.showNotes} className="mc-prose" input={input} />
+              <RichText
+                source={work.showNotes}
+                className="mc-prose"
+                input={input}
+                field={fieldMark(input, 'works', work.id, 'showNotes')}
+              />
             ) : null}
             <Frames
               work={work}
@@ -236,29 +312,47 @@ function PartBody({
     case 'decisions':
       return (
         <ol className="mc-decisions">
-          {(study.decisions ?? []).map((decision, index) => (
-            <li key={index} className="mc-decision">
-              <span className="mc-decision__no mc-num" aria-hidden="true">
-                {String(index + 1).padStart(2, '0')}
-              </span>
-              <div className="mc-decision__main">
-                <Heading level={ctx.itemLevel} className="mc-log__title">
-                  <RichText source={decision.decision} inline input={input} />
-                </Heading>
-                {said(decision.rationale) ? (
-                  <RichText source={decision.rationale} className="mc-log__summary" input={input} />
+          {(study.decisions ?? []).map((decision, index) => {
+            const at = ['works', work.id, 'caseStudy', 'decisions', index] as const;
+            return (
+              <li key={index} className="mc-decision" {...itemMark(input, ...at)}>
+                <span className="mc-decision__no mc-num" aria-hidden="true">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                <div className="mc-decision__main">
+                  <Heading level={ctx.itemLevel} className="mc-log__title">
+                    <RichText
+                      source={decision.decision}
+                      inline
+                      input={input}
+                      field={fieldMark(input, ...at, 'decision')}
+                    />
+                  </Heading>
+                  {said(decision.rationale) ? (
+                    <RichText
+                      source={decision.rationale}
+                      className="mc-log__summary"
+                      input={input}
+                      field={fieldMark(input, ...at, 'rationale')}
+                    />
+                  ) : null}
+                </div>
+                {said(decision.alternatives) ? (
+                  <p className="mc-decision__alt">
+                    <span className="mc-decision__label">
+                      <Words lang={uiLang}>Considered instead</Words>
+                    </span>{' '}
+                    <RichText
+                      source={decision.alternatives}
+                      inline
+                      input={input}
+                      field={fieldMark(input, ...at, 'alternatives')}
+                    />
+                  </p>
                 ) : null}
-              </div>
-              {said(decision.alternatives) ? (
-                <p className="mc-decision__alt">
-                  <span className="mc-decision__label">
-                    <Words lang={uiLang}>Considered instead</Words>
-                  </span>{' '}
-                  <RichText source={decision.alternatives} inline input={input} />
-                </p>
-              ) : null}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
       );
     case 'evidence':
@@ -266,21 +360,35 @@ function PartBody({
         <>
           {said(study.evidence) ? (
             <div className="mc-panel__body">
-              <RichText source={study.evidence} className="mc-prose" input={input} />
+              <RichText
+                source={study.evidence}
+                className="mc-prose"
+                input={input}
+                field={fieldMark(input, 'works', work.id, 'caseStudy', 'evidence')}
+              />
             </div>
           ) : null}
           {model.cited.length > 0 ? <Cited records={model.cited} ctx={ctx} /> : null}
         </>
       );
     case 'outcomes': {
-      const highlights = (work.highlights ?? []).filter(present);
+      const highlights = (work.highlights ?? [])
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => present(item));
       return (
         <div className="mc-panel__body">
-          <RichText source={study.outcomes!} className="mc-prose" input={input} />
+          <RichText
+            source={study.outcomes!}
+            className="mc-prose"
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'caseStudy', 'outcomes')}
+          />
           {highlights.length > 0 ? (
             <ul className="mc-ticks">
-              {highlights.map((item, index) => (
-                <li key={index}>{item}</li>
+              {highlights.map(({ item, index }, key) => (
+                <li key={key} {...fieldMark(input, 'works', work.id, 'highlights', index)}>
+                  {item}
+                </li>
               ))}
             </ul>
           ) : null}
@@ -290,7 +398,12 @@ function PartBody({
     default:
       return (
         <div className="mc-panel__body">
-          <RichText source={study[part.key]!} className="mc-prose" input={input} />
+          <RichText
+            source={study[part.key]!}
+            className="mc-prose"
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'caseStudy', part.key)}
+          />
         </div>
       );
   }
@@ -329,11 +442,22 @@ function Onward({ model, ctx, works }: { model: CaseModel; ctx: RenderContext; w
         />
         <div className="mc-case__onward">
           <div className="mc-panel__body">
-            <p className="mc-case__next-title" lang={onward.next.lang}>
-              <a href={onward.next.href}>{onward.next.title}</a>
+            <p
+              className="mc-case__next-title"
+              lang={onward.next.lang}
+              {...itemMark(input, 'works', onward.next.id)}
+            >
+              <a href={onward.next.href} {...fieldMark(input, 'works', onward.next.id, 'title')}>
+                {onward.next.title}
+              </a>
             </p>
             {onward.work && said(onward.work.summary) ? (
-              <RichText source={onward.work.summary} className="mc-cell__summary" input={input} />
+              <RichText
+                source={onward.work.summary}
+                className="mc-cell__summary"
+                input={input}
+                field={fieldMark(input, 'works', onward.work.id, 'summary')}
+              />
             ) : null}
           </div>
           {image ? (
@@ -378,17 +502,31 @@ function Onward({ model, ctx, works }: { model: CaseModel; ctx: RenderContext; w
       />
       {related ? (
         <div className="mc-case__onward">
-          <article className="mc-panel__body" lang={related.lang}>
+          <article
+            className="mc-panel__body"
+            lang={related.lang}
+            {...(related.of ? itemMark(input, 'works', related.of.id) : {})}
+          >
             {related.terms.length > 0 ? (
               <p className="mc-role">
                 <Words lang={uiLang}>Related, also</Words> {related.terms.join(', ')}
               </p>
             ) : null}
             <Heading level={ctx.itemLevel} className="mc-case__next-title">
-              <a href={related.href}>{related.title}</a>
+              <a
+                href={related.href}
+                {...(related.of ? fieldMark(input, 'works', related.of.id, 'title') : {})}
+              >
+                {related.title}
+              </a>
             </Heading>
             {related.of && said(related.of.summary) ? (
-              <RichText source={related.of.summary} className="mc-cell__summary" input={input} />
+              <RichText
+                source={related.of.summary}
+                className="mc-cell__summary"
+                input={input}
+                field={fieldMark(input, 'works', related.of.id, 'summary')}
+              />
             ) : null}
           </article>
           {image ? (
@@ -460,10 +598,14 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           <header className="mc-board__head">
             <h1 className="mc-board__title mc-case__title" id={ids.caseTitle}>
               <BoardIcon board="work" />
-              <span>{work.title}</span>
+              <span {...fieldMark(input, 'works', work.id, 'title')}>{work.title}</span>
             </h1>
             <div className="mc-board__counts">
-              <Lamps lamps={recordState(work, input)} uiLang={home.uiLang} />
+              <Lamps
+                lamps={recordState(work, input)}
+                uiLang={home.uiLang}
+                marks={lampMarks(input, work, recordState(work, input))}
+              />
               {decisions > 0 ? (
                 <CountText
                   count={{ n: decisions, one: 'decision', many: 'decisions' }}

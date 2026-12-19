@@ -1,6 +1,7 @@
 import type { PageOutline } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { enhancementPending } from '@portfolio/variant-contract/settle';
+import { fieldMark } from '@portfolio/kit';
 import { present, squash, type Stop } from '../model';
 import { uiLang, Words } from '../parts';
 import { ContentsDialog } from './contents-dialog';
@@ -33,7 +34,12 @@ export function Bar({
   return (
     <header className="sg-bar" data-ground="canvas" data-pinned="" {...enhancementPending('pager')}>
       <div className="sg-grid sg-bar__in">
-        <a className="sg-bar__name" href={home} data-type-role="title">
+        <a
+          className="sg-bar__name"
+          href={home}
+          data-type-role="title"
+          {...fieldMark(input, 'identity', 'name')}
+        >
           {squash(identity.name)}
         </a>
         <div className="sg-bar__nav" data-type-role="body">

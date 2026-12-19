@@ -8,6 +8,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./field-address": "./src/field-address.ts",
     "./fixture-names": "./src/fixture-names.ts",
     "./node": "./src/node/index.ts",
     "./runtime": "./src/runtime.ts",

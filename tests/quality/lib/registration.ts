@@ -3,7 +3,7 @@
 // quality/surfaces/<id>.ts with the exports below; a registered variant or
 // fixture unit may add quality/units/<registry id>.ts exporting only
 // interactions, primaryActions, notApplicable, distinct, coverage,
-// outlineKnown, and contentRuled. The harness reads both
+// outlineKnown, contentRuled, and marksRuled. The harness reads both
 // directories, so a new surface, variant, pack, route, or fixture adds cells
 // without a harness edit. A file that exports anything else, or leaves a
 // field out, fails the plan, and with it the run. So does a unit whose id
@@ -178,13 +178,38 @@ export interface UnitRegistration {
    * the list; a composition flips to ready only with no unruled drop.
    */
   readonly contentRuled?: readonly ContentRuling[];
+  /**
+   * What the composition shows in a way no Studio marker can reach, and why:
+   * field patterns as contentRuled has them, which the mark sweep
+   * (apps/web/src/server/mark-sweep-run.test.tsx) rules out of the problems
+   * it finds in preview renders (Studio v1.1, §5.4.2).
+   */
+  readonly marksRuled?: readonly ContentRuling[];
 }
 
 /** One field a composition leaves out on purpose: its pattern (`*` within a step, `**` across steps), and why. */
 export interface ContentRuling {
   readonly field: string;
   readonly reason: string;
+  /** A mark ruling's kind of problem, the mark sweep's (apps/web/src/server/mark-sweep.ts). */
+  readonly kind?: string;
+  /** A mark ruling's one page, "<pair> <route>". */
+  readonly on?: string;
 }
+
+/**
+ * The mark sweep's kinds of problem, which a mark ruling names one of: the sweep's own list
+ * (MARK_PROBLEM_KINDS, apps/web/src/server/sweep-text.ts), which mark-sweep-run.test.tsx holds this
+ * one to, as the web package's modules don't load here.
+ */
+export const MARK_KINDS: readonly string[] = [
+  'unmarked',
+  'mismatch',
+  'nested',
+  'no-item',
+  'verbatim',
+  'reference',
+];
 
 /** A composition's known outline findings: why they happen, and each one's key. */
 export interface OutlineKnown {
@@ -208,7 +233,13 @@ const SURFACE_EXPORTS = [
 ] as const;
 const UNIT_EXPORTS = ['interactions', 'primaryActions', 'notApplicable'] as const;
 /** What a unit may export besides UNIT_EXPORTS. */
-const OPTIONAL_UNIT_EXPORTS = ['distinct', 'coverage', 'outlineKnown', 'contentRuled'] as const;
+const OPTIONAL_UNIT_EXPORTS = [
+  'distinct',
+  'coverage',
+  'outlineKnown',
+  'contentRuled',
+  'marksRuled',
+] as const;
 /** The one value a unit's `distinct` takes. */
 export const DISTINCT_PENDING = 'pending';
 /** The one value a unit's `coverage` takes. */
@@ -479,6 +510,7 @@ export function validateUnit(exports: Exports, file: string): UnitRegistration {
   const id = path.basename(file, path.extname(file));
   if ('outlineKnown' in exports) outlineKnown(exports.outlineKnown, id, problems);
   if ('contentRuled' in exports) contentRuled(exports.contentRuled, problems);
+  if ('marksRuled' in exports) contentRuled(exports.marksRuled, problems, 'marksRuled');
   if ('interactions' in exports) {
     interactions(
       exports.interactions,
@@ -500,31 +532,54 @@ export function validateUnit(exports: Exports, file: string): UnitRegistration {
     ...('contentRuled' in exports
       ? { contentRuled: exports.contentRuled as readonly ContentRuling[] }
       : {}),
+    ...('marksRuled' in exports
+      ? { marksRuled: exports.marksRuled as readonly ContentRuling[] }
+      : {}),
   };
 }
 
-/** A unit's contentRuled: a list of { field, reason }, each field once, each with its reason. */
-function contentRuled(value: unknown, problems: string[]): void {
+/** A unit's contentRuled, or its `name` list: { field, reason }, each field once, each with its reason. */
+function contentRuled(value: unknown, problems: string[], name = 'contentRuled'): void {
   if (!Array.isArray(value) || value.length === 0) {
-    problems.push(
-      "contentRuled lists at least one { field, reason }: remove contentRuled once there's none",
-    );
+    problems.push(`${name} lists at least one { field, reason }: remove ${name} once there's none`);
     return;
   }
   const seen = new Set<string>();
   value.forEach((item: Record<string, unknown> | null, index) => {
-    const at = `contentRuled[${index}]`;
+    const at = `${name}[${index}]`;
     if (item === null || typeof item !== 'object') {
       problems.push(`${at} is an object, { field, reason }`);
       return;
     }
-    const unknown = Object.keys(item).filter((key) => key !== 'field' && key !== 'reason');
+    // A mark ruling names the kind of problem it silences and may name the one page it holds
+    // on, "<pair> <route>"; a content ruling does neither.
+    const marks = name === 'marksRuled';
+    const keys = marks ? ['field', 'kind', 'reason', 'on'] : ['field', 'reason'];
+    const unknown = Object.keys(item).filter((key) => !keys.includes(key));
     if (unknown.length > 0) problems.push(`${at} has unknown fields: ${unknown.join(', ')}`);
+    if (marks && !(isString(item.kind) && MARK_KINDS.includes(item.kind))) {
+      problems.push(`${at}.kind is the kind of problem it rules: ${MARK_KINDS.join(', ')}`);
+    }
+    // An unmarked ruling is a coincidence on one page: without its page it would silence the
+    // field everywhere (the Phase 3 fix-pass check's N3).
+    if (marks && item.kind === 'unmarked' && !('on' in item)) {
+      problems.push(
+        `${at}.on names the page an unmarked ruling holds on, such as "academic /work/canopy"`,
+      );
+    }
+    if (
+      'on' in item &&
+      name === 'marksRuled' &&
+      !(isString(item.on) && /^[a-z0-9-]+ \/\S*$/.test(item.on))
+    ) {
+      problems.push(`${at}.on names a pair and a route, such as "academic /work/canopy"`);
+    }
+    const once = `${String(item.field)}${marks ? ` ${String(item.kind)}` : ''}${'on' in item ? ` on ${String(item.on)}` : ''}`;
     if (!isString(item.field) || item.field.trim() !== item.field) {
       problems.push(`${at}.field is a field pattern, such as work(music).tracks.title`);
-    } else if (seen.has(item.field)) {
+    } else if (seen.has(once)) {
       problems.push(`${at}.field ${item.field} is ruled twice`);
-    } else seen.add(item.field);
+    } else seen.add(once);
     if (!isReason(item.reason)) {
       problems.push(
         `${at}.reason says why the composition leaves the field out, in a sentence of three words or more`,

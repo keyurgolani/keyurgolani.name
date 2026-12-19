@@ -100,7 +100,8 @@ test("the import's answer is text alone: a finding, remote media, what wasn't ch
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.match(html, /portfolio \/&lt;script&gt;.*, line 3: A key /);
   assert.match(html, /image from &lt;script&gt;/);
-  assert.match(html, /Not checked here: &lt;script&gt;/);
+  // The names show only behind their disclosure, escaped.
+  assert.match(html, /<summary>Which checks<\/summary><p>&lt;script&gt;/);
   assert.match(html, /<p role="status">Imported\./);
   for (const code of Object.keys(REFUSAL_TEXT) as ImportRefusal[]) {
     const refused = renderToStaticMarkup(
@@ -467,4 +468,32 @@ test('with a pair imported and the reference offered, the frame is the reference
   assert.match(own, /data-source="local"/);
   assert.equal(frames(own)[0]!.src, undefined);
   assert.match(own, /Show Wren Halloway&#x27;s published portfolio \(read-only\)/);
+});
+
+test("the checks the demo can't run read in plain words, their names behind a disclosure", () => {
+  const html = renderToStaticMarkup(
+    <ImportReport
+      result={
+        {
+          kind: 'imported',
+          diagnostics: [],
+          remoteImages: [],
+          unchecked: [
+            'origin.sample',
+            'origin.stale',
+            'site.appearance.colorScheme',
+            'site.routes.*',
+          ],
+        } as never
+      }
+    />,
+  );
+  assert.match(
+    html,
+    /<p>Some of the published site(&#x27;|')s checks don(&#x27;|')t run in the demo: sample links, out-of-date links, the appearance the site names and page settings\.<\/p>/,
+  );
+  // The names are behind the disclosure alone.
+  const outside = html.replace(/<details[\s\S]*?<\/details>/g, '');
+  assert.doesNotMatch(outside, /origin\.sample|site\.appearance|Not checked here/);
+  assert.match(html, /<details class="studio-import__unchecked"><summary>Which checks<\/summary>/);
 });

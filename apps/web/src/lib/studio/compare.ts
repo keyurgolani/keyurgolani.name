@@ -18,7 +18,7 @@ export type CompareMode = 'side' | 'wipe' | 'grid';
 export const VARY_AXES = ['variant', 'colorScheme', 'typography', 'designLanguage'] as const;
 export type VaryAxis = (typeof VARY_AXES)[number];
 
-/** The axes on which A and B differ, in the rail's order. */
+/** The axes on which A and B differ, heaviest first. */
 export function differences(a: CompareSelection, b: CompareSelection): readonly CatalogAxis[] {
   return AXES.filter((axis) => a[axis] !== b[axis]);
 }

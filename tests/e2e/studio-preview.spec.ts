@@ -342,16 +342,24 @@ test(
   async ({ page, app }) => {
     await seedDraft(app, 'Leaving Person');
     const csrf = await signIn(page, app, secret.password);
+    // Sign-in lands on Look, whose frame mints a grant of its own: History, with no stage,
+    // lets that one go first, so only the preview page's grants are in play below.
+    await page.evaluate(() => {
+      window.location.hash = 'history';
+    });
+    await expect(page.locator('.preview-surface')).toHaveCount(0);
     // The mint goes through, and its answer waits until the page has left.
     let release!: () => void;
     const left = new Promise<void>((resolve) => {
       release = resolve;
     });
     let minted: string | undefined;
+    let away = false;
     await page.route('**/api/studio/preview.grant.mint', async (route) => {
       const response = await route.fetch();
       const body = (await response.json()) as { data?: { grant?: string } };
-      minted = body.data?.grant;
+      // The preview page's mints alone: /studio's own Look frame mints too once it's there.
+      if (!away) minted = body.data?.grant;
       await left;
       await route.fulfill({ response, json: body });
     });
@@ -364,8 +372,9 @@ test(
     await page.goto(PREVIEW_PAGE);
     await expect.poll(() => minted).toBeTruthy();
     // Away within Studio, as its own links go: the surface unmounts, and the
-    // page's script goes on, so the mint's answer still comes. To a task with no
-    // stage of its own: Content and Appearance hold one (round 4, P0-1).
+    // page's script goes on, so the mint's answer still comes. To History, the one section with
+    // no stage of its own: Look and Content hold one.
+    away = true;
     await page.evaluate(() =>
       (window as unknown as { next: { router: { push(href: string): void } } }).next.router.push(
         '/studio#history',

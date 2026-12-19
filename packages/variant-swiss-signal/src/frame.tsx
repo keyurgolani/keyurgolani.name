@@ -1,8 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { SectionComposition, SectionFrameProps } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import { figuresBand, headOf, heroOf, partContents, present, type Part } from './model';
-import { ownId, Paren, Phrase, uiLang, Words } from './parts';
+import { figuresBand, headOf, heroOf, partContents, present, splitAside, type Part } from './model';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { ownId, Paren, Phrase, titleMarks, uiLang, Words } from './parts';
 import { posterHeading } from './poster';
 import { ChronologyRenderer } from './renderers/record';
 import { ContactRenderer, CtaRenderer, GithubRenderer } from './renderers/contact';
@@ -61,8 +62,18 @@ export function compositionFor(
     }
     const head = headOf(section, input);
     const id = `${frame.id ?? ownId(input.ids.prefix, section.id)}--h`;
+    const marks = titleMarks(input, section);
+    // The title, its field's Mark around it where it's the title word for word.
     const title = (hidden: boolean): ReactNode =>
-      hidden ? <Words lang={lang}>{head.title}</Words> : head.title;
+      head.hidden ? (
+        <Words lang={lang}>{head.title}</Words>
+      ) : hidden || Object.keys(marks.text).length === 0 ? (
+        head.title
+      ) : (
+        <Mark input={input} at={['sections', section.id, 'title']}>
+          {head.title}
+        </Mark>
+      );
     if (section.id === band) {
       return (
         <section {...frame} className="ss-figures" aria-labelledby={id}>
@@ -77,7 +88,11 @@ export function compositionFor(
             </h2>
             {present(section.subtitle) ? (
               <p className="ss-figures__sub" data-type-role="body">
-                <Phrase source={section.subtitle} input={input} />
+                <Phrase
+                  source={section.subtitle}
+                  input={input}
+                  at={['sections', section.id, 'subtitle']}
+                />
               </p>
             ) : null}
             {children}
@@ -98,6 +113,7 @@ export function compositionFor(
               id={id}
               className={hidden ? 'ss-hidden' : 'ss-head__title'}
               data-type-role="title"
+              {...(hidden ? {} : marks.whole)}
             >
               {title(head.hidden)}
               {head.paren && !hidden ? (
@@ -110,7 +126,11 @@ export function compositionFor(
             {/* A head the part opener stands for still carries the owner's subtitle. */}
             {present(section.subtitle) ? (
               <p className="ss-head__sub" data-type-role="body">
-                <Phrase source={section.subtitle} input={input} />
+                <Phrase
+                  source={section.subtitle}
+                  input={input}
+                  at={['sections', section.id, 'subtitle']}
+                />
               </p>
             ) : null}
           </header>
@@ -122,6 +142,24 @@ export function compositionFor(
     );
   }
   return { renderers: RENDERERS, Frame };
+}
+
+/** Whether a section's title shows whole in its part's contents: no aside cut from it. */
+const wholeTitle = (part: Part, id: string) => {
+  const title = part.sections.find((section) => section.id === id)?.title;
+  return title !== undefined && splitAside(title).aside === undefined;
+};
+
+/** The contact section's title as its part's word: its field and item where it's the title whole. */
+function PartWord({ part, input }: { part: Part; input: VariantRenderInput }) {
+  const section = part.sections.find((one) => one.kind === 'contact');
+  if (!section || Object.keys(titleMarks(input, section).text).length === 0)
+    return <>{part.word}</>;
+  return (
+    <Mark input={input} at={['sections', section.id, 'title']} item={['sections', section.id]}>
+      {part.word}
+    </Mark>
+  );
 }
 
 /** A part's opener: its word at poster scale, its contents as the parenthetical. `fit` is the page's (partsFit). */
@@ -146,15 +184,27 @@ export function PartOpener({
           data-type-role="display"
           style={fit as CSSProperties}
         >
-          {part.own ? <Words lang={lang}>{part.word}</Words> : part.word}
+          {part.own ? (
+            <Words lang={lang}>{part.word}</Words>
+          ) : (
+            <PartWord part={part} input={input} />
+          )}
         </h2>
         {contents.length > 0 ? (
           <p className="ss-part__toc" data-type-role="quote">
             <span className="ss-paren ss-paren--signal">(</span>
             {contents.map((entry, index) => (
-              <span key={entry.id}>
+              <span key={entry.id} {...itemMark(input, 'sections', entry.id)}>
                 {index > 0 ? ', ' : null}
-                <a href={`#${input.ids.prefix}${entry.id}`}>{entry.title}</a>
+                <a
+                  href={`#${input.ids.prefix}${entry.id}`}
+                  // The title word for word, with no aside cut from it, is its field's.
+                  {...(wholeTitle(part, entry.id)
+                    ? fieldMark(input, 'sections', entry.id, 'title')
+                    : {})}
+                >
+                  {entry.title}
+                </a>
               </span>
             ))}
             <span className="ss-paren ss-paren--signal">)</span>

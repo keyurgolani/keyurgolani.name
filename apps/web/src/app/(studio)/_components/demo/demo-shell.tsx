@@ -1,5 +1,6 @@
 'use client';
 
+import type { ContentShape } from '~/lib/studio/content-shape';
 import { useEffect, useState } from 'react';
 import type { DemoBackend } from '~/lib/demo/browser-backend';
 import { browserStorage, demoStore } from '~/lib/demo/storage';
@@ -15,19 +16,21 @@ import type { AppearanceCatalog } from '~/lib/studio/appearance';
 import type { StudioPolicy } from '~/lib/studio/backend';
 import type { StudioDraft } from '~/lib/studio/documents';
 import { useStudioMounted } from '../load/load-boundary';
-import { DemoStudio } from './demo-studio';
+import { DemoDockStudio } from './demo-dock-view';
 
 // Demo Studio's page shell (#9): it loads the browser backend's chunk, the
 // demo's alone, with an import() of its own, so nothing it loads names Owner
 // Studio's adapter, over the visitor's own storage,
 // with the selection the URL or this browser holds, and hands it to
-// DemoStudio. Until the chunk arrives the demo says it's loading; if it
+// Demo Studio, the dock shell (Studio v1.1, §5.7). Until the chunk arrives the demo says it's loading; if it
 // never does, it says so.
 
 export interface DemoShellProps {
   readonly policy: StudioPolicy;
   readonly setup: {
     readonly catalog: AppearanceCatalog;
+    /** The content schema as Studio reads it (Studio v1.1, §5.4.5), for Demo's list editors. */
+    readonly content?: ContentShape;
     readonly schemeModes: SchemeModes;
     readonly unit: { readonly revisionId: string; readonly documents: StudioDraft['documents'] };
     readonly defaults: DemoSelection;
@@ -83,7 +86,7 @@ export function DemoShell({ policy, setup }: DemoShellProps) {
   }, [catalog, schemeModes, unit, defaults, reference]);
 
   return (
-    <DemoStudio
+    <DemoDockStudio
       catalog={catalog}
       schemeModes={schemeModes}
       policy={policy}
@@ -91,6 +94,7 @@ export function DemoShell({ policy, setup }: DemoShellProps) {
       reference={reference ? { name: reference.name, defaults: reference.defaults } : null}
       initialSource={source}
       caseStudy={caseStudySlug(unit.documents.portfolio.model)}
+      {...(setup.content ? { content: setup.content } : {})}
       failed={failed && backend === null}
     />
   );

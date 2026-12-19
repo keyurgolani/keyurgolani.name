@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { fieldMark } from '@portfolio/kit';
 import { footerOutline } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import type { HomeModel } from './model';
@@ -79,9 +80,15 @@ export function Colophon({ input, model }: { input: VariantRenderInput; model?: 
   return (
     <footer className="ee-colophon" data-type-role="body-compact">
       <p className="ee-colophon__name">
-        <b data-type-role="title">{footer.name}</b>
-        {footer.tagline ? <span>{footer.tagline}</span> : null}
-        {identity.location ? <span>{identity.location}</span> : null}
+        <b data-type-role="title" {...fieldMark(input, 'identity', 'name')}>
+          {footer.name}
+        </b>
+        {footer.tagline ? (
+          <span {...fieldMark(input, 'identity', 'tagline')}>{footer.tagline}</span>
+        ) : null}
+        {identity.location ? (
+          <span {...fieldMark(input, 'identity', 'location')}>{identity.location}</span>
+        ) : null}
       </p>
       <p className="ee-colophon__text">
         <b>

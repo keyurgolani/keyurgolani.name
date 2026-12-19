@@ -1,4 +1,5 @@
 import type { Section } from '@portfolio/schema';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import {
   chronologyOf,
   hrefFor,
@@ -6,7 +7,7 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import { beadOf, chronologyLanes, present, rangeOf } from '../model';
-import { Prose, uiLang, Words } from '../parts';
+import { Listed, Prose, uiLang, Words } from '../parts';
 
 // The glass rail (brief §5.2, chronology): a vertical rail of beads, one per
 // entry, by thread: work beads in the accent, study beads hollow, the rest
@@ -30,6 +31,8 @@ export function ChronologyRenderer({ section, input }: SectionRendererProps<Chro
         const from = branchesFrom ? byId.get(branchesFrom) : undefined;
         const into = mergesInto ? byId.get(mergesInto) : undefined;
         const org = present(entry.organization) ? entry.organization : undefined;
+        const at = (...rest: (string | number)[]) => ['chronology', entry.id, ...rest] as const;
+        const forked = from ?? into;
         return (
           <li
             key={entry.id}
@@ -39,11 +42,16 @@ export function ChronologyRenderer({ section, input }: SectionRendererProps<Chro
             data-bead={beadOf(entry)}
             data-lane={String(Math.min(lane, 2))}
             data-fork={from ? 'from' : into ? 'into' : undefined}
+            {...itemMark(input, ...at())}
           >
             <span className="ag-stop__bead" aria-hidden="true" />
             <div className="ag-stop__body">
               {/* The title, then its dates: the order read is the order seen, the dates at the row's end. */}
-              <h4 className="ag-stop__title" data-type-role="title">
+              <h4
+                className="ag-stop__title"
+                data-type-role="title"
+                {...fieldMark(input, ...at('title'))}
+              >
                 {entry.title}
               </h4>
               <p className="ag-stop__when ag-num" data-type-role="caption">
@@ -53,19 +61,33 @@ export function ChronologyRenderer({ section, input }: SectionRendererProps<Chro
                 <p className="ag-stop__where" data-type-role="body-compact">
                   {org ? (
                     entry.organizationUrl ? (
-                      <a href={hrefFor(entry.organizationUrl, input)}>{org}</a>
+                      <a
+                        href={hrefFor(entry.organizationUrl, input)}
+                        {...fieldMark(input, ...at('organization'))}
+                      >
+                        {org}
+                      </a>
                     ) : (
-                      <span>{org}</span>
+                      <span {...fieldMark(input, ...at('organization'))}>{org}</span>
                     )
                   ) : null}
-                  {present(entry.field) ? <span>{entry.field}</span> : null}
-                  {present(entry.location) ? <span>{entry.location}</span> : null}
+                  {present(entry.field) ? (
+                    <span {...fieldMark(input, ...at('field'))}>{entry.field}</span>
+                  ) : null}
+                  {present(entry.location) ? (
+                    <span {...fieldMark(input, ...at('location'))}>{entry.location}</span>
+                  ) : null}
                 </p>
               ) : null}
               {from || into ? (
                 <p className="ag-stop__fork" data-type-role="caption">
                   <Words lang={lang}>{from ? 'Grew out of ' : 'Folded into '}</Words>
-                  <span>{(from ?? into)!.title}</span>
+                  <span
+                    {...itemMark(input, 'chronology', forked!.id)}
+                    {...fieldMark(input, 'chronology', forked!.id, 'title')}
+                  >
+                    {forked!.title}
+                  </span>
                 </p>
               ) : null}
               {present(entry.description) ? (
@@ -74,25 +96,36 @@ export function ChronologyRenderer({ section, input }: SectionRendererProps<Chro
                   input={input}
                   role="body-compact"
                   className="ag-stop__text"
+                  field={fieldMark(input, ...at('description'))}
                 />
               ) : null}
               {entry.highlights?.length ? (
                 <ul className="ag-stop__points" data-type-role="body-compact">
-                  {entry.highlights.filter(present).map((item, index) => (
-                    <li key={index}>{item}</li>
-                  ))}
+                  {entry.highlights
+                    .map((item, index) => ({ item, index }))
+                    .filter(({ item }) => present(item))
+                    .map(({ item, index }, key) => (
+                      <li key={key} {...fieldMark(input, ...at('highlights', index))}>
+                        {item}
+                      </li>
+                    ))}
                 </ul>
               ) : null}
               {entry.achievements?.some(present) ? (
                 <ul className="ag-stop__points" data-type-role="body-compact">
-                  {entry.achievements.filter(present).map((item, index) => (
-                    <li key={index}>{item}</li>
-                  ))}
+                  {entry.achievements
+                    .map((item, index) => ({ item, index }))
+                    .filter(({ item }) => present(item))
+                    .map(({ item, index }, key) => (
+                      <li key={key} {...fieldMark(input, ...at('achievements', index))}>
+                        {item}
+                      </li>
+                    ))}
                 </ul>
               ) : null}
               {entry.skills?.some(present) ? (
                 <p className="ag-stop__where" data-type-role="caption">
-                  {entry.skills.filter(present).join(', ')}
+                  <Listed input={input} items={entry.skills} at={at('skills')} />
                 </p>
               ) : null}
             </div>

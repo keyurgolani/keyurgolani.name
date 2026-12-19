@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Hero } from '@portfolio/schema';
 import { Action } from '@portfolio/appearance/primitives';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import {
   chronologyOf,
   Heading,
@@ -9,7 +10,7 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import { uiLang, Words } from './parts';
+import { Joined, uiLang, Words } from './parts';
 
 // The title card (redesign, scene 1): the hero as the film's opening
 // frame. Under the scene's own top bar, the picture holds the name set to
@@ -22,18 +23,45 @@ import { uiLang, Words } from './parts';
 
 /** The role the portfolio's chronology says is current: the first entry with no end, else none. */
 export function currentRole(input: VariantRenderInput): string | undefined {
+  return currentEntry(input)?.title;
+}
+
+/** The chronology entry currentRole() names. */
+export function currentEntry(input: VariantRenderInput) {
   const entries = input.portfolio.sections.flatMap((section) => chronologyOf(section, input));
-  const current = entries.find((entry) => entry.kind === 'role' && entry.period?.end === undefined);
-  return current?.title;
+  return entries.find((entry) => entry.kind === 'role' && entry.period?.end === undefined);
+}
+
+/** The current role's title, its field's and its entry's marks in a preview render, the string in a public one. */
+export function CurrentRole({ input }: { input: VariantRenderInput }) {
+  const entry = currentEntry(input);
+  if (!entry) return null;
+  return (
+    <Mark input={input} at={['chronology', entry.id, 'title']} item={['chronology', entry.id]}>
+      {entry.title}
+    </Mark>
+  );
 }
 
 /** Two credits, one at each end of a row: a row with neither is left out. */
-function Credits({ start, end }: { start?: string; end?: string }) {
+function Credits({
+  start,
+  end,
+  marks = {},
+}: {
+  start?: string;
+  end?: string;
+  /** Each credit's field marks, in a preview render. */
+  marks?: {
+    readonly start?: Readonly<Record<string, string>>;
+    readonly end?: Readonly<Record<string, string>>;
+  };
+}) {
   if (!present(start) && !present(end)) return null;
   return (
     <p className="hc-card__credits" data-type-role="label">
-      <span>{start}</span>
-      <span>{end}</span>
+      <span {...(present(start) ? marks.start : {})}>{start}</span>
+      <span {...(present(end) ? marks.end : {})}>{end}</span>
     </p>
   );
 }
@@ -64,42 +92,81 @@ export function TitleCard({ section, input, level }: SectionRendererProps<Hero>)
     <>
       <div className="hc-card">
         {/* The hero's own title is its label, the first credit; the identity's tagline then reads at the foot. */}
-        <Credits start={present(section.title) ? section.title : credit} end={identity.location} />
-        <Heading level={level} className="hc-card__name">
+        <Credits
+          start={present(section.title) ? section.title : credit}
+          end={identity.location}
+          marks={{
+            start: present(section.title)
+              ? fieldMark(input, 'sections', section.id, 'title')
+              : fieldMark(input, 'identity', 'tagline'),
+            end: fieldMark(input, 'identity', 'location'),
+          }}
+        />
+        <Heading
+          level={level}
+          className="hc-card__name"
+          field={
+            present(section.name)
+              ? fieldMark(input, 'sections', section.id, 'name')
+              : fieldMark(input, 'identity', 'name')
+          }
+        >
           {name}
         </Heading>
         <div className="hc-card__foot" data-type-role="label">
           <span>
-            {[present(section.title) ? credit : undefined, identity.pronouns]
-              .filter(present)
-              .join(', ')}
+            <Joined
+              input={input}
+              parts={[
+                [present(section.title) ? credit : undefined, ['identity', 'tagline']],
+                [identity.pronouns, ['identity', 'pronouns']],
+              ]}
+            />
           </span>
           {ctas.length > 0 ? (
             <ul className="hc-card__actions" role="list">
               {ctas.map((link, index) => (
-                <li key={index}>
+                <li key={index} {...itemMark(input, 'sections', section.id, 'ctas', index)}>
                   <Action
                     href={hrefFor(link.url, input)}
                     emphasis={index === 0 ? 'primary' : 'secondary'}
                   >
-                    {labelOf(link)}
+                    {typeof labelOf(link) === 'string' && present(link.label) ? (
+                      <Mark input={input} at={['sections', section.id, 'ctas', index, 'label']}>
+                        {labelOf(link)}
+                      </Mark>
+                    ) : (
+                      labelOf(link)
+                    )}
                   </Action>
                 </li>
               ))}
             </ul>
           ) : null}
-          <span>{currentRole(input)}</span>
+          <span>
+            <CurrentRole input={input} />
+          </span>
         </div>
       </div>
       {present(tagline) || present(section.subtagline) ? (
         <div className="hc-card__subtitles">
           {present(tagline) ? (
-            <p className="hc-card__tagline" data-type-role="title">
+            <p
+              className="hc-card__tagline"
+              data-type-role="title"
+              {...(present(section.tagline)
+                ? fieldMark(input, 'sections', section.id, 'tagline')
+                : fieldMark(input, 'identity', 'tagline'))}
+            >
               {tagline}
             </p>
           ) : null}
           {present(section.subtagline) ? (
-            <p className="hc-card__subtagline" data-type-role="body">
+            <p
+              className="hc-card__subtagline"
+              data-type-role="body"
+              {...fieldMark(input, 'sections', section.id, 'subtagline')}
+            >
               {section.subtagline}
             </p>
           ) : null}

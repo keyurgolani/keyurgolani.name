@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import type { ChronologyEntry } from '@portfolio/schema';
+import { Fragment, type ReactNode } from 'react';
+import type { ChronologyEntry, Work } from '@portfolio/schema';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import {
   chronologyOf,
   formatFigure,
@@ -37,16 +38,25 @@ import { moment } from './model/dates';
 import {
   ANCHORS,
   backHref,
+  ChapterTitle,
   chapterHref,
+  Fields,
   homeHref,
   idOf,
+  joined,
+  Listed,
+  listParts,
   locatorHref,
   Md,
+  mk,
   Out,
+  partTitle,
   cite,
+  RoleLine,
   Sub,
   Unbroken,
   When,
+  type FieldMarks,
   type Input,
 } from './text';
 
@@ -97,10 +107,13 @@ export function DropCap({
   source,
   input,
   className,
+  field,
 }: {
   source: string | undefined;
   input: Input;
   className: string;
+  /** Its field's marker, in a preview render. */
+  field?: FieldMarks;
 }) {
   if (!present(source)) return null;
   const first = source.trim().split(/\n\s*\n/)[0] ?? '';
@@ -115,6 +128,7 @@ export function DropCap({
       className={[className, capped ? 'ch-cap' : '', open ? 'ch-cap--open' : '']
         .filter(Boolean)
         .join(' ')}
+      field={field}
     />
   );
 }
@@ -148,6 +162,36 @@ function namesParent(description: string | undefined, parent: ChronologyEntry): 
   );
 }
 
+/** Nodes joined as listed() joins names: "A, B and C". */
+function ListedNodes({ nodes }: { nodes: readonly ReactNode[] }) {
+  return (
+    <>
+      {nodes.map((node, index) => (
+        <Fragment key={index}>
+          {index === 0 ? null : index === nodes.length - 1 ? ' and ' : ', '}
+          {node}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** The entry of a chapter that first names a value of `key`, for a line that gathers them. */
+const entryWith = (
+  entries: readonly ChronologyEntry[],
+  key: 'location' | 'skills',
+  value: string,
+) =>
+  entries.find((entry) =>
+    key === 'location' ? entry.location === value : (entry.skills ?? []).includes(value),
+  );
+
+/** Where a placement is in its work: its cover, or one of its media. */
+const placementAt = (work: Work, placement: unknown) =>
+  placement === work.cover
+    ? (['works', work.id, 'cover'] as const)
+    : (['works', work.id, 'media', (work.media ?? []).indexOf(placement as never)] as const);
+
 function Opener({
   input,
   book,
@@ -175,7 +219,68 @@ function Opener({
     ...(e.highlights ?? []),
     ...(e.achievements ?? []),
   ]);
+  // Each highlight's entry and field, in the same order.
+  const highlightAt = chapter.entries.flatMap((e) => [
+    ...(e.highlights ?? []).map((_, i) => ({
+      entry: e,
+      at: ['chronology', e.id, 'highlights', i] as const,
+    })),
+    ...(e.achievements ?? []).map((_, i) => ({
+      entry: e,
+      at: ['chronology', e.id, 'achievements', i] as const,
+    })),
+  ]);
   const skills = [...new Set(chapter.entries.flatMap((e) => e.skills ?? []))];
+  // The role line in a preview render: each role and each place in its entry's Marks.
+  const roleNode =
+    input.marks && single ? (
+      <>
+        {joined(
+          [
+            chapter.roles.length > 0 ? (
+              <Fragment key="r">
+                <ListedNodes
+                  nodes={chapter.roles.map((role, i) => (
+                    <RoleLine key={i} input={input} entry={chapter.entries[i]!} text={role} />
+                  ))}
+                />
+                .
+              </Fragment>
+            ) : null,
+            chapter.locations.length > 0 ? (
+              <Fragment key="l">
+                <ListedNodes
+                  nodes={chapter.locations.map((place) => {
+                    const entry = entryWith(chapter.entries, 'location', place);
+                    return entry
+                      ? mk(input, place, ['chronology', entry.id, 'location'], {
+                          item: ['chronology', entry.id],
+                        })
+                      : place;
+                  })}
+                />
+                .
+              </Fragment>
+            ) : null,
+          ],
+          ' ',
+        )}
+      </>
+    ) : input.marks && chapter.locations.length > 0 ? (
+      <>
+        <ListedNodes
+          nodes={chapter.locations.map((place) => {
+            const entry = entryWith(chapter.entries, 'location', place);
+            return entry
+              ? mk(input, place, ['chronology', entry.id, 'location'], {
+                  item: ['chronology', entry.id],
+                })
+              : place;
+          })}
+        />
+        .
+      </>
+    ) : undefined;
   const capAt = chapter.entries.findIndex((entry) => present(entry.description));
   const entryFrame = (entry: ChronologyEntry) => {
     const section = sectionOfEntry(input, entry);
@@ -191,7 +296,7 @@ function Opener({
         <h1 className="op-title">
           <span className="ch-sr">Chapter {chapter.n}: </span>
           <span className="op-title__t" data-type-role="headline">
-            {chapter.title}
+            <ChapterTitle input={input} chapter={chapter} />
           </span>
         </h1>
         {present(chapter.span) ? (
@@ -206,7 +311,7 @@ function Opener({
         ) : null}
         {roleLine ? (
           <p className="op-roles" data-type-role="body-compact">
-            {roleLine}
+            {roleNode ?? roleLine}
           </p>
         ) : null}
         {map.length > 0 ? (
@@ -215,7 +320,7 @@ function Opener({
             <ol role="list" data-type-role="body-compact">
               {map.map((p) => (
                 <li key={p.key}>
-                  <a href={`#${idOf(input, p.key)}`}>{p.title}</a>
+                  <a href={`#${idOf(input, p.key)}`}>{partTitle(input, p)}</a>
                   {book.options.folios ? (
                     <span className="op-map__pg" data-type-role="numeric">
                       {headPage(p)}
@@ -231,12 +336,26 @@ function Opener({
       <Page side="recto">
         {single ? (
           singleFrame ? (
-            <article className="op-text" {...singleFrame}>
-              <DropCap source={single.description} input={input} className="op-desc" />
+            <article
+              className="op-text"
+              {...singleFrame}
+              {...itemMark(input, 'chronology', single.id)}
+            >
+              <DropCap
+                source={single.description}
+                input={input}
+                className="op-desc"
+                field={fieldMark(input, 'chronology', single.id, 'description')}
+              />
             </article>
           ) : (
-            <div className="op-text">
-              <DropCap source={single.description} input={input} className="op-desc" />
+            <div className="op-text" {...itemMark(input, 'chronology', single.id)}>
+              <DropCap
+                source={single.description}
+                input={input}
+                className="op-desc"
+                field={fieldMark(input, 'chronology', single.id, 'description')}
+              />
             </div>
           )
         ) : (
@@ -244,28 +363,62 @@ function Opener({
             {chapter.entries.map((entry, index) => {
               const frame = entryFrame(entry);
               const cap = index === capAt;
+              const at = (key: string) => ['chronology', entry.id, key] as const;
               const body = (
                 <>
                   <h2 className="op-entry__t" data-type-role="title">
-                    {[entry.title, entry.field].filter(Boolean).join(', ')}
+                    <Fields
+                      input={input}
+                      parts={[
+                        [entry.title || undefined, at('title')],
+                        [entry.field || undefined, at('field')],
+                      ]}
+                    />
                   </h2>
                   <p className="op-entry__m" data-type-role="body-compact">
-                    {[entry.organization, entry.location].filter(Boolean).join(', ')}.{' '}
-                    <span className="ch-nobreak">{yearsOf(entry, input)}</span>
+                    <Fields
+                      input={input}
+                      parts={[
+                        [entry.organization || undefined, at('organization')],
+                        [entry.location || undefined, at('location')],
+                      ]}
+                      blanks
+                    />
+                    {'.'} <span className="ch-nobreak">{yearsOf(entry, input)}</span>
                   </p>
                   {cap ? (
-                    <DropCap source={entry.description} input={input} className="op-desc" />
+                    <DropCap
+                      source={entry.description}
+                      input={input}
+                      className="op-desc"
+                      field={fieldMark(input, ...at('description'))}
+                    />
                   ) : (
-                    <Md source={entry.description} input={input} className="op-desc" role="body" />
+                    <Md
+                      source={entry.description}
+                      input={input}
+                      className="op-desc"
+                      role="body"
+                      field={fieldMark(input, ...at('description'))}
+                    />
                   )}
                 </>
               );
               return frame ? (
-                <article key={entry.id} className="op-entry" {...frame}>
+                <article
+                  key={entry.id}
+                  className="op-entry"
+                  {...frame}
+                  {...itemMark(input, 'chronology', entry.id)}
+                >
                   {body}
                 </article>
               ) : (
-                <div key={entry.id} className="op-entry">
+                <div
+                  key={entry.id}
+                  className="op-entry"
+                  {...itemMark(input, 'chronology', entry.id)}
+                >
                   {body}
                 </div>
               );
@@ -275,7 +428,15 @@ function Opener({
         {highlights.length > 0 ? (
           <ul className="op-hl ch-bars" role="list" data-type-role="body-compact">
             {highlights.map((h, i) => (
-              <li key={i}>
+              <li
+                key={i}
+                {...(highlightAt[i]
+                  ? {
+                      ...itemMark(input, 'chronology', highlightAt[i]!.entry.id),
+                      ...fieldMark(input, ...highlightAt[i]!.at),
+                    }
+                  : {})}
+              >
                 <Unbroken text={h} />
               </li>
             ))}
@@ -288,19 +449,49 @@ function Opener({
               const section = sectionOfEntry(input, side);
               return section ? frames.take(section) : null;
             })();
+            const sideAt = (key: string) => ['chronology', side.id, key] as const;
             const line = (
-              <p className="op-along" data-type-role="body-compact">
+              <p
+                className="op-along"
+                data-type-role="body-compact"
+                {...itemMark(input, 'chronology', side.id)}
+              >
                 <b>Alongside.</b>{' '}
-                {[side.title, side.organization, side.location].filter(present).join(', ')}
+                <Fields
+                  input={input}
+                  parts={[
+                    [side.title, sideAt('title')],
+                    [side.organization, sideAt('organization')],
+                    [side.location, sideAt('location')],
+                  ]}
+                />
                 {side.period.start ? (
                   <>
                     , since <When raw={side.period.start} input={input} />
                   </>
                 ) : null}
-                . {side.description ? <Md source={side.description} input={input} inline /> : null}
-                {parent && !namesParent(side.description, parent)
-                  ? ` It grew out of the work as ${parent.title}.`
-                  : null}
+                {'. '}
+                {side.description ? (
+                  <Md
+                    source={side.description}
+                    input={input}
+                    inline
+                    field={fieldMark(input, ...sideAt('description'))}
+                  />
+                ) : null}
+                {parent && !namesParent(side.description, parent) ? (
+                  input.marks ? (
+                    <>
+                      {' It grew out of the work as '}
+                      {mk(input, parent.title, ['chronology', parent.id, 'title'], {
+                        item: ['chronology', parent.id],
+                      })}
+                      {'.'}
+                    </>
+                  ) : (
+                    ` It grew out of the work as ${parent.title}.`
+                  )
+                ) : null}
               </p>
             );
             return frame ? (
@@ -313,7 +504,25 @@ function Opener({
           })}
           {skills.length > 0 ? (
             <p className="op-skills" data-type-role="body-compact">
-              <b>Working in</b> {listed(skills)}.
+              <b>Working in</b>{' '}
+              {input.marks ? (
+                <ListedNodes
+                  nodes={skills.map((skill) => {
+                    const entry = entryWith(chapter.entries, 'skills', skill);
+                    return entry
+                      ? mk(
+                          input,
+                          skill,
+                          ['chronology', entry.id, 'skills', (entry.skills ?? []).indexOf(skill)],
+                          { item: ['chronology', entry.id] },
+                        )
+                      : skill;
+                  })}
+                />
+              ) : (
+                listed(skills)
+              )}
+              .
             </p>
           ) : null}
         </div>
@@ -353,6 +562,7 @@ function Plate({
       , released <When raw={work.releasedAt} input={input} />
     </>
   ) : null;
+  const ownAt = own ? placementAt(work, own) : undefined;
   const image = (
     <figure className="pl">
       <Picture placement={work.cover ?? work.media?.[0]} input={input} className="pl__img" />
@@ -361,12 +571,21 @@ function Plate({
         <span>
           {present(own?.caption) ? (
             <>
-              {own.caption}
-              {own.location ? `, ${own.location}` : null}
+              {mk(input, own.caption, [...ownAt!, 'caption'])}
+              {own.location ? (
+                input.marks ? (
+                  <>
+                    {', '}
+                    {mk(input, own.location, [...ownAt!, 'location'])}
+                  </>
+                ) : (
+                  `, ${own.location}`
+                )
+              ) : null}
             </>
           ) : (
             <>
-              {work.title}
+              {mk(input, work.title, ['works', work.id, 'title'])}
               {since}
             </>
           )}
@@ -382,9 +601,10 @@ function Plate({
   });
   const ctx = renderContext(input, part.section, 2);
   const facts: [string, ReactNode][] = [];
-  if (work.artist) facts.push(['By', work.artist]);
-  if (work.role) facts.push(['Role', work.role]);
-  if (work.organization) facts.push(['For', work.organization]);
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  if (work.artist) facts.push(['By', mk(input, work.artist, at('artist'))]);
+  if (work.role) facts.push(['Role', mk(input, work.role, at('role'))]);
+  if (work.organization) facts.push(['For', mk(input, work.organization, at('organization'))]);
   if (work.period?.start)
     facts.push(['Since', <When key="s" raw={work.period.start} input={input} />]);
   if (work.releasedAt)
@@ -392,12 +612,36 @@ function Plate({
       'Released',
       <>
         <When raw={work.releasedAt} input={input} />
-        {work.label ? `, ${work.label}` : null}
+        {work.label ? (
+          input.marks ? (
+            <>
+              {', '}
+              {mk(input, work.label, at('label'))}
+            </>
+          ) : (
+            `, ${work.label}`
+          )
+        ) : null}
       </>,
     ]);
-  if (work.tools?.length) facts.push(['Made with', listed(work.tools)]);
+  if (work.tools?.length)
+    facts.push([
+      'Made with',
+      <Listed key="t" input={input} parts={listParts(work.tools, at('tools'))} />,
+    ]);
   const filed = [...new Set([...(work.tags ?? []), ...(own?.tags ?? [])])];
-  if (filed.length) facts.push(['Filed under', listed(filed)]);
+  // Each filed term where it's written: the work's tags, else its picture's.
+  const filedAt = (term: string) =>
+    (work.tags ?? []).includes(term)
+      ? at('tags', (work.tags ?? []).indexOf(term))
+      : ownAt
+        ? ([...ownAt, 'tags', (own?.tags ?? []).indexOf(term)] as const)
+        : undefined;
+  if (filed.length)
+    facts.push([
+      'Filed under',
+      <Listed key="f" input={input} parts={filed.map((term) => [term, filedAt(term)])} />,
+    ]);
   if (work.links?.length)
     facts.push([
       'Links',
@@ -405,7 +649,12 @@ function Plate({
         {work.links.map((link, i) => (
           <span key={link.url}>
             {i > 0 ? ', ' : null}
-            <Out url={link.url} input={input}>
+            <Out
+              url={link.url}
+              input={input}
+              item={at('links', i)}
+              {...(link.label !== undefined ? { at: at('links', i, 'label') } : {})}
+            >
               {link.label ?? link.platform ?? link.url}
             </Out>
           </span>
@@ -416,21 +665,40 @@ function Plate({
     part.section.subtitle && part.section.kind === 'works' && part.section.items.length === 1
       ? part.section.subtitle
       : work.summary;
+  const ledeField =
+    lede === part.section.subtitle
+      ? fieldMark(input, 'sections', part.section.id, 'subtitle')
+      : fieldMark(input, ...at('summary'));
   const text = (
     <>
       {frame && present(part.section.title) && part.section.title !== work.title ? (
-        <p className="ch-label ch-caps">{part.section.title}</p>
+        <p className="ch-label ch-caps" {...fieldMark(input, 'sections', part.section.id, 'title')}>
+          {part.section.title}
+        </p>
       ) : null}
-      <h2 className="pl__t" id={headId} data-type-role="headline">
+      <h2
+        className="pl__t"
+        id={headId}
+        data-type-role="headline"
+        {...fieldMark(input, ...at('title'))}
+      >
         {work.title}
       </h2>
-      {present(lede) ? <Md source={lede} input={input} className="pl__lede" role="quote" /> : null}
-      <Md source={work.description} input={input} className="pl__desc" role="body" />
+      {present(lede) ? (
+        <Md source={lede} input={input} className="pl__lede" role="quote" field={ledeField} />
+      ) : null}
+      <Md
+        source={work.description}
+        input={input}
+        className="pl__desc"
+        role="body"
+        field={fieldMark(input, ...at('description'))}
+      />
       {work.tracks?.length ? (
         <ol className="pl__tracks" data-type-role="body-compact">
           {work.tracks.map((track, i) => (
-            <li key={i}>
-              <span>{track.title}</span>
+            <li key={i} {...itemMark(input, ...at('tracks', i))}>
+              <span {...fieldMark(input, ...at('tracks', i, 'title'))}>{track.title}</span>
               {track.durationSeconds ? (
                 <span className="pl__dur" data-type-role="numeric">
                   {Math.floor(track.durationSeconds / 60)}:
@@ -444,7 +712,7 @@ function Plate({
       {work.highlights?.length ? (
         <ul className="pl__hl ch-bars" role="list" data-type-role="body-compact">
           {work.highlights.map((h, i) => (
-            <li key={i}>
+            <li key={i} {...fieldMark(input, ...at('highlights', i))}>
               <Unbroken text={h} />
             </li>
           ))}
@@ -464,12 +732,26 @@ function Plate({
         <p className="pl__xref" data-type-role="body-compact">
           <b>See also</b>{' '}
           {seeAlso.map(({ evidence, at }, i) => (
-            <span key={evidence.id}>
+            <span key={evidence.id} {...itemMark(input, 'evidence', evidence.id)}>
               {i > 0 ? '; ' : null}
-              {evidence.title ?? evidence.statement}
+              {mk(input, evidence.title ?? evidence.statement, [
+                'evidence',
+                evidence.id,
+                evidence.title !== undefined ? 'title' : 'statement',
+              ])}
               {evidence.publication || evidence.venue ? (
                 <>
-                  , <i>{evidence.publication ?? evidence.venue}</i>
+                  {', '}
+                  <i
+                    {...fieldMark(
+                      input,
+                      'evidence',
+                      evidence.id,
+                      evidence.publication ? 'publication' : 'venue',
+                    )}
+                  >
+                    {evidence.publication ?? evidence.venue}
+                  </i>
                 </>
               ) : null}
               ,{' '}
@@ -495,6 +777,7 @@ function Plate({
         className={`ch-spread ch-spread--plate${recto ? ' ch-spread--plate-recto' : ''}`}
         id={idOf(input, part.key)}
         aria-labelledby={headId}
+        {...itemMark(input, 'works', work.id)}
       >
         <Page side="verso">{recto ? text : image}</Page>
         <span className="ch-gutter" aria-hidden="true" />
@@ -512,19 +795,37 @@ function Series({ input, part, frames }: { input: Input; part: SeriesPart; frame
       Object.hasOwn(input.media, placement.asset) && input.media[placement.asset]!.kind === 'image',
   );
   const subtitle = part.section.subtitle ?? part.work.summary;
+  const work = part.work;
+  const titleMarks =
+    part.title === part.section.title
+      ? fieldMark(input, 'sections', part.section.id, 'title')
+      : part.title === work.title
+        ? fieldMark(input, 'works', work.id, 'title')
+        : {};
   return (
     <Framed attributes={frames.take(part.section)}>
       <article
         className="ch-spread ch-spread--series"
         id={idOf(input, part.key)}
         aria-labelledby={headId}
+        {...itemMark(input, 'works', work.id)}
       >
         <div className="sr__head">
-          <h2 className="sr__t" id={headId} data-type-role="headline">
+          <h2 className="sr__t" id={headId} data-type-role="headline" {...titleMarks}>
             {part.title}
           </h2>
           {present(subtitle) ? (
-            <Md source={subtitle} input={input} className="sr__sub" role="quote" />
+            <Md
+              source={subtitle}
+              input={input}
+              className="sr__sub"
+              role="quote"
+              field={
+                part.section.subtitle !== undefined
+                  ? fieldMark(input, 'sections', part.section.id, 'subtitle')
+                  : fieldMark(input, 'works', work.id, 'summary')
+              }
+            />
           ) : null}
         </div>
         <div className="sr__row">
@@ -532,11 +833,12 @@ function Series({ input, part, frames }: { input: Input; part: SeriesPart; frame
             <figure key={placement.asset} className="sr__fig">
               <Picture placement={placement} input={input} className="pl__img" />
               <figcaption className="pl__cap" data-type-role="caption">
-                <span className="pl__no">Plate {part.plates[i]}</span> {placement.caption}
+                <span className="pl__no">Plate {part.plates[i]}</span>{' '}
+                {mk(input, placement.caption, [...placementAt(work, placement), 'caption'])}
                 {placement.location || placement.takenAt ? (
                   <span className="sr__where">
                     {placement.caption ? '. ' : null}
-                    {placement.location}
+                    {mk(input, placement.location, [...placementAt(work, placement), 'location'])}
                     {placement.location && placement.takenAt ? ', ' : null}
                     {placement.takenAt ? <When raw={placement.takenAt} input={input} /> : null}
                   </span>
@@ -635,28 +937,42 @@ function Close({
         {now ? (
           <article className="cl__now" {...(frames.take(now) ?? {})}>
             <p className="cl__asof" data-type-role="body-compact">
-              {now.title ?? 'Now'}
+              {now.title !== undefined
+                ? mk(input, now.title, ['sections', now.id, 'title'])
+                : 'Now'}
               {now.asOf ? (
                 <>
                   , as of <When raw={now.asOf} input={input} />
                 </>
               ) : null}
             </p>
-            <Sub section={now} />
-            <Md source={now.body} input={input} className="cl__body" role="body" />
+            <Sub section={now} input={input} />
+            <Md
+              source={now.body}
+              input={input}
+              className="cl__body"
+              role="body"
+              field={fieldMark(input, 'sections', now.id, 'body')}
+            />
           </article>
         ) : null}
         {focus ? (
           <article className="cl__focus" {...(frames.take(focus) ?? {})}>
             {present(focus.title) ? (
-              <h3 className="cl__h" data-type-role="title">
+              <h3
+                className="cl__h"
+                data-type-role="title"
+                {...fieldMark(input, 'sections', focus.id, 'title')}
+              >
                 {focus.title}
               </h3>
             ) : null}
-            <Sub section={focus} />
+            <Sub section={focus} input={input} />
             <ul className="ch-bars" role="list" data-type-role="body">
               {focus.items.map((item, i) => (
-                <li key={i}>{item}</li>
+                <li key={i} {...fieldMark(input, 'sections', focus.id, 'items', i)}>
+                  {item}
+                </li>
               ))}
             </ul>
           </article>
@@ -666,10 +982,16 @@ function Close({
       <Page side="recto">
         {github ? (
           <article className="cl__gh" {...(frames.take(github) ?? {})}>
-            <h3 className="cl__h" data-type-role="title">
+            <h3
+              className="cl__h"
+              data-type-role="title"
+              {...(github.title !== undefined
+                ? fieldMark(input, 'sections', github.id, 'title')
+                : {})}
+            >
               {github.title ?? 'GitHub'}
             </h3>
-            <Sub section={github} />
+            <Sub section={github} input={input} />
             <p className="cl__ghtext" data-type-role="body">
               <a href={profile}>@{github.username}</a>
               {data ? (
@@ -717,7 +1039,11 @@ export interface TurnHalf {
   readonly dir: string;
   readonly n?: number;
   readonly title: string;
+  /** The title in a preview render, in its Marks. */
+  readonly node?: ReactNode;
   readonly sub?: string;
+  /** The sub line in a preview render, in its Marks. */
+  readonly subNode?: ReactNode;
   readonly ink?: number;
 }
 
@@ -741,11 +1067,11 @@ export function Turnstile({
           </span>
         ) : null}
         <span className="ts__t" data-type-role="headline">
-          {t.title}
+          {input.marks && t.node ? t.node : t.title}
         </span>
         {t.sub ? (
           <span className="ts__sub" data-type-role="body-compact">
-            {t.sub}
+            {input.marks && t.subNode ? t.subNode : t.sub}
           </span>
         ) : null}
       </a>
@@ -768,6 +1094,7 @@ export const chapterHalf = (input: Input, chapter: Chapter, dir: string): TurnHa
   dir,
   n: chapter.n,
   title: chapter.title,
+  node: <ChapterTitle input={input} chapter={chapter} />,
   sub: chapter.years,
   ink: chapter.ink,
 });

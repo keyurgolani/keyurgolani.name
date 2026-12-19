@@ -7,7 +7,6 @@ import {
   catalogFilter,
   FAMILIES,
   familyCounts,
-  familyOf,
   matchesQuery,
   quietToLoud,
 } from './catalog-filter';
@@ -41,14 +40,6 @@ test('every scheme and language in the catalog carries a family its chips list',
       all!.count,
     );
   }
-  const schemes = catalog.axes.find((each) => each.axis === 'colorScheme')!.options;
-  assert.equal(
-    familyOf(
-      'colorScheme',
-      schemes.find((each) => each.id === 'warm-parchment'),
-    ),
-    'earthy',
-  );
 });
 
 test('a family and a search each narrow the list, a pack with no family lists under All only, and the sort runs quiet to loud', () => {
@@ -67,7 +58,6 @@ test('a family and a search each narrow the list, a pack with no family lists un
     ['warm-parchment'],
   );
   assert.ok(matchesQuery(options[1]!, 'stable'), 'the tier');
-  assert.equal(familyOf('colorScheme', options[2]), ALL);
   assert.deepEqual(
     familyCounts('colorScheme', options).map(({ id, count }) => `${id} ${count}`),
     ['all 3', 'earthy 1', 'neutral 1'],

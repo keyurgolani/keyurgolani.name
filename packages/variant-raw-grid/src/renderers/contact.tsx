@@ -13,8 +13,29 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
+import { footerLinkMarks } from '@portfolio/kit/sections';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import { headId } from '../frame';
-import { Breakable, Fit, Out } from '../parts';
+import { Breakable, Fit, Out, type Marks } from '../parts';
+
+/** A message line with the field it is, for its mark in a preview render. */
+type Said = readonly [text: string, at: readonly AddressSegment[]];
+
+/** The lines that are said, each with its field: blank ones left out. */
+const saidOf = (
+  parts: ReadonlyArray<readonly [string | undefined, readonly AddressSegment[]]>,
+): Said[] => parts.flatMap(([text, at]) => (present(text) ? [[text, at] as const] : []));
+
+/** A footer link's marks: the identity's email's for the one made from it, else its Link's. */
+const linkMarksOf = (
+  input: VariantRenderInput,
+  footer: FooterOutline,
+  link: FooterOutline['links'][number],
+): Marks =>
+  footer.email && link === footer.email
+    ? fieldMark(input, 'identity', 'email')
+    : footerLinkMarks(input, link);
 
 // The close: one ink block, the page's one closing form (docs/variants.md),
 // whose biggest link is the email. The contact section's frame holds it
@@ -105,8 +126,8 @@ function Ask({
 }: {
   footer: FooterOutline;
   input: VariantRenderInput;
-  lead?: string;
-  message: readonly string[];
+  lead?: Said;
+  message: readonly Said[];
   /** The block's heading, when the big link is all it holds: hung on the link's cell. */
   head?: ReactNode;
 }) {
@@ -122,11 +143,13 @@ function Ask({
         <div className="rg-cell rg-ink__msg">
           {lead !== undefined ? (
             <p className="rg-ink__lead">
-              <Fit text={lead} />
+              <Fit text={lead[0]} marks={fieldMark(input, ...lead[1])} />
             </p>
           ) : null}
-          {message.map((text, index) => (
-            <p key={index}>{text}</p>
+          {message.map(([text, at], index) => (
+            <p key={index} {...fieldMark(input, ...at)}>
+              {text}
+            </p>
           ))}
         </div>
       ) : null}
@@ -134,7 +157,11 @@ function Ask({
         <div className={head ? 'rg-cell rg-ink__go rg-ink__go--head' : 'rg-cell rg-ink__go'}>
           {head}
           {primary ? (
-            <a className="rg-ink__mail" href={homeward(primary.href, input)}>
+            <a
+              className="rg-ink__mail"
+              href={homeward(primary.href, input)}
+              {...linkMarksOf(input, footer, primary)}
+            >
               {/* An address keeps its own case: caps are the poster's voice, not the address's. */}
               <span
                 className="rg-name rg-ink__big"
@@ -151,7 +178,11 @@ function Ask({
             </a>
           ) : null}
           {secondary ? (
-            <Out className="rg-ink__second" href={homeward(secondary.href, input)}>
+            <Out
+              className="rg-ink__second"
+              href={homeward(secondary.href, input)}
+              marks={footerLinkMarks(input, secondary)}
+            >
               <Fit text={secondary.text} />
             </Out>
           ) : null}
@@ -171,6 +202,7 @@ function Ways({ input, footer }: { input: VariantRenderInput; footer: FooterOutl
         <li key={link.href}>
           <Out
             href={homeward(link.href, input)}
+            marks={linkMarksOf(input, footer, link)}
             // A name takes the fit with its mark (an address wraps at its own points instead),
             // so the mark never drops to a line of its own.
             {...(ADDRESS.test(link.text)
@@ -205,12 +237,17 @@ function mergedCta(
         <Ask
           footer={footer}
           input={input}
-          {...(takesTitle && present(section.title) ? { lead: section.title } : {})}
-          message={[
-            takesTitle || !present(section.title) ? section.subtitle : undefined,
-            section.description,
-            contactMessage,
-          ].filter(present)}
+          {...(takesTitle && present(section.title)
+            ? { lead: [section.title, ['sections', section.id, 'title']] as const }
+            : {})}
+          message={saidOf([
+            [
+              takesTitle || !present(section.title) ? section.subtitle : undefined,
+              ['sections', section.id, 'subtitle'],
+            ],
+            [section.description, ['sections', section.id, 'description']],
+            [contactMessage, ['contact', 'message']],
+          ])}
         />
       ),
       contact: () => null,
@@ -233,9 +270,20 @@ export function ContactBody({ section, input, level }: SectionRendererProps<Sect
   const ownTitle = present(section.title);
   const heading = ownTitle ? section.title : cta?.title;
   const ctx = renderContext(input, section, level);
+  // The heading: the contact's own title, else the call to action's (with its item, outside its frame).
+  const headingMarks = ownTitle
+    ? fieldMark(input, 'sections', section.id, 'title')
+    : cta
+      ? {
+          ...fieldMark(input, 'sections', cta.id, 'title'),
+          ...itemMark(input, 'sections', cta.id),
+        }
+      : {};
   const tab = present(heading) ? (
     <Heading level={level} className="rg-tab">
-      <span id={headIdOf(input, section.id)}>{heading}</span>
+      <span id={headIdOf(input, section.id)} {...headingMarks}>
+        {heading}
+      </span>
     </Heading>
   ) : null;
   if (cta) {
@@ -244,9 +292,19 @@ export function ContactBody({ section, input, level }: SectionRendererProps<Sect
         {tab ? (
           <div className="rg-cell rg-ink__head">
             {tab}
-            {present(section.subtitle) ? <p className="rg-band__sub">{section.subtitle}</p> : null}
+            {present(section.subtitle) ? (
+              <p className="rg-band__sub" {...fieldMark(input, 'sections', section.id, 'subtitle')}>
+                {section.subtitle}
+              </p>
+            ) : null}
             {!ownTitle && present(cta.title) && present(cta.subtitle) ? (
-              <p className="rg-band__sub">{cta.subtitle}</p>
+              <p
+                className="rg-band__sub"
+                {...fieldMark(input, 'sections', cta.id, 'subtitle')}
+                {...itemMark(input, 'sections', cta.id)}
+              >
+                {cta.subtitle}
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -261,7 +319,8 @@ export function ContactBody({ section, input, level }: SectionRendererProps<Sect
       input={input}
       tab={tab}
       sub={section.subtitle}
-      message={[input.portfolio.contact?.message].filter(present)}
+      subAt={['sections', section.id, 'subtitle']}
+      message={saidOf([[input.portfolio.contact?.message, ['contact', 'message']]])}
     />
   );
 }
@@ -275,13 +334,16 @@ function Closing({
   input,
   tab,
   sub,
+  subAt,
   message,
 }: {
   footer: FooterOutline;
   input: VariantRenderInput;
   tab: ReactNode;
   sub?: string | undefined;
-  message: readonly string[];
+  /** The subtitle's field. */
+  subAt: readonly AddressSegment[];
+  message: readonly Said[];
 }) {
   const alone =
     tab !== null &&
@@ -294,7 +356,11 @@ function Closing({
       {tab && !alone ? (
         <div className="rg-cell rg-ink__head">
           {tab}
-          {present(sub) ? <p className="rg-band__sub">{sub}</p> : null}
+          {present(sub) ? (
+            <p className="rg-band__sub" {...fieldMark(input, ...subAt)}>
+              {sub}
+            </p>
+          ) : null}
         </div>
       ) : null}
       <Ask footer={footer} input={input} message={message} {...(alone ? { head: tab } : {})} />
@@ -316,12 +382,18 @@ export function CtaBody({ section, input, level }: SectionRendererProps<SectionO
       tab={
         present(section.title) ? (
           <Heading level={level} className="rg-tab">
-            <span id={headIdOf(input, section.id)}>{section.title}</span>
+            <span
+              id={headIdOf(input, section.id)}
+              {...fieldMark(input, 'sections', section.id, 'title')}
+            >
+              {section.title}
+            </span>
           </Heading>
         ) : null
       }
       sub={section.subtitle}
-      message={[section.description].filter(present)}
+      subAt={['sections', section.id, 'subtitle']}
+      message={saidOf([[section.description, ['sections', section.id, 'description']]])}
     />
   );
 }

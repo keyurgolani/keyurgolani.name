@@ -1,4 +1,5 @@
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { sheetSet } from '../model';
 import { ownId, Ui, words } from '../parts';
 import { IndexControl, TitleBlock } from './title-block';
@@ -29,12 +30,17 @@ function IndexList({ input }: { input: VariantRenderInput }) {
           </p>
           <ol role="list" data-type-role="body-compact">
             {sheet.views.map((view) => (
-              <li key={view.section.id}>
+              <li key={view.section.id} {...itemMark(input, 'sections', view.section.id)}>
                 <a href={`${at}#${prefix}${view.section.id}`}>
                   <span className="sx-index__no" data-type-role="numeric">
                     {view.no}
                   </span>
-                  <span lang={view.own ? undefined : lang}>{view.title}</span>
+                  <span
+                    lang={view.own ? undefined : lang}
+                    {...(view.own ? fieldMark(input, 'sections', view.section.id, 'title') : {})}
+                  >
+                    {view.title}
+                  </span>
                 </a>
               </li>
             ))}
@@ -48,7 +54,7 @@ function IndexList({ input }: { input: VariantRenderInput }) {
           </p>
           <ol role="list" data-type-role="body-compact">
             {outline.works.map((work, i) => (
-              <li key={work.id}>
+              <li key={work.id} {...itemMark(input, 'works', work.id)}>
                 <a
                   href={work.href}
                   lang={work.lang}
@@ -57,7 +63,7 @@ function IndexList({ input }: { input: VariantRenderInput }) {
                   <span className="sx-index__no" data-type-role="numeric">
                     {t.detailNo(i + 1)}
                   </span>
-                  <span>{work.title}</span>
+                  <span {...fieldMark(input, 'works', work.id, 'title')}>{work.title}</span>
                 </a>
               </li>
             ))}
@@ -121,7 +127,9 @@ export function PhoneBar({ input, here }: { input: VariantRenderInput; here?: st
   return (
     <div className="sx-phone">
       <a className="sx-phone__name" href={`#${input.ids.main}`} data-type-role="title">
-        <span className="sx-phone__word">{input.portfolio.identity.name}</span>
+        <span className="sx-phone__word" {...fieldMark(input, 'identity', 'name')}>
+          {input.portfolio.identity.name}
+        </span>
       </a>
       <IndexControl input={input} label={t.sheet}>
         <span className="sx-phone__here">

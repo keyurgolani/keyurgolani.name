@@ -9,8 +9,9 @@ import {
   type SectionFrameProps,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
+import { fieldMark, type MarkInput } from '@portfolio/kit';
 import { countOf, kindWord, said, type Count, type Lamp } from '../model';
-import { CountText, Lamps, Words } from '../parts';
+import { CountText, Lamps, type Marks, Words } from '../parts';
 
 // The panel: the one anatomy every section on the wall has. A title-bar
 // strip (the section's own heading in the label voice, sentence case, its
@@ -39,17 +40,20 @@ export function Bar({
   title,
   meta,
   lang,
+  marks,
 }: {
   level: SectionFrameProps['level'];
   id?: string;
   title: ReactNode;
   meta?: ReactNode;
   lang?: string;
+  /** The title's field, in a preview render. */
+  marks?: Marks;
 }) {
   return (
     <header className="mc-bar">
       <Heading level={level} className="mc-bar__title">
-        <span id={id} lang={lang}>
+        <span id={id} lang={lang} {...marks}>
           {title}
         </span>
       </Heading>
@@ -120,16 +124,21 @@ function FoldBar({
   id,
   title,
   meta,
+  marks,
 }: {
   level: SectionFrameProps['level'];
   id?: string;
   title: ReactNode;
   meta?: ReactNode;
+  /** The title's field, in a preview render. */
+  marks?: Marks;
 }) {
   return (
     <summary className="mc-bar mc-fold__bar">
       <Heading level={level} className="mc-bar__title">
-        <span id={id}>{title}</span>
+        <span id={id} {...marks}>
+          {title}
+        </span>
       </Heading>
       {meta ? (
         <>
@@ -142,6 +151,8 @@ function FoldBar({
 }
 
 export interface PanelOptions {
+  /** The render input, for Studio's marks in a preview render. */
+  readonly input: MarkInput;
   /** Whether a section is part of the full record, behind a closed disclosure (Design gate rule 8). */
   readonly foldsOf?: (section: Section) => boolean;
   /** The span each section takes on the wall, from the packer. */
@@ -162,6 +173,8 @@ export function panelFrame(options: PanelOptions) {
     const { section, frame, level } = props;
     const title = titleOf(section);
     const subtitle = subtitleOf(section);
+    const { input } = options;
+    const titleMarks = fieldMark(input, 'sections', section.id, 'title');
     const span = options.spanOf(section);
     const labelled = title !== undefined && headId(frame) !== undefined;
     // A hero's title is its label line, not a header: a kit hero keeps its own markup.
@@ -180,7 +193,9 @@ export function panelFrame(options: PanelOptions) {
       <>
         {subtitle !== undefined ? (
           <div className="mc-panel__intro">
-            <p className="mc-panel__sub">{subtitle}</p>
+            <p className="mc-panel__sub" {...fieldMark(input, 'sections', section.id, 'subtitle')}>
+              {subtitle}
+            </p>
           </div>
         ) : null}
         <div className="mc-panel__body">
@@ -213,6 +228,7 @@ export function panelFrame(options: PanelOptions) {
               id={headId(frame)}
               title={title}
               meta={count ? <CountText count={count} uiLang={options.uiLang} /> : undefined}
+              marks={titleMarks}
             />
             {body}
           </details>
@@ -235,7 +251,7 @@ export function panelFrame(options: PanelOptions) {
         {...(labelled ? { 'aria-labelledby': headId(frame) } : {})}
       >
         {title !== undefined ? (
-          <Bar level={level} id={headId(frame)} title={title} meta={meta} />
+          <Bar level={level} id={headId(frame)} title={title} meta={meta} marks={titleMarks} />
         ) : (
           <KindBar kind={section.kind} meta={meta} uiLang={options.uiLang} />
         )}

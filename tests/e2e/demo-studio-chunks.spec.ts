@@ -1,4 +1,5 @@
 import { expect, test } from '../harness/fixtures';
+import { demoReady } from '../harness/studio-tasks';
 import { scriptsDuring } from '../harness/agent-chunks';
 import { DEMO_APP } from '../harness/profile-matrix';
 import { DEMO_MARKERS, found, OWNER_MARKERS } from '../harness/studio-chunk-markers';
@@ -21,7 +22,7 @@ test(
       const response = await page.goto('/studio');
       expect(response?.status()).toBe(200);
       // Appearance, Demo Studio's first task, renders once the backend has loaded.
-      await expect(page.getByRole('button', { name: 'Reset demo' })).toBeVisible();
+      await demoReady(page);
     });
     expect(scripts.size).toBeGreaterThan(0);
     expect(found(scripts, DEMO_MARKERS)).toEqual(Object.keys(DEMO_MARKERS));

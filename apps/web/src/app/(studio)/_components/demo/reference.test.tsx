@@ -69,7 +69,8 @@ test('with no reference mounted, a URL asking for one opens the sample, and noth
     const html = render(props);
     assert.match(frameAttributes(html).src ?? '', /^\/sample(?:\?|$)/);
     assert.doesNotMatch(html, /reference/i);
-    assert.doesNotMatch(html, /role="alert"/, 'no error either');
+    // No error either: the shell's alert line is there, and says nothing.
+    assert.doesNotMatch(html, /role="alert"[^>]*>(?!<\/p>)/, 'no error either');
     assert.ok(html.includes('The neutral sample portfolio, read-only.'));
   }
 });

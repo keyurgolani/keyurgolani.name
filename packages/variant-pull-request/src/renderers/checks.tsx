@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import type { Evidence, Section } from '@portfolio/schema';
 import {
   DateText,
@@ -19,7 +20,52 @@ import {
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { checkOf, plainText, type Source } from '../model';
-import { recordHref, reviewOf, Tick, uiLangOf, Words, type Review } from '../parts';
+import { mk, recordHref, reviewOf, Tick, uiLangOf, Words, type Review } from '../parts';
+
+type Marks = Readonly<Record<string, string>>;
+
+/** Which field the value beside a check's claim is, where it's one of the owner's words. */
+function valueKey(entry: Evidence): keyof Evidence | undefined {
+  if (entry.metric?.value !== undefined || present(entry.metric?.unit)) return undefined;
+  return (['venue', 'organization', 'publication', 'number', 'locationLabel'] as const).find(
+    (key) => present(entry[key]),
+  );
+}
+
+/** The claim's marker: its title, else its statement, derived where its Markdown is dropped. */
+function claimMarks(entry: Evidence, input: VariantRenderInput): Marks {
+  if (entry.title !== undefined) return fieldMark(input, 'evidence', entry.id, 'title');
+  if (!present(entry.statement)) return {};
+  return plainText(entry.statement) === entry.statement.replace(/\s+/g, ' ').trim()
+    ? fieldMark(input, 'evidence', entry.id, 'statement')
+    : derivedMark(input, 'evidence', entry.id, 'statement');
+}
+
+/** A joined list, each item in its Mark in a preview render; the joined line in a public one. */
+function Joined({
+  input,
+  items,
+  at,
+}: {
+  input: VariantRenderInput;
+  items: readonly string[] | undefined;
+  at: readonly (string | number)[];
+}) {
+  const shown = (items ?? []).flatMap((text, i) => (present(text) ? [{ text, i }] : []));
+  if (!input.marks) return <>{shown.map(({ text }) => text).join(', ')}</>;
+  return (
+    <>
+      {shown.map(({ text, i }, n) => (
+        <Fragment key={i}>
+          {n > 0 ? ', ' : null}
+          <Mark input={input} at={[...at, i]}>
+            {text}
+          </Mark>
+        </Fragment>
+      ))}
+    </>
+  );
+}
 
 // The checks (issue #270, behaviour 5): each piece of evidence, and the
 // GitHub snapshot, as a passing check. Its summary is the tick, its check
@@ -51,17 +97,20 @@ function Field({
   name,
   lang,
   children,
+  marks,
 }: {
   name: string;
   lang: 'en' | undefined;
   children: ReactNode;
+  /** Its value's marker, in a preview render. */
+  marks?: Marks;
 }) {
   return (
     <div>
       <dt>
         <Words lang={lang}>{name}</Words>
       </dt>
-      <dd>{children}</dd>
+      <dd {...marks}>{children}</dd>
     </div>
   );
 }
@@ -70,10 +119,12 @@ function SourceItem({
   source,
   input,
   review,
+  entry,
 }: {
   source: Source;
   input: VariantRenderInput;
   review: Review;
+  entry: Evidence;
 }) {
   const href =
     source.kind === 'url' || source.kind === 'link' || source.kind === 'source'
@@ -84,20 +135,88 @@ function SourceItem({
   const file =
     source.kind === 'work' ? review.files.find((each) => each.id === source.id) : undefined;
   const label = file ? file.path : source.label;
+  // Where its words are written: the evidence's own label, its source's name, or the cited
+  // work's or commit's title; the quote is a work's or commit's highlight, or the address's label.
+  const record =
+    source.kind === 'work'
+      ? (['works', source.id] as const)
+      : source.kind === 'commit'
+        ? (['chronology', source.id] as const)
+        : undefined;
+  const own = (...rest: (string | number)[]) => ['evidence', entry.id, ...rest] as const;
+  const links = entry.links ?? [];
+  const link = links.findIndex(
+    (each) =>
+      each.url === source.href && (each.label ?? each.platform ?? each.url) === source.label,
+  );
+  const labelAt = record
+    ? ([...record, 'title'] as const)
+    : source.kind === 'url'
+      ? present(entry.buttonText) && source.label === entry.buttonText
+        ? own('buttonText')
+        : present(entry.urlLabel) && source.label === entry.urlLabel
+          ? own('urlLabel')
+          : undefined
+      : source.kind === 'link'
+        ? link >= 0 && links[link]!.label !== undefined
+          ? own('links', link, 'label')
+          : undefined
+        : source.kind === 'source'
+          ? own('source', 'name')
+          : undefined;
+  const highlights =
+    source.kind === 'work'
+      ? input.portfolio.works.find((work) => work.id === source.id)?.highlights
+      : source.kind === 'commit'
+        ? input.portfolio.chronology.find((each) => each.id === source.id)?.highlights
+        : undefined;
+  const quoted = (highlights ?? []).findIndex((item) => item === source.quote);
+  const quoteAt =
+    record && quoted >= 0
+      ? ([...record, 'highlights', quoted] as const)
+      : source.kind === 'url' && present(entry.urlLabel) && source.quote === entry.urlLabel
+        ? own('urlLabel')
+        : undefined;
+  const words = (text: ReactNode) => mk(input, text, labelAt);
   return (
-    <li data-source={source.kind}>
+    <li
+      data-source={source.kind}
+      {...(record
+        ? itemMark(input, ...record)
+        : source.kind === 'link' && link >= 0
+          ? itemMark(input, ...own('links', link))
+          : {})}
+    >
       {href ? (
-        <a href={href}>{file || source.kind === 'commit' ? <code>{label}</code> : label}</a>
-      ) : (
+        <a href={href}>
+          {file ? (
+            <code>{label}</code>
+          ) : source.kind === 'commit' ? (
+            <code {...(labelAt ? fieldMark(input, ...labelAt) : {})}>{label}</code>
+          ) : (
+            words(label)
+          )}
+        </a>
+      ) : file ? (
         label
+      ) : (
+        words(label)
       )}
-      {file ? <span className="pr-sr"> ({source.label})</span> : null}
-      {source.kind === 'commit' ? <span className="pr-quiet"> {source.label}</span> : null}
+      {file ? (
+        <span className="pr-sr">
+          {' ('}
+          {words(source.label)}
+          {')'}
+        </span>
+      ) : null}
+      {source.kind === 'commit' ? <span className="pr-quiet"> {words(source.label)}</span> : null}
       {present(source.quote) ? (
         source.kind === 'url' ? (
-          <span className="pr-quiet"> {source.quote}</span>
+          <span className="pr-quiet"> {mk(input, source.quote, quoteAt)}</span>
         ) : (
-          <q className="pr-src__q">{source.quote}</q>
+          <q className="pr-src__q" {...(quoteAt ? fieldMark(input, ...quoteAt) : {})}>
+            {source.quote}
+          </q>
         )
       ) : null}
     </li>
@@ -118,6 +237,8 @@ function Body({
 }) {
   const avatar = entry.source?.avatar ? placedMedia(entry.source.avatar, ctx) : undefined;
   const list = (items: readonly string[] | undefined) => (items ?? []).filter(present);
+  const at = (...rest: (string | number)[]) => ['evidence', entry.id, ...rest] as const;
+  const own = (key: keyof Evidence) => fieldMark(input, ...at(key));
   const dated = (
     [
       ['Published:', entry.publishedAt],
@@ -133,28 +254,44 @@ function Body({
       {entry.title !== undefined && present(entry.statement) ? (
         entry.type === 'testimonial' ? (
           <blockquote className="pr-quote">
-            <RichText source={entry.statement} input={input} />
+            <RichText source={entry.statement} input={input} field={own('statement')} />
           </blockquote>
         ) : (
-          <RichText source={entry.statement} input={input} className="pr-prose" />
+          <RichText
+            source={entry.statement}
+            input={input}
+            className="pr-prose"
+            field={own('statement')}
+          />
         )
       ) : null}
       {present(entry.description) ? (
-        <RichText source={entry.description} input={input} className="pr-prose" />
+        <RichText
+          source={entry.description}
+          input={input}
+          className="pr-prose"
+          field={own('description')}
+        />
       ) : null}
       {present(entry.abstract) ? (
-        <RichText source={entry.abstract} input={input} className="pr-prose" />
+        <RichText
+          source={entry.abstract}
+          input={input}
+          className="pr-prose"
+          field={own('abstract')}
+        />
       ) : null}
       {present(entry.excerpt) ? (
         <blockquote className="pr-quote">
-          <RichText source={entry.excerpt} input={input} />
+          <RichText source={entry.excerpt} input={input} field={own('excerpt')} />
         </blockquote>
       ) : null}
       {(entry.highlights ?? []).length > 0 ? (
         <ul className="pr-figs" role="list">
           {(entry.highlights ?? []).map((item, i) => (
-            <li key={i}>
-              <b>{item.label}</b> <span>{item.sub}</span>
+            <li key={i} {...itemMark(input, ...at('highlights', i))}>
+              <b {...fieldMark(input, ...at('highlights', i, 'label'))}>{item.label}</b>{' '}
+              <span {...fieldMark(input, ...at('highlights', i, 'sub'))}>{item.sub}</span>
             </li>
           ))}
         </ul>
@@ -164,82 +301,94 @@ function Body({
           <Field name="Source:" lang={lang}>
             {avatar ? <MediaFigure placed={avatar} ctx={ctx} className="pr-logo" /> : null}
             {entry.source.url ? (
-              <a href={hrefFor(entry.source.url, input)}>{entry.source.name}</a>
+              <a
+                href={hrefFor(entry.source.url, input)}
+                {...fieldMark(input, ...at('source', 'name'))}
+              >
+                {entry.source.name}
+              </a>
             ) : (
-              entry.source.name
+              mk(input, entry.source.name, at('source', 'name'))
             )}
-            {[entry.source.role, entry.source.organization].filter(present).map((part, i) => (
-              <span key={i}>, {part}</span>
-            ))}
+            {(
+              [
+                ['role', entry.source.role],
+                ['organization', entry.source.organization],
+              ] as const
+            )
+              .filter(([, part]) => present(part))
+              .map(([key, part], i) => (
+                <span key={i}>, {mk(input, part, at('source', key))}</span>
+              ))}
           </Field>
         ) : null}
         {present(entry.citation) ? (
-          <Field name="Citation:" lang={lang}>
+          <Field name="Citation:" lang={lang} marks={own('citation')}>
             {entry.citation}
           </Field>
         ) : list(entry.authors).length > 0 ? (
           <Field name="Authors:" lang={lang}>
-            {list(entry.authors).join(', ')}
+            <Joined input={input} items={entry.authors} at={at('authors')} />
           </Field>
         ) : null}
         {present(entry.venue) ? (
-          <Field name="Venue:" lang={lang}>
+          <Field name="Venue:" lang={lang} marks={own('venue')}>
             {entry.venue}
           </Field>
         ) : null}
         {present(entry.publication) ? (
-          <Field name="Publication:" lang={lang}>
+          <Field name="Publication:" lang={lang} marks={own('publication')}>
             {entry.publication}
           </Field>
         ) : null}
         {present(entry.author) ? (
-          <Field name="Author:" lang={lang}>
+          <Field name="Author:" lang={lang} marks={own('author')}>
             {entry.author}
           </Field>
         ) : null}
         {present(entry.organization) ? (
-          <Field name="Organization:" lang={lang}>
+          <Field name="Organization:" lang={lang} marks={own('organization')}>
             {entry.organization}
           </Field>
         ) : null}
         {present(entry.location) ? (
-          <Field name="Location:" lang={lang}>
+          <Field name="Location:" lang={lang} marks={own('location')}>
             {entry.location}
           </Field>
         ) : null}
         {present(entry.locationLabel) ? (
-          <Field name="Where:" lang={lang}>
+          <Field name="Where:" lang={lang} marks={own('locationLabel')}>
             {entry.locationLabel}
           </Field>
         ) : null}
         {present(entry.number) ? (
-          <Field name="Number:" lang={lang}>
+          <Field name="Number:" lang={lang} marks={own('number')}>
             {entry.number}
           </Field>
         ) : null}
         {list(entry.inventors).length > 0 ? (
           <Field name="Inventors:" lang={lang}>
-            {list(entry.inventors).join(', ')}
+            <Joined input={input} items={entry.inventors} at={at('inventors')} />
           </Field>
         ) : null}
         {present(entry.assignee) ? (
-          <Field name="Assignee:" lang={lang}>
+          <Field name="Assignee:" lang={lang} marks={own('assignee')}>
             {entry.assignee}
           </Field>
         ) : null}
         {list(entry.awards).length > 0 ? (
           <Field name="Awards:" lang={lang}>
-            {list(entry.awards).join(', ')}
+            <Joined input={input} items={entry.awards} at={at('awards')} />
           </Field>
         ) : null}
         {list(entry.categories).length > 0 ? (
           <Field name="Categories:" lang={lang}>
-            {list(entry.categories).join(', ')}
+            <Joined input={input} items={entry.categories} at={at('categories')} />
           </Field>
         ) : null}
         {present(entry.doi) ? (
           <Field name="DOI:" lang={lang}>
-            <code>{entry.doi}</code>
+            <code {...own('doi')}>{entry.doi}</code>
           </Field>
         ) : null}
         {dated.map(([name, raw]) => (
@@ -327,13 +476,23 @@ export function CheckItem({
         }
       : source,
   );
+  const shownKey = valueKey(entry);
   const summary = (
     <>
       <Tick />
-      <span className="pr-check__t">{claim}</span>
+      <span className="pr-check__t" {...claimMarks(entry, input)}>
+        {claim}
+      </span>
       <span className="pr-check__meta">
         <code className="pr-check__n">{check.name}</code>
-        {present(value) && value !== claim ? <span className="pr-check__v">{value}</span> : null}
+        {present(value) && value !== claim ? (
+          <span
+            className="pr-check__v"
+            {...(shownKey ? fieldMark(input, 'evidence', entry.id, shownKey) : {})}
+          >
+            {value}
+          </span>
+        ) : null}
         <span className="pr-check__ok">
           <Words lang={lang}>Passed</Words>
         </span>
@@ -346,6 +505,7 @@ export function CheckItem({
       id={recordAnchor(section, entry, input)}
       data-type={entry.type}
       lang={entry.lang}
+      {...itemMark(input, 'evidence', entry.id)}
     >
       {sources.length > 0 || hasDetail(entry) ? (
         <details className="pr-check__d">
@@ -359,7 +519,13 @@ export function CheckItem({
                 </p>
                 <ul className="pr-src" role="list">
                   {sources.map((source, i) => (
-                    <SourceItem key={i} source={source} input={input} review={review} />
+                    <SourceItem
+                      key={i}
+                      source={source}
+                      input={input}
+                      review={review}
+                      entry={entry}
+                    />
                   ))}
                 </ul>
               </>

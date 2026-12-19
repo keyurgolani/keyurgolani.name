@@ -1,5 +1,7 @@
 import { Dialog } from '@portfolio/appearance/primitives';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import {
+  footerLinkMarks,
   present,
   VisitorControlSlot,
   type FooterOutline,
@@ -183,9 +185,14 @@ export function BoardLabel({
       {entries.length > 0 ? (
         <ol className="sb-label__index">
           {entries.map((entry) => (
-            <li key={entry.id}>
+            <li key={entry.id} {...itemMark(input, 'sections', entry.id)}>
               <a href={entry.href} lang={entry.lang}>
-                <span className="sb-label__name">{entry.name}</span>
+                <span
+                  className="sb-label__name"
+                  {...(present(entry.title) ? fieldMark(input, 'sections', entry.id, 'title') : {})}
+                >
+                  {entry.name}
+                </span>
               </a>
             </li>
           ))}
@@ -290,21 +297,41 @@ export function Reach({
     >
       <Postmark />
       {/* Where the owner is; with no place, the hero already says who. */}
-      {present(identity.location) ? <p className="sb-reach__where">{identity.location}</p> : null}
-      {promise ? <p className="sb-reach__promise">{promise}</p> : null}
+      {present(identity.location) ? (
+        <p className="sb-reach__where" {...fieldMark(input, 'identity', 'location')}>
+          {identity.location}
+        </p>
+      ) : null}
+      {/* The message's last sentence, cut from it: its field's, derived (the review's I5). */}
+      {promise ? (
+        <p className="sb-reach__promise" {...derivedMark(input, 'contact', 'message')}>
+          {promise}
+        </p>
+      ) : null}
       {email ? (
         <p className="sb-reach__mail">
-          <a href={email.href}>{email.text}</a>
+          <a href={email.href} {...fieldMark(input, 'identity', 'email')}>
+            {email.text}
+          </a>
         </p>
       ) : fallback ? (
         <p className="sb-reach__mail">
-          <a href={fallback.href} data-outbound={outbound(fallback.href) ? '' : undefined}>
+          <a
+            href={fallback.href}
+            data-outbound={outbound(fallback.href) ? '' : undefined}
+            {...footerLinkMarks(input, fallback)}
+          >
             {fallback.text}
           </a>
         </p>
       ) : toContact ? (
         <p className="sb-reach__mail">
-          <a href={toContact.href}>{toContact.text}</a>
+          <a
+            href={toContact.href}
+            {...(toContact.text === message ? fieldMark(input, 'contact', 'message') : {})}
+          >
+            {toContact.text}
+          </a>
         </p>
       ) : null}
     </aside>
@@ -371,8 +398,12 @@ export function Menu({
                 <ul className="sb-menu__sections" role="list">
                   {ownEntries(board, outline).map((entry) =>
                     entry.href !== undefined && present(entry.title) ? (
-                      <li key={entry.id}>
-                        <a href={entry.href} lang={entry.lang}>
+                      <li key={entry.id} {...itemMark(input, 'sections', entry.id)}>
+                        <a
+                          href={entry.href}
+                          lang={entry.lang}
+                          {...fieldMark(input, 'sections', entry.id, 'title')}
+                        >
                           {entry.title}
                         </a>
                       </li>
@@ -413,7 +444,9 @@ export function FooterTile({
   return (
     <footer className="sb-footer">
       <div className="sb-tile sb-tile--dense sb-footer__tile">
-        <p className="sb-footer__name">{footer.name}</p>
+        <p className="sb-footer__name" {...fieldMark(input, 'identity', 'name')}>
+          {footer.name}
+        </p>
         <p className="sb-footer__colophon" lang={uiLang} dir={uiLang ? 'ltr' : undefined}>
           {sheet
             ? 'This sheet is one tile of the field, opened: Back to the field returns you to it.'
@@ -425,7 +458,11 @@ export function FooterTile({
           <ul className="sb-footer__links" role="list">
             {links.map((link) => (
               <li key={link.href}>
-                <a href={link.href} data-outbound={outbound(link.href) ? '' : undefined}>
+                <a
+                  href={link.href}
+                  data-outbound={outbound(link.href) ? '' : undefined}
+                  {...footerLinkMarks(input, link)}
+                >
                   {link.text === link.href ? formatAddress(link.href) : link.text}
                 </a>
               </li>

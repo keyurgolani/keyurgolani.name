@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Action } from '@portfolio/appearance/primitives';
 import { useBoundary, useBoundaryId } from '@portfolio/appearance/react';
+import { markProps } from '@portfolio/kit/studio-marks';
 
 // The dock (#16): once the overview has scrolled away, a small field of the
 // page's boards holds the top edge on the first column's line, the board in
@@ -52,6 +53,7 @@ export interface DockLink {
 
 export function Dock({
   name,
+  nameField = null,
   overview,
   boards,
   phone,
@@ -60,6 +62,8 @@ export function Dock({
 }: {
   readonly phone?: PhoneDock;
   readonly name: string;
+  /** The name's field address, in a preview render (Studio's click to edit); null in a public one. */
+  readonly nameField?: string | null;
   /** The overview's DOM id: the dock shows once it leaves. */
   readonly overview: string;
   readonly boards: readonly DockLink[];
@@ -183,7 +187,7 @@ export function Dock({
       <span className="sb-hidden" id={`${overview}-dock`} lang={lang}>
         {label}
       </span>
-      <a className="sb-dock__name" href={`#${overview}`}>
+      <a className="sb-dock__name" href={`#${overview}`} {...markProps(nameField)}>
         {name}
       </a>
       <ol className="sb-dock__boards" lang={lang}>

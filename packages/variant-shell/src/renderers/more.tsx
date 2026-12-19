@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Work } from '@portfolio/schema';
 import { RichText, type RenderContext } from '@portfolio/kit/sections';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { present } from '../model';
 import { Link, Sr, Words } from '../parts';
 
@@ -24,11 +25,14 @@ export function More({
   parts,
   uiLang,
   of,
+  ofNode,
 }: {
   parts: readonly MorePart[];
   uiLang: 'en' | undefined;
   /** Whose fold it is, the row's name: read after the visible words, so each fold's is its own. */
   of?: string;
+  /** That name as set, its field's Mark around it in a preview render. */
+  ofNode?: ReactNode;
 }) {
   if (parts.length === 0) return null;
   const name = (part: MorePart) =>
@@ -37,7 +41,7 @@ export function More({
     <details className="sh-more" data-sh-more="">
       <summary className="sh-more__sum">
         <Words lang={uiLang}>{parts.map(name).join(', ')}</Words>
-        {of !== undefined && of.trim() !== '' ? <Sr>: {of}</Sr> : null}
+        {of !== undefined && of.trim() !== '' ? <Sr>: {ofNode ?? of}</Sr> : null}
       </summary>
       <div className="sh-more__body">
         {parts.map((part) => (
@@ -50,6 +54,15 @@ export function More({
         ))}
       </div>
     </details>
+  );
+}
+
+/** A work's title as a fold names it, its field's Mark around it in a preview render. */
+export function workName(work: Work, input: RenderContext['input']): ReactNode {
+  return (
+    <Mark input={input} at={['works', work.id, 'title']}>
+      {work.title}
+    </Mark>
   );
 }
 
@@ -72,7 +85,11 @@ export function workParts(work: Work, ctx: RenderContext): MorePart[] {
       label: 'excerpt',
       body: (
         <blockquote className="sh-prose sh-more__q">
-          <RichText source={work.excerpt} input={input} />
+          <RichText
+            source={work.excerpt}
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'excerpt')}
+          />
         </blockquote>
       ),
     });
@@ -81,14 +98,28 @@ export function workParts(work: Work, ctx: RenderContext): MorePart[] {
     parts.push({
       key: 'description',
       label: 'description',
-      body: <RichText source={work.description} input={input} className="sh-prose" />,
+      body: (
+        <RichText
+          source={work.description}
+          input={input}
+          className="sh-prose"
+          field={fieldMark(input, 'works', work.id, 'description')}
+        />
+      ),
     });
   }
   if (present(work.showNotes)) {
     parts.push({
       key: 'notes',
       label: 'show notes',
-      body: <RichText source={work.showNotes} input={input} className="sh-prose" />,
+      body: (
+        <RichText
+          source={work.showNotes}
+          input={input}
+          className="sh-prose"
+          field={fieldMark(input, 'works', work.id, 'showNotes')}
+        />
+      ),
     });
   }
   const tracks = work.tracks ?? [];
@@ -101,11 +132,14 @@ export function workParts(work: Work, ctx: RenderContext): MorePart[] {
       body: (
         <ol className="sh-trk">
           {tracks.map((track, i) => (
-            <li key={i}>
+            <li key={i} {...itemMark(input, 'works', work.id, 'tracks', i)}>
               <span className="sh-trk__n" aria-hidden="true">
                 {String(i + 1).padStart(width, '0')}
               </span>
-              <span className="sh-trk__t">
+              <span
+                className="sh-trk__t"
+                {...fieldMark(input, 'works', work.id, 'tracks', i, 'title')}
+              >
                 {track.url ? (
                   <Link url={track.url} input={input}>
                     {track.title}

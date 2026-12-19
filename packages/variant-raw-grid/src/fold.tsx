@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { Section } from '@portfolio/schema';
 import { githubSnapshot, present } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { countOf, type Sheet } from './model';
-import { Fit, Words } from './parts';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
+import { Fit, Words, type Marks } from './parts';
 import { titleOf } from './frame';
 
 // The home outline (design gate item 8, lead A's ruling for Raw Grid): the
@@ -87,6 +89,84 @@ export function foldedLast<T extends { readonly id: string }>(
 const nameOf = (item: unknown) =>
   typeof item === 'string' ? item : (item as { name?: string } | undefined)?.name;
 
+/**
+ * The marks of a fold's first line: the field it shows and its record's item, outside the section's
+ * frame (a chronology's line joins two fields: each in its Mark, in a preview render).
+ */
+function firstMarks(section: Section, input: VariantRenderInput): Marks {
+  const of = (at: readonly AddressSegment[], item?: readonly AddressSegment[]): Marks => ({
+    ...fieldMark(input, ...at),
+    ...(item ? itemMark(input, ...item) : {}),
+  });
+  switch (section.kind) {
+    case 'evidence': {
+      const lead = evidenceIn(section, input)[0];
+      if (!lead) return {};
+      const key = (['title', 'venue', 'organization', 'statement'] as const).find((one) =>
+        present(lead[one]),
+      );
+      return key ? of(['evidence', lead.id, key], ['evidence', lead.id]) : {};
+    }
+    case 'chronology': {
+      const lead = chronologyIn(section, input)[0];
+      return lead ? itemMark(input, 'chronology', lead.id) : {};
+    }
+    case 'focus':
+    case 'fun-facts':
+      return of(['sections', section.id, 'items', 0], ['sections', section.id]);
+    case 'practice': {
+      const groups = input.portfolio.practice?.[section.part];
+      const list = (Array.isArray(groups) ? groups : []) as readonly {
+        items?: readonly unknown[];
+      }[];
+      for (const [g, group] of list.entries()) {
+        for (const [i, item] of (group.items ?? []).entries()) {
+          if (!present(nameOf(item))) continue;
+          return typeof item === 'string'
+            ? of(['practice', section.part, g, 'items', i], ['practice', section.part, g])
+            : of(
+                ['practice', section.part, g, 'items', i, 'name'],
+                ['practice', section.part, g, 'items', i],
+              );
+        }
+      }
+      return {};
+    }
+    default:
+      return {};
+  }
+}
+
+/** A chronology fold's first line in a preview render: its title and organization each in its Mark. */
+function ChronologyFirst({
+  section,
+  input,
+}: {
+  section: Extract<Section, { kind: 'chronology' }>;
+  input: VariantRenderInput;
+}) {
+  const lead = chronologyIn(section, input)[0];
+  if (!lead) return null;
+  const parts = (
+    [
+      [lead.title, 'title'],
+      [lead.organization, 'organization'],
+    ] as const
+  ).filter(([text]) => present(text));
+  return (
+    <>
+      {parts.map(([text, key], index) => (
+        <Fragment key={key}>
+          {index > 0 ? ', ' : null}
+          <Mark input={input} at={['chronology', lead.id, key]}>
+            {text}
+          </Mark>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 /** A closed fold's summary line: the first thing it holds, and how many, in its own noun. */
 export function foldLine(
   section: Section,
@@ -159,13 +239,21 @@ export function Fold({
         {/* The section's heading, in the summary, so a closed fold stays in heading navigation;
             the band's own head inside is display: none, still naming it through aria-labelledby. */}
         {title !== undefined ? (
-          <h3 className="rg-tab">
-            <Fit text={title} />
+          <h3 className="rg-tab" {...itemMark(input, 'sections', section.id)}>
+            <Fit text={title} marks={fieldMark(input, 'sections', section.id, 'title')} />
           </h3>
         ) : null}
         {line.first ? (
-          <span className="rg-band__sub rg-fold__first" aria-hidden="true">
-            {line.first}
+          <span
+            className="rg-band__sub rg-fold__first"
+            aria-hidden="true"
+            {...firstMarks(section, input)}
+          >
+            {section.kind === 'chronology' && input.marks ? (
+              <ChronologyFirst section={section} input={input} />
+            ) : (
+              line.first
+            )}
           </span>
         ) : null}
         {line.count ? (

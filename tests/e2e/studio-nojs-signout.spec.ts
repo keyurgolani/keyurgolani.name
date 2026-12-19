@@ -4,6 +4,7 @@ import { ownerSecret } from '../harness/owner-secret.mjs';
 import { signIn } from '../harness/preview-grants';
 import { JOURNAL_KEY, journalEntryCount, seedJournal } from '../harness/studio-journal';
 import { ownerApp } from '../harness/profile-matrix';
+import { shellReady } from '../harness/studio-dock';
 
 // Studio's Sign out without JavaScript, and how a native sign-out reaches the other tabs (row
 // 88c-RC2, F2(ii) as the owner ruled; draft, unrun until RC2's tickets queue). Sign out is a form
@@ -140,13 +141,13 @@ test(
   async ({ context, page, app }) => {
     await signIn(page, app, secret.password);
     await page.goto('/studio');
-    await expect(page.locator('.studio-state__lines')).toBeAttached();
+    await shellReady(page);
     // The other tab signs out natively: a form post, its own script never in it. Its first reads
     // land first: one still on its way as the post ends the session answers 401, and that tab
     // goes to sign-in as session_ended, its session ended under it, before the 303 lands.
     const other = await context.newPage();
     await other.goto('/studio');
-    await expect(other.locator('.studio-state__lines')).toBeAttached();
+    await shellReady(other);
     await other.evaluate(() =>
       document.querySelector<HTMLFormElement>('form.studio-sign-out')?.submit(),
     );
@@ -162,7 +163,7 @@ test(
   async ({ context, page, app }) => {
     await signIn(page, app, secret.password);
     await page.goto('/studio');
-    await expect(page.locator('.studio-state__lines')).toBeAttached();
+    await shellReady(page);
     // Typed, or followed from elsewhere: Sec-Fetch-Site isn't same-origin.
     const other = await context.newPage();
     await other.goto(SIGNED_OUT);

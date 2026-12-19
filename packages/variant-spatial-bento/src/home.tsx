@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { addresses, addressFor, derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import {
   footerOutline,
   Heading,
@@ -76,11 +77,14 @@ function IdentityPlate({
         <Heading
           level={1}
           className={named ? `sb-hero__name ${statementClass(identity.name)}` : 'sb-hero__name'}
+          field={fieldMark(input, 'identity', 'name')}
         >
           {identity.name}
         </Heading>
         {present(identity.tagline) && overview.thesis ? (
-          <p className="sb-hero__role">{identity.tagline}</p>
+          <p className="sb-hero__role" {...fieldMark(input, 'identity', 'tagline')}>
+            {identity.tagline}
+          </p>
         ) : null}
       </div>
       <div className="sb-hero__body">
@@ -88,7 +92,12 @@ function IdentityPlate({
           renderSection(overview.thesis, input, IN_HERO, { level: 2 })
         ) : present(identity.tagline) ? (
           // With no thesis, the tagline is the plate's statement (thesis first).
-          <p className={statementClass(identity.tagline)}>{identity.tagline}</p>
+          <p
+            className={statementClass(identity.tagline)}
+            {...fieldMark(input, 'identity', 'tagline')}
+          >
+            {identity.tagline}
+          </p>
         ) : null}
       </div>
     </header>
@@ -113,14 +122,34 @@ export function echoes(section: { readonly title?: string }, board: Pick<Board, 
 function PhoneLead({ input, overview }: { input: VariantRenderInput; overview: Overview }) {
   const thesis = input.portfolio.practice?.thesis;
   const rest = overview.thesis && present(thesis) ? splitThesis(thesis).rest : undefined;
-  const now = overview.hero?.kind === 'hero' ? overview.hero.subtagline : undefined;
+  const hero = overview.hero?.kind === 'hero' ? overview.hero : undefined;
+  const now = hero?.subtagline;
   if (!overview.now || (rest === undefined && !present(now))) return null;
   return (
     <div className="sb-lead">
       {rest !== undefined ? (
-        <RichText source={rest} input={input} className="sb-lead__words" />
+        <RichText
+          source={rest}
+          input={input}
+          className="sb-lead__words"
+          // The thesis whole is its field's; the rest after its first sentence, derived (I5).
+          field={
+            rest === thesis
+              ? fieldMark(input, 'practice', 'thesis')
+              : derivedMark(input, 'practice', 'thesis')
+          }
+        />
       ) : null}
-      {present(now) ? <p className="sb-lead__now">{now}</p> : null}
+      {present(now) && hero ? (
+        // The hero's now line, set in Now: its item goes with it.
+        <p
+          className="sb-lead__now"
+          {...fieldMark(input, 'sections', hero.id, 'subtagline')}
+          {...itemMark(input, 'sections', hero.id)}
+        >
+          {now}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -200,6 +229,7 @@ export function HomePage({ input, outline }: HomePageProps) {
     <>
       <Dock
         name={portfolio.identity.name}
+        {...addresses({ nameField: addressFor(input, 'identity', 'name') })}
         overview={overviewId}
         boards={boards.map((board) => ({
           anchor: boardTarget(input, board),

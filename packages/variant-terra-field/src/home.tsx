@@ -15,6 +15,7 @@ import { Field } from './field/field';
 import { headId, named, sectionFrame } from './frame';
 import { Opening, sealStyle } from './hero';
 import { echoedHeads, folds, homeModel, said, sectionForm, type HomeModel } from './model';
+import { derivedMark, fieldMark } from '@portfolio/kit';
 import { NoScriptMark } from './parts';
 import { renderersFor } from './renderers';
 import { closeFrame } from './renderers/contact';
@@ -30,20 +31,26 @@ import { closeFrame } from './renderers/contact';
 // the page, its links, and its index all work.
 
 /** The standfirst's frame: the thesis on the page's axis, its section's title a label over it. */
-function standfirstFrame(props: SectionFrameProps) {
-  const title =
-    'title' in props.section && said(props.section.title) ? props.section.title : undefined;
-  return (
-    <section {...props.frame} {...named(props)} className="tf-page tf-thesis">
-      {title !== undefined ? (
-        <p className="tf-label tf-kicker tf-thesis__label">
-          <span id={headId(props.frame)}>{title}</span>
-        </p>
-      ) : null}
-      {props.children}
-    </section>
-  );
-}
+const standfirstFrame = (input: VariantRenderInput) =>
+  function StandfirstFrame(props: SectionFrameProps) {
+    const title =
+      'title' in props.section && said(props.section.title) ? props.section.title : undefined;
+    return (
+      <section {...props.frame} {...named(props)} className="tf-page tf-thesis">
+        {title !== undefined ? (
+          <p className="tf-label tf-kicker tf-thesis__label">
+            <span
+              id={headId(props.frame)}
+              {...fieldMark(input, 'sections', props.section.id, 'title')}
+            >
+              {title}
+            </span>
+          </p>
+        ) : null}
+        {props.children}
+      </section>
+    );
+  };
 
 function Standfirst({ input, model }: { input: VariantRenderInput; model: HomeModel }) {
   if (!model.thesis) return null;
@@ -55,10 +62,23 @@ function Standfirst({ input, model }: { input: VariantRenderInput; model: HomeMo
       renderers: {
         practice: () =>
           text !== undefined ? (
-            <RichText source={text} className="tf-quote tf-thesis__text" input={input} />
+            <RichText
+              source={text}
+              className="tf-quote tf-thesis__text"
+              input={input}
+              // The rest after the display line is the thesis's, derived (the review's I5); the
+              // whole thesis is its field's.
+              field={
+                model.line.source === 'thesis'
+                  ? derivedMark(input, 'practice', 'thesis')
+                  : text === input.portfolio.practice?.thesis
+                    ? fieldMark(input, 'practice', 'thesis')
+                    : derivedMark(input, 'practice', 'thesis')
+              }
+            />
           ) : null,
       },
-      Frame: standfirstFrame,
+      Frame: standfirstFrame(input),
     },
     { level: 2 },
   );

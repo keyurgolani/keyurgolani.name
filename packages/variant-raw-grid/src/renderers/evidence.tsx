@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Evidence } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark, MarkedList, type MarkInput } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   citesWhole,
   DateText,
@@ -19,7 +21,19 @@ import {
   type SectionOf,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
-import { Breakable, Chips, Fit, Line, linkText, Links, Out, Words } from '../parts';
+import {
+  Breakable,
+  Chips,
+  Fit,
+  Line,
+  linkMarks,
+  linkText,
+  Links,
+  marked,
+  Out,
+  Words,
+  type Marks,
+} from '../parts';
 import { shapeOf } from '../shapes';
 import { RuledTable } from './ruled-table';
 
@@ -60,15 +74,49 @@ function When({ record, ctx }: { record: Evidence; ctx: RenderContext }): ReactN
 }
 
 /** The record's own links: its address's action, its PDF, slides, video, and links. */
-function recordLinks(record: Evidence) {
+function recordLinks(record: Evidence, input: MarkInput) {
   const action = [record.buttonText, record.urlLabel].find(present);
+  const actionKey = present(record.buttonText) ? 'buttonText' : 'urlLabel';
   return [
-    record.url ? { url: record.url, text: action ?? 'Read' } : null,
+    record.url
+      ? {
+          url: record.url,
+          text: action ?? 'Read',
+          marks: action !== undefined ? fieldMark(input, 'evidence', record.id, actionKey) : {},
+        }
+      : null,
     record.pdfUrl ? { url: record.pdfUrl, text: 'PDF' } : null,
     record.slidesUrl ? { url: record.slidesUrl, text: 'Slides' } : null,
     record.videoUrl ? { url: record.videoUrl, text: 'Video' } : null,
-    ...(record.links ?? []).map((link) => ({ url: link.url, text: linkText(link) })),
-  ].filter((link): link is { url: string; text: string } => link !== null);
+    ...(record.links ?? []).map((link, index) => ({
+      url: link.url,
+      text: linkText(link),
+      marks: linkMarks(input, link, ['evidence', record.id, 'links', index]),
+    })),
+  ].filter((link): link is { url: string; text: string; marks?: Marks } => link !== null);
+}
+
+/**
+ * Names as formatNames joins them, a part of a Line: each its own field's in a preview render, where
+ * the line holds a space (as two names or more do), so Breakable leaves it whole either way.
+ */
+function names(
+  input: MarkInput,
+  ctx: RenderContext,
+  list: readonly string[],
+  at: readonly AddressSegment[],
+): ReactNode {
+  const text = formatNames(list, ctx);
+  return input.marks && /\s/.test(text) ? (
+    <MarkedList
+      key={String(at.at(-1))}
+      input={input}
+      ctx={ctx}
+      names={list.map((name, index) => ({ text: name, at: [...at, index] }))}
+    />
+  ) : (
+    text
+  );
 }
 
 /** A DOI as written, less a `doi:` or resolver prefix, and its doi.org address, each part encoded. */
@@ -79,12 +127,30 @@ export function doiLink(raw: string | undefined): { text: string; url: string } 
 }
 
 /** A record's DOI, a label line linking to doi.org, the address wrapping at its own points. */
-export function Doi({ raw, uiLang }: { raw: string | undefined; uiLang: 'en' | undefined }) {
+export function Doi({
+  raw,
+  uiLang,
+  input,
+  at,
+}: {
+  raw: string | undefined;
+  uiLang: 'en' | undefined;
+  /** The DOI's field, for its Mark in a preview render: derived where a prefix was dropped. */
+  input?: MarkInput;
+  at?: readonly AddressSegment[];
+}) {
   const doi = doiLink(raw);
   return doi ? (
     <p className="rg-meta">
       <Out href={doi.url}>
-        <Words lang={uiLang}>DOI</Words> <Breakable text={doi.text} />
+        <Words lang={uiLang}>DOI</Words>{' '}
+        {input && at ? (
+          <Mark input={input} at={at} derived={doi.text !== raw}>
+            <Breakable text={doi.text} />
+          </Mark>
+        ) : (
+          <Breakable text={doi.text} />
+        )}
       </Out>
     </p>
   ) : null;
@@ -109,6 +175,7 @@ function Facts({
           className="rg-cell rg-fact"
           id={recordAnchor(section, record, input)}
           lang={record.lang}
+          {...itemMark(input, 'evidence', record.id)}
         >
           <p className="rg-fact__n">
             {formatFigure(record.metric!.value!, ctx)}
@@ -119,10 +186,17 @@ function Facts({
           </p>
           <figcaption>
             {present(record.statement) ? (
-              <RichText source={record.statement} inline input={input} />
+              <RichText
+                source={record.statement}
+                inline
+                input={input}
+                field={fieldMark(input, 'evidence', record.id, 'statement')}
+              />
             ) : null}
             {present(record.description) ? (
-              <span className="rg-meta">{record.description}</span>
+              <span className="rg-meta" {...fieldMark(input, 'evidence', record.id, 'description')}>
+                {record.description}
+              </span>
             ) : null}
             {record.asOf !== undefined ? (
               <span className="rg-meta">
@@ -132,14 +206,16 @@ function Facts({
             {record.source ? (
               <span className="rg-meta" data-parts="">
                 {present(record.source.name) ? (
-                  <span>
+                  <span {...fieldMark(input, 'evidence', record.id, 'source', 'name')}>
                     <MaybeLink url={record.source.url} ctx={ctx}>
                       {record.source.name}
                     </MaybeLink>
                   </span>
                 ) : null}
                 {present(record.source.organization) ? (
-                  <span>{record.source.organization}</span>
+                  <span {...fieldMark(input, 'evidence', record.id, 'source', 'organization')}>
+                    {record.source.organization}
+                  </span>
                 ) : null}
               </span>
             ) : null}
@@ -165,21 +241,49 @@ function Notes({
     <div className="rg-bay">
       <ul className="rg-wall" role="list" data-count={Math.min(records.length, 3)}>
         {records.map((record) => (
-          <li key={record.id} className="rg-slot" lang={record.lang}>
+          <li
+            key={record.id}
+            className="rg-slot"
+            lang={record.lang}
+            {...itemMark(input, 'evidence', record.id)}
+          >
             <figure className="rg-note" id={recordAnchor(section, record, input)}>
               <blockquote>
-                <RichText source={record.statement ?? record.title ?? ''} input={input} />
+                <RichText
+                  source={record.statement ?? record.title ?? ''}
+                  input={input}
+                  field={
+                    record.statement !== undefined
+                      ? fieldMark(input, 'evidence', record.id, 'statement')
+                      : record.title !== undefined
+                        ? fieldMark(input, 'evidence', record.id, 'title')
+                        : undefined
+                  }
+                />
               </blockquote>
               {record.source ? (
                 <figcaption>
-                  <span className="rg-note__who">
+                  <span
+                    className="rg-note__who"
+                    {...fieldMark(input, 'evidence', record.id, 'source', 'name')}
+                  >
                     <MaybeLink url={record.source.url} ctx={ctx}>
                       {record.source.name}
                     </MaybeLink>
                   </span>
                   <Line
                     className="rg-meta"
-                    parts={[record.source.role, record.source.organization]}
+                    parts={[
+                      marked(input, record.source.role, 'evidence', record.id, 'source', 'role'),
+                      marked(
+                        input,
+                        record.source.organization,
+                        'evidence',
+                        record.id,
+                        'source',
+                        'organization',
+                      ),
+                    ]}
                   />
                 </figcaption>
               ) : null}
@@ -210,6 +314,10 @@ function Talks({
       uiLang={ctx.uiLang}
       rowId={(record) => recordAnchor(section, record, input)}
       rowLang={(record) => record.lang}
+      rowMarks={(record) => itemMark(input, 'evidence', record.id)}
+      captionMarks={
+        section.title !== undefined ? fieldMark(input, 'sections', section.id, 'title') : {}
+      }
       columns={[
         {
           key: 'when',
@@ -222,14 +330,34 @@ function Talks({
           head: 'Talk',
           cell: (record) => (
             <>
-              <Heading level={ctx.itemLevel} className="rg-t-title">
+              <Heading
+                level={ctx.itemLevel}
+                className="rg-t-title"
+                field={
+                  record.title !== undefined
+                    ? fieldMark(input, 'evidence', record.id, 'title')
+                    : record.statement !== undefined
+                      ? fieldMark(input, 'evidence', record.id, 'statement')
+                      : undefined
+                }
+              >
                 {record.title ?? record.statement}
               </Heading>
               {present(record.abstract) ? (
-                <RichText source={record.abstract} className="rg-t-desc" input={input} />
+                <RichText
+                  source={record.abstract}
+                  className="rg-t-desc"
+                  input={input}
+                  field={fieldMark(input, 'evidence', record.id, 'abstract')}
+                />
               ) : null}
               {present(record.description) ? (
-                <RichText source={record.description} className="rg-t-desc" input={input} />
+                <RichText
+                  source={record.description}
+                  className="rg-t-desc"
+                  input={input}
+                  field={fieldMark(input, 'evidence', record.id, 'description')}
+                />
               ) : null}
             </>
           ),
@@ -238,7 +366,13 @@ function Talks({
           key: 'where',
           head: 'Where',
           cell: (record) => (
-            <Line className="rg-meta" parts={[record.venue, shownPlace(record.location)]} />
+            <Line
+              className="rg-meta"
+              parts={[
+                marked(input, record.venue, 'evidence', record.id, 'venue'),
+                marked(input, shownPlace(record.location), 'evidence', record.id, 'location'),
+              ]}
+            />
           ),
         },
         {
@@ -255,7 +389,7 @@ function Talks({
           hiddenHead: true,
           cell: (record) => (
             <Links
-              links={recordLinks(record).filter((link) => link.text !== 'Read')}
+              links={recordLinks(record, input).filter((link) => link.text !== 'Read')}
               input={input}
             />
           ),
@@ -269,18 +403,27 @@ function Talks({
  * Who and where: the record's own facts. A citation written whole stands for
  * the authors (A4), and a location of "online" isn't shown.
  */
-function factsOf(record: Evidence, ctx: RenderContext): ReactNode[] {
+function factsOf(record: Evidence, ctx: RenderContext) {
+  const { input } = ctx;
+  const own = (text: string | undefined, key: string) =>
+    marked(input, text, 'evidence', record.id, key);
   return [
-    record.authors?.length && !citesWhole(record) ? formatNames(record.authors, ctx) : null,
-    record.inventors?.length ? formatNames(record.inventors, ctx) : null,
-    record.publication,
-    record.author,
-    record.organization,
-    record.assignee,
-    shownPlace(record.locationLabel) ?? shownPlace(record.location),
+    record.authors?.length && !citesWhole(record)
+      ? names(input, ctx, record.authors, ['evidence', record.id, 'authors'])
+      : null,
+    record.inventors?.length
+      ? names(input, ctx, record.inventors, ['evidence', record.id, 'inventors'])
+      : null,
+    own(record.publication, 'publication'),
+    own(record.author, 'author'),
+    own(record.organization, 'organization'),
+    own(record.assignee, 'assignee'),
+    shownPlace(record.locationLabel) !== undefined
+      ? own(shownPlace(record.locationLabel), 'locationLabel')
+      : own(shownPlace(record.location), 'location'),
     // Where the work is, in the owner's words, when the link says what to do there instead.
-    present(record.buttonText) && record.url ? record.urlLabel : undefined,
-    record.number,
+    present(record.buttonText) && record.url ? own(record.urlLabel, 'urlLabel') : undefined,
+    own(record.number, 'number'),
     record.status !== undefined && PATENT_STATUSES[record.status] ? (
       <Words lang={ctx.uiLang}>{PATENT_STATUSES[record.status]}</Words>
     ) : null,
@@ -302,7 +445,7 @@ function Stack({
     <>
       {records.map((record) => {
         const title = record.title ?? undefined;
-        const links = recordLinks(record);
+        const links = recordLinks(record, input);
         const quote =
           record.excerpt ?? (record.type === 'testimonial' ? record.statement : undefined);
         return (
@@ -312,32 +455,59 @@ function Stack({
             id={recordAnchor(section, record, input)}
             lang={record.lang}
             data-type={record.type}
+            {...itemMark(input, 'evidence', record.id)}
           >
             <Line
               className="rg-meta rg-item__top"
               // A citation written whole stands for the venue and date (A4).
               parts={
-                citesWhole(record) ? [] : [record.venue, <When key="w" record={record} ctx={ctx} />]
+                citesWhole(record)
+                  ? []
+                  : [
+                      marked(input, record.venue, 'evidence', record.id, 'venue'),
+                      <When key="w" record={record} ctx={ctx} />,
+                    ]
               }
             />
             {title ? (
               <Heading level={ctx.itemLevel} className="rg-item__title">
                 {/* By its longest word, the link's mark with the last. */}
-                <Fit text={record.url ? `${title}↗` : title}>
+                <Fit
+                  text={record.url ? `${title}↗` : title}
+                  marks={fieldMark(input, 'evidence', record.id, 'title')}
+                >
                   {record.url ? <Out href={hrefFor(record.url, input)}>{title}</Out> : title}
                 </Fit>
               </Heading>
             ) : null}
             {present(quote) ? (
               <blockquote className="rg-item__quote">
-                <RichText source={quote} input={input} />
+                <RichText
+                  source={quote}
+                  input={input}
+                  field={fieldMark(
+                    input,
+                    'evidence',
+                    record.id,
+                    record.excerpt !== undefined ? 'excerpt' : 'statement',
+                  )}
+                />
               </blockquote>
             ) : null}
             {!present(quote) && present(record.statement) && title ? (
-              <RichText source={record.statement} input={input} />
+              <RichText
+                source={record.statement}
+                input={input}
+                field={fieldMark(input, 'evidence', record.id, 'statement')}
+              />
             ) : null}
             {!title && present(record.statement) ? (
-              <RichText source={record.statement} className="rg-item__quote" input={input} />
+              <RichText
+                source={record.statement}
+                className="rg-item__quote"
+                input={input}
+                field={fieldMark(input, 'evidence', record.id, 'statement')}
+              />
             ) : null}
             {/* Whose words or figure it is, as a note's caption says. */}
             {record.source ? (
@@ -345,35 +515,78 @@ function Stack({
                 className="rg-meta"
                 parts={[
                   present(record.source.name) ? (
-                    <MaybeLink key="n" url={record.source.url} ctx={ctx}>
-                      {record.source.name}
-                    </MaybeLink>
+                    <Mark key="n" input={input} at={['evidence', record.id, 'source', 'name']}>
+                      <MaybeLink url={record.source.url} ctx={ctx}>
+                        {record.source.name}
+                      </MaybeLink>
+                    </Mark>
                   ) : null,
-                  record.source.role,
-                  record.source.organization,
+                  marked(input, record.source.role, 'evidence', record.id, 'source', 'role'),
+                  marked(
+                    input,
+                    record.source.organization,
+                    'evidence',
+                    record.id,
+                    'source',
+                    'organization',
+                  ),
                 ]}
               />
             ) : null}
             {present(record.abstract) ? (
-              <RichText source={record.abstract} className="rg-item__desc" input={input} />
+              <RichText
+                source={record.abstract}
+                className="rg-item__desc"
+                input={input}
+                field={fieldMark(input, 'evidence', record.id, 'abstract')}
+              />
             ) : null}
             {present(record.description) ? (
-              <RichText source={record.description} className="rg-item__desc" input={input} />
+              <RichText
+                source={record.description}
+                className="rg-item__desc"
+                input={input}
+                field={fieldMark(input, 'evidence', record.id, 'description')}
+              />
             ) : null}
             <Line className="rg-meta" parts={factsOf(record, ctx)} />
             {record.highlights?.length ? (
               <dl className="rg-item__figs">
-                {record.highlights.map((highlight, index) => (
-                  <div key={index}>
-                    <dt>{highlight.sub}</dt>
-                    <dd className="rg-num">{highlight.label}</dd>
-                  </div>
-                ))}
+                {record.highlights.map((highlight, index) => {
+                  const at = ['evidence', record.id, 'highlights', index] as const;
+                  return (
+                    <div key={index} {...itemMark(input, ...at)}>
+                      <dt {...(highlight.sub !== undefined ? fieldMark(input, ...at, 'sub') : {})}>
+                        {highlight.sub}
+                      </dt>
+                      <dd className="rg-num" {...fieldMark(input, ...at, 'label')}>
+                        {highlight.label}
+                      </dd>
+                    </div>
+                  );
+                })}
               </dl>
             ) : null}
-            <Chips items={[...(record.categories ?? []), ...(record.awards ?? [])]} />
-            {present(record.citation) ? <p className="rg-meta">{record.citation}</p> : null}
-            <Doi raw={record.doi} uiLang={ctx.uiLang} />
+            <Chips
+              items={[...(record.categories ?? []), ...(record.awards ?? [])]}
+              input={input}
+              at={(index) =>
+                index < (record.categories?.length ?? 0)
+                  ? ['evidence', record.id, 'categories', index]
+                  : ['evidence', record.id, 'awards', index - (record.categories?.length ?? 0)]
+              }
+            />
+            {present(record.citation) ? (
+              <p className="rg-meta" {...fieldMark(input, 'evidence', record.id, 'citation')}>
+                {record.citation}
+              </p>
+            ) : null}
+            <Doi
+              raw={record.doi}
+              uiLang={ctx.uiLang}
+              input={input}
+              at={['evidence', record.id, 'doi']}
+            />
             <Links links={links.filter((link) => !(title && link.text === 'Read'))} input={input} />
           </article>
         );

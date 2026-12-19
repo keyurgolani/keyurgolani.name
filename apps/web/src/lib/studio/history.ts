@@ -18,10 +18,16 @@ export interface History<T> {
   /** The axis the last entry's picks were on, and when the last came, for coalescing. */
   readonly group: string | null;
   readonly at: number;
+  /**
+   * How many entries commit() has made, a run that coalesces counting once: it keeps counting
+   * past HISTORY_LIMIT, where `past` stops growing, so one Undo's timeline sees every pick (the
+   * Phase 2 review's M1).
+   */
+  readonly commits: number;
 }
 
 export function historyOf<T>(present: T): History<T> {
-  return { past: [], present, future: [], group: null, at: 0 };
+  return { past: [], present, future: [], group: null, at: 0, commits: 0 };
 }
 
 /**
@@ -50,7 +56,8 @@ export function commit<T>(
     history.past.length > 0 &&
     history.future.length === 0;
   const past = continues ? history.past : [...history.past, history.present].slice(-HISTORY_LIMIT);
-  return { past, present: next, future: [], group, at: now };
+  const commits = continues ? history.commits : history.commits + 1;
+  return { past, present: next, future: [], group, at: now, commits };
 }
 
 export function undo<T>(history: History<T>): History<T> {
@@ -62,6 +69,7 @@ export function undo<T>(history: History<T>): History<T> {
     future: [history.present, ...history.future],
     group: null,
     at: 0,
+    commits: history.commits,
   };
 }
 
@@ -74,6 +82,7 @@ export function redo<T>(history: History<T>): History<T> {
     future: rest,
     group: null,
     at: 0,
+    commits: history.commits,
   };
 }
 

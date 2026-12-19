@@ -70,6 +70,12 @@ export interface GrantSessionOptions {
   readonly onState: (state: GrantState) => void;
   /** Where leave() keeps the held grant's ref, and the first mint finds the last page's. */
   readonly left?: LeftGrant;
+  /**
+   * What a mint again asks for, once a grant is superseded, expired or unknown: what the frame
+   * shows now. A frame that keeps its grant while the draft moves on (Studio v1.1's autosave) has
+   * the draft at its newest version here, the only one the store mints. Absent, the last request.
+   */
+  readonly latest?: () => MintRequest;
   readonly now?: () => number;
   readonly setTimer?: (run: () => void, ms: number) => unknown;
   readonly clearTimer?: (timer: unknown) => void;
@@ -125,6 +131,7 @@ export function createGrantSession(options: GrantSessionOptions): GrantSession {
     csrfToken,
     onState,
     left,
+    latest,
     now = () => Date.now(),
     setTimer = (run, ms) => setTimeout(run, ms),
     clearTimer = (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
@@ -241,7 +248,8 @@ export function createGrantSession(options: GrantSessionOptions): GrantSession {
   /** What a renewal or a status check found, acted on. */
   const act = async (status: unknown) => {
     if (status === 'session_ended') return endSession(true);
-    if (typeof status === 'string' && REMINT.has(status) && request) return mint(request);
+    if (typeof status === 'string' && REMINT.has(status) && request)
+      return mint(latest?.() ?? request);
   };
 
   async function renew(held: Current): Promise<void> {

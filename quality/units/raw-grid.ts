@@ -44,3 +44,88 @@ export const contentRuled = [
       "The first view leads with the thesis (variants-10 brief N5), and a greeting survives only where the report specifies one, Aurora's eyebrow and Flux's first headline line, so this composition sets none.",
   },
 ];
+
+// The mark sweep's rulings (apps/web/src/server/mark-sweep-run.test.tsx): a short value the
+// composition's own words, a handle or the media repeat, unmarked, each on its page.
+const repeats = (on: string, field: string, reason: string) => ({
+  field,
+  kind: 'unmarked',
+  on,
+  reason,
+});
+/** One coincidence, ruled on each page it happens on. */
+const repeatsOn = (pages: readonly string[], field: string, reason: string) =>
+  pages.map((on) => repeats(on, field, reason));
+const SHEET_WORDS =
+  "The header's destinations and the sheets' words (Work, Writing, About, Contact), the pin's Featured work, a medium word (Research) and a work's Listen are the composition's own words, which this value repeats.";
+export const marksRuled = [
+  ...repeatsOn(
+    [
+      'consulting /',
+      'consulting /work/lumen-health-migration',
+      'design /',
+      'design /work/the-water-beneath-the-dashboard',
+      'engineering /',
+      'engineering /work/shipyard',
+      'long-text /',
+      'sparse /',
+      'writing /',
+      'writing /work/the-lending-library',
+    ],
+    'section(contact).title',
+    SHEET_WORDS,
+  ),
+  ...repeatsOn(
+    [
+      'engineering /',
+      'engineering /work/shipyard',
+      'sample /',
+      'sample /work/postmortem-template-kit',
+      'sparse /',
+      'writing /',
+      'writing /work/the-lending-library',
+      'long-text /',
+    ],
+    'section(lede).title',
+    SHEET_WORDS,
+  ),
+  ...repeatsOn(
+    ['engineering /', 'engineering /work/shipyard', 'long-text /'],
+    'section(works).title',
+    SHEET_WORDS,
+  ),
+  ...repeatsOn(
+    ['sample /', 'sample /work/postmortem-template-kit'],
+    'practice.skills.name',
+    SHEET_WORDS,
+  ),
+  ...repeatsOn(
+    ['sample /', 'sample /work/postmortem-template-kit'],
+    'work(writing).tags',
+    SHEET_WORDS,
+  ),
+  repeats('long-text /', 'practice.skills.items', SHEET_WORDS),
+  repeats('hidden-canary /', 'section(chronology).title', SHEET_WORDS),
+  repeats('academic /work/canopy-drought-memory', 'section(practice).title', SHEET_WORDS),
+  repeats('sample /', 'evidence(external-work).buttonText', SHEET_WORDS),
+  repeats(
+    'sample /',
+    'evidence(external-work).highlights.label',
+    "An episode's number, 24, repeats a figure of a record's.",
+  ),
+  ...repeatsOn(
+    ['complete /', 'hidden-canary /'],
+    'identity.name',
+    "The GitHub fold prints the account's @handle, which spells the owner's name, shown and marked in the header.",
+  ),
+  ...repeatsOn(
+    ['photography /', 'photography /work/harbors'],
+    'identity.name',
+    "A photograph's credit, the media's own, names the owner, shown and marked in the header.",
+  ),
+  repeats(
+    'photography /',
+    'evidence(exhibition).location',
+    "A photograph's caption line, the media's own, names where it was taken, which this value repeats.",
+  ),
+];

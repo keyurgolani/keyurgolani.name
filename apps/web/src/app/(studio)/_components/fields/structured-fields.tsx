@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { DocumentName, SourceDocuments, StudioDraft } from '~/lib/studio/documents';
 import {
   editField,
@@ -20,7 +20,7 @@ import {
   type PlacedFinding,
   type PlainFinding,
 } from '~/lib/studio/findings';
-import { CodeWords } from './findings-line';
+import { CodeWords } from './code-words';
 
 // The content task's structured fields (#8, Slice 4): the portfolio's
 // common content, as fields over the same text source mode edits. Each
@@ -37,32 +37,33 @@ export function StructuredFields({
   draft,
   fileName,
   readOnly,
-  dirty,
-  saving,
   onEdit,
-  onSave,
   onSource,
-  saveInBar = false,
+  only,
+  lists = null,
 }: {
   documents: SourceDocuments;
-  draft: StudioDraft;
+  /** The saved draft whose findings show beside their fields; null before there's one. */
+  draft: StudioDraft | null;
   fileName: (name: DocumentName, format: 'yaml' | 'json') => string;
   readOnly: boolean;
-  dirty: boolean;
-  saving: boolean;
   onEdit: (name: DocumentName, sourceText: string) => void;
-  onSave: () => void;
   onSource: () => void;
-  /** Whether Save draft is a bar's, outside this form, as the split has it. */
-  saveInBar?: boolean;
+  /** The groups to show, by key: a drawer entry's (Studio v1.1, §5.4.1). All of them when absent. */
+  only?: readonly string[];
+  /** An entry's lists (Studio v1.1, §5.4.5): after its most-used fields, before More fields. */
+  lists?: ReactNode;
 }) {
   const portfolio = documents.portfolio;
   const file = fileName('portfolio', portfolio.format);
   const read = useMemo(() => readDocument(portfolio), [portfolio]);
   const groups = useMemo(() => (read.ok ? fieldGroups(read.data) : []), [read]);
-  const findings = useMemo(() => describeDraft(draft, fileName), [draft, fileName]);
+  const findings = useMemo(() => (draft ? describeDraft(draft, fileName) : []), [draft, fileName]);
   // The saved text the findings were made on, placed by item over the working text.
-  const saved = useMemo(() => readDocument(draft.documents.portfolio), [draft]);
+  const saved = useMemo(
+    () => readDocument(draft ? draft.documents.portfolio : portfolio),
+    [draft, portfolio],
+  );
   const placed = useMemo(
     () => (read.ok ? placeFindings(findings, saved.ok ? saved.data : undefined, read.data) : []),
     [findings, saved, read],
@@ -72,7 +73,6 @@ export function StructuredFields({
   const rewrites = useMemo(() => rewritesJson(portfolio), [portfolio]);
   // A change applyEdits couldn't make, by field, until the next one it can.
   const [refused, setRefused] = useState<Readonly<Record<string, string>>>({});
-  const blocked = readOnly || saving || !dirty;
 
   if (!read.ok) {
     return (
@@ -81,9 +81,9 @@ export function StructuredFields({
           {file} doesn&apos;t read as {portfolio.format === 'yaml' ? 'YAML' : 'JSON'}
           {read.problem.line ? ` at line ${read.problem.line}` : ''}: {read.problem.message}
         </p>
-        <p>The fields come back once it reads. Fix it in source mode.</p>
+        <p>The fields come back once it reads. Fix it as file.</p>
         <button type="button" className="studio-button studio-button--quiet" onClick={onSource}>
-          Edit in source mode
+          Edit as file
         </button>
       </div>
     );
@@ -105,62 +105,56 @@ export function StructuredFields({
     if (result.sourceText !== portfolio.sourceText) onEdit('portfolio', result.sourceText);
   }
 
+  const shown = only ? groups.filter((group) => only.includes(group.key)) : groups;
+  // One group: the drawer's heading names it, so its legend is for a reader alone.
+  const quiet = shown.length === 1;
+  const first = shown
+    .map((group) => ({ group, fields: group.fields.filter((field) => field.spec.primary) }))
+    .filter(({ fields }) => fields.length > 0);
+  const more = shown
+    .map((group) => ({ group, fields: group.fields.filter((field) => !field.spec.primary) }))
+    .filter(
+      ({ group, fields }) =>
+        fields.length > 0 || group.facts.length > 0 || group.extensions.length > 0,
+    );
+  const part = (
+    { group, fields }: { group: FieldGroup; fields: readonly BoundField[] },
+    where: 'first' | 'more',
+  ) => (
+    <Group
+      key={`${group.key}-${where}`}
+      group={group}
+      fields={fields}
+      part={where}
+      quiet={quiet}
+      // The item's own notes are the drawer's findings list's, first in the entry.
+      placed={placed.filter((each) => each.group === group.pointer && each.field !== null)}
+      plain={plain}
+      readOnly={readOnly || rewrites}
+      refused={refused}
+      onChange={change}
+    />
+  );
   return (
-    <form
-      className="studio-fields"
-      aria-label="Fields"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!blocked) onSave();
-      }}
-    >
-      {/* How the fields work, for whoever asks, behind its disclosure (OWN-3). */}
-      <details className="studio-fields__about">
-        <summary>How the fields edit {file}</summary>
-        <p className="studio-fields__lede">
-          Fields edit the portfolio&apos;s common content in {file}. Each change is made in the
-          document&apos;s text, as source mode would make it, so anything else there stays as
-          written. Saving checks it; it never changes the live site.
-        </p>
-      </details>
+    <div className="studio-fields studio-fields--entry">
       {rewrites ? <p className="studio-alert">{JSON_REWRITE}</p> : null}
-      {groups.map((group) => (
-        <Group
-          key={group.key}
-          group={group}
-          placed={placed.filter(
-            // The document's own notes on no field are the findings line's, above.
-            (each) =>
-              each.group === group.pointer && (group.key !== 'document' || each.field !== null),
-          )}
-          plain={plain}
-          readOnly={readOnly || rewrites}
-          refused={refused}
-          onChange={change}
-        />
-      ))}
-      <div className="studio-source__actions">
-        {/* In the split, Save draft is the top bar's, so there's one. */}
-        {saveInBar ? null : (
-          <button
-            type="submit"
-            className="studio-button"
-            aria-disabled={blocked ? true : undefined}
-          >
-            {saving ? 'Saving…' : 'Save draft'}
-          </button>
-        )}
-        <p className="studio-source__note">
-          {readOnly
-            ? 'Resolve the notice above before saving.'
-            : dirty
-              ? 'Your unsaved changes are kept in this browser until you save.'
-              : 'Nothing to save.'}
-        </p>
-      </div>
-    </form>
+      {first.map((each) => part(each, 'first'))}
+      {lists}
+      {more.length > 0 ? (
+        <details className="studio-drawer__more">
+          <summary>More fields</summary>
+          {more.map((each) => part(each, 'more'))}
+        </details>
+      ) : null}
+    </div>
   );
 }
+
+/**
+ * Whether the Studio a finding shows in publishes (the owner's), so its severity reads as what it
+ * blocks; Demo's doesn't, and its notes say what's wrong alone.
+ */
+export const PublishesContext = createContext(true);
 
 /** A finding's text beside its field or item: what, why, and what next. */
 function FindingNote({
@@ -176,17 +170,22 @@ function FindingNote({
   /** Whether to name the item: a note whose item is gone shows on the document. */
   named?: boolean;
 }) {
+  const publishes = useContext(PublishesContext);
   return (
     <div className="studio-fields__finding" data-severity={view.finding.severity}>
       <p>
-        <strong>{SEVERITY_LABEL[view.finding.severity] ?? view.finding.severity}:</strong>{' '}
+        {publishes ? (
+          <>
+            <strong>{SEVERITY_LABEL[view.finding.severity] ?? view.finding.severity}:</strong>{' '}
+          </>
+        ) : null}
         {named ? `${plain.where}. ` : ''}
         <CodeWords text={plain.what} />
       </p>
       <p className="studio-fields__next">{plain.next}</p>
       {changed ? (
         <p className="studio-fields__stale">
-          You changed this after that check. Save to check it again.
+          You changed this after that check. It&apos;s checked again when it saves.
         </p>
       ) : null}
     </div>
@@ -195,6 +194,9 @@ function FindingNote({
 
 function Group({
   group,
+  fields = group.fields,
+  part,
+  quiet = false,
   placed,
   plain,
   readOnly,
@@ -202,6 +204,12 @@ function Group({
   onChange,
 }: {
   group: FieldGroup;
+  /** The fields to show: all of the group's, or a drawer entry's first or More fields. */
+  fields?: readonly BoundField[];
+  /** In a drawer entry: its most-used fields, or More fields, which also hold its facts. */
+  part?: 'first' | 'more';
+  /** The legend for a reader alone, as when the drawer's heading names the group. */
+  quiet?: boolean;
   /** The findings placed in this group. */
   placed: readonly PlacedFinding[];
   plain: (view: FindingView) => PlainFinding;
@@ -210,17 +218,22 @@ function Group({
   onChange: (field: BoundField, value: string) => void;
 }) {
   const itemLevel = placed.filter((each) => each.field === null);
-  const heading = `studio-fields-${idFor(group.pointer)}`;
+  const heading = `studio-fields-${idFor(group.pointer)}${part ? `-${part}` : ''}`;
+  // A drawer entry's first fields leave the facts and extensions to More fields.
+  const all = part !== 'first';
   return (
     <fieldset
       className="studio-fields__group"
       aria-labelledby={heading}
       data-pointer={group.pointer}
     >
-      <legend id={heading} className="studio-fields__item">
+      <legend
+        id={heading}
+        className={quiet ? 'studio-fields__item studio-visually-hidden' : 'studio-fields__item'}
+      >
         {group.item}
       </legend>
-      {group.facts.length > 0 ? (
+      {all && group.facts.length > 0 ? (
         <dl className="studio-fields__facts">
           {group.facts.map((fact) => (
             <div key={fact.label}>
@@ -239,7 +252,7 @@ function Group({
           named={group.key !== each.view.at?.group}
         />
       ))}
-      {group.fields.map((field) => (
+      {fields.map((field) => (
         <Field
           key={field.pointer}
           field={field}
@@ -250,7 +263,7 @@ function Group({
           onChange={onChange}
         />
       ))}
-      {group.extensions.length > 0 ? (
+      {all && group.extensions.length > 0 ? (
         <p className="studio-fields__extensions">
           Extension fields, kept as written: {group.extensions.join(', ')}. Edit them in source
           mode.
@@ -334,7 +347,7 @@ function Field({
       )}
       {field.editable ? null : (
         <p className="studio-fields__note">
-          This holds a value a text field can&apos;t show. Edit it in source mode.
+          This holds a value a text field can&apos;t show. Change it in Edit as file.
         </p>
       )}
       {refused ? <p className="studio-fields__note">{refused}</p> : null}

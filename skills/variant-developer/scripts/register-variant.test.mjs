@@ -238,7 +238,7 @@ test('a name, and an id that sorts last, land where they belong', (t) => {
   );
   assert.match(
     read('tests/quality/cells.test.ts'),
-    /'studio appearance \/studio system',\n(?:    '[^'\n]+',\n)*    'zz-top complete \/ system',\n  \]\);/,
+    /'studio look \/studio system',\n(?:    '[^'\n]+',\n)*    'zz-top complete \/ system',\n  \]\);/,
   );
   assert.match(
     read('tests/quality/checklist.test.ts'),

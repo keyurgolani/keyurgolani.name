@@ -11,6 +11,7 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { Img, readyImage } from '../media';
 import {
   albumTotal,
@@ -23,7 +24,19 @@ import {
   splitAside,
   workWhen,
 } from '../model';
-import { Out, Paren, Phrase, Prose, uiLang, When, Words } from '../parts';
+import {
+  Joined,
+  Listed,
+  Out,
+  Paren,
+  Phrase,
+  Prose,
+  titleMarks,
+  uiLang,
+  When,
+  Words,
+} from '../parts';
+import { linkMarks } from './words';
 import { workHref } from '../selected-index';
 import { RuledTable, type Row } from './ruled-table';
 
@@ -42,16 +55,28 @@ function madeWith(work: Work, locale: string): string | undefined {
   return tools.length === 0 ? undefined : listed(tools, locale);
 }
 
+/** madeWith()'s tools, each with its field, for their marks. */
+const toolsOf = (work: Work) =>
+  (work.tools ?? [])
+    .map((tool, index) => [tool, ['works', work.id, 'tools', index]] as const)
+    .filter(([tool]) => present(tool));
+
 /** Who and where a work is credited to, after its role: its organization, artist, label, publication or show. */
 const creditsOf = (work: Work) =>
   [work.organization, work.artist, work.label, work.publication, work.series].filter(present);
+
+/** creditsOf()'s fields, in its order. */
+const creditFields = (work: Work) =>
+  (['organization', 'artist', 'label', 'publication', 'series'] as const).filter((key) =>
+    present(work[key]),
+  );
 
 /** A piece of writing's excerpt, in quotation marks, in the quote role. */
 function Excerpt({ work, input }: { work: Work; input: VariantRenderInput }) {
   return present(work.excerpt) ? (
     <span className="ss-sub ss-excerpt" data-type-role="quote">
       {'“'}
-      <Phrase source={work.excerpt} input={input} />
+      <Phrase source={work.excerpt} input={input} at={['works', work.id, 'excerpt']} />
       {'”'}
     </span>
   ) : null;
@@ -64,6 +89,7 @@ function Tracks({ work, input }: { work: Work; input: VariantRenderInput }) {
   return (
     <RuledTable
       caption={`${work.title}: tracks`}
+      captionMarks={derivedMark(input, 'works', work.id, 'title')}
       lang={uiLang(input.portfolio.locale)}
       columns={[
         { label: 'No.', span: 1 },
@@ -72,16 +98,23 @@ function Tracks({ work, input }: { work: Work; input: VariantRenderInput }) {
       ]}
       rows={work.tracks.map((track, index) => ({
         key: String(index),
+        marks: itemMark(input, 'works', work.id, 'tracks', index),
         cells: [
           <span key="n" className="ss-num">
             {formatNumber(index + 1, input.portfolio.locale)}
           </span>,
           track.url ? (
-            <a key="t" href={track.url}>
+            <a
+              key="t"
+              href={track.url}
+              {...fieldMark(input, 'works', work.id, 'tracks', index, 'title')}
+            >
               {track.title}
             </a>
           ) : (
-            track.title
+            <Mark key="t" input={input} at={['works', work.id, 'tracks', index, 'title']}>
+              {track.title}
+            </Mark>
           ),
           track.durationSeconds ? (
             <span key="l" className="ss-num">
@@ -100,8 +133,12 @@ function WorkLinks({ work, input }: { work: Work; input: VariantRenderInput }) {
   if (!work.links?.length) return null;
   return (
     <p className="ss-links" data-type-role="body-compact">
-      {work.links.map((link) => (
-        <a key={link.url} href={hrefFor(link.url, input)}>
+      {work.links.map((link, index) => (
+        <a
+          key={link.url}
+          href={hrefFor(link.url, input)}
+          {...linkMarks(input, link, ['works', work.id, 'links', index])}
+        >
           {link.label ?? link.platform ?? link.url}
           <Out href={link.url} />
         </a>
@@ -132,18 +169,25 @@ function IndexRow({
   const summary = work.summary ?? work.description;
   // The description reads after the summary when the owner wrote both.
   const more = present(work.summary) && present(work.description) ? work.description : undefined;
-  const highlights = (work.highlights ?? []).filter(present);
+  const highlights = (work.highlights ?? [])
+    .map((text, index) => ({ text, index }))
+    .filter(({ text }) => present(text));
   return (
     <li
       className={`ss-row${signature ? ' ss-row--signature' : ''}${cover ? '' : ' ss-row--text'}`}
       id={recordAnchor(section, work, input)}
       lang={work.lang}
+      {...itemMark(input, 'works', work.id)}
     >
       <span className="ss-row__no ss-num" data-type-role="numeric" aria-hidden="true">
         {formatNumber(number, input.portfolio.locale)}
       </span>
       <div className="ss-row__id">
-        <h4 className="ss-row__title" data-type-role="title">
+        <h4
+          className="ss-row__title"
+          data-type-role="title"
+          {...fieldMark(input, 'works', work.id, 'title')}
+        >
           {href ? (
             <a href={href}>
               {work.title}
@@ -160,8 +204,19 @@ function IndexRow({
                 {medium}
               </Words>
             ) : null,
-            present(work.role) ? <span key="r">{work.role}</span> : null,
-            ...creditsOf(work).map((credit, index) => <span key={`c${index}`}>{credit}</span>),
+            present(work.role) ? (
+              <span key="r" {...fieldMark(input, 'works', work.id, 'role')}>
+                {work.role}
+              </span>
+            ) : null,
+            ...creditsOf(work).map((credit, index) => (
+              <span
+                key={`c${index}`}
+                {...fieldMark(input, 'works', work.id, creditFields(work)[index]!)}
+              >
+                {credit}
+              </span>
+            )),
             when ? (
               <span key="w" className="ss-num">
                 {when.open ? <Words lang={lang}>{when.text}</Words> : when.text}
@@ -173,22 +228,40 @@ function IndexRow({
         </p>
       </div>
       <div className="ss-row__text">
-        {present(summary) ? <Prose source={summary} input={input} /> : null}
-        {more ? <Prose source={more} input={input} role="body-compact" className="ss-sub" /> : null}
+        {present(summary) ? (
+          <Prose
+            source={summary}
+            input={input}
+            at={['works', work.id, work.summary !== undefined ? 'summary' : 'description']}
+          />
+        ) : null}
+        {more ? (
+          <Prose
+            source={more}
+            input={input}
+            role="body-compact"
+            className="ss-sub"
+            at={['works', work.id, 'description']}
+          />
+        ) : null}
         <Excerpt work={work} input={input} />
         <Tracks work={work} input={input} />
         {highlights.length > 0 ? (
           <ul className="ss-ruled" data-type-role="body-compact">
             {highlights.map((item, index) => (
-              <li key={index} className="ss-num">
-                {item}
+              <li
+                key={index}
+                className="ss-num"
+                {...fieldMark(input, 'works', work.id, 'highlights', item.index)}
+              >
+                {item.text}
               </li>
             ))}
           </ul>
         ) : null}
         {tools ? (
           <p className="ss-row__made" data-type-role="body-compact">
-            <Words lang={lang}>Made with</Words> {tools}.
+            <Words lang={lang}>Made with</Words> <Listed input={input} names={toolsOf(work)} />.
           </p>
         ) : null}
         <WorkLinks work={work} input={input} />
@@ -262,31 +335,43 @@ function WritingTable({ section, input }: { section: Works; input: VariantRender
     const summary = work.summary ?? work.description;
     return present(summary) ? (
       <span className="ss-sub">
-        <Phrase source={summary} input={input} />
+        <Phrase
+          source={summary}
+          input={input}
+          at={['works', work.id, work.summary !== undefined ? 'summary' : 'description']}
+        />
       </span>
     ) : null;
   };
   const tagsOf = (work: Work) => {
-    const tags = (work.tags ?? []).filter(present);
+    const tags = (work.tags ?? [])
+      .map((tag, index) => [tag, ['works', work.id, 'tags', index]] as const)
+      .filter(([tag]) => present(tag));
     return tags.length > 0 ? (
       <span className="ss-sub ss-tags" data-type-role="caption">
-        {tags.join(', ')}
+        <Joined input={input} parts={tags} />
       </span>
     ) : null;
   };
   // A show the section's own title already names isn't said again in every row.
   const heading = present(section.title) ? splitAside(section.title).text.trim() : undefined;
   const episodeCredits = (work: Work) => {
-    const guests = (work.guests ?? []).filter(present);
+    const guests = (work.guests ?? [])
+      .map((guest, index) => [guest, ['works', work.id, 'guests', index]] as const)
+      .filter(([guest]) => present(guest));
     const series = present(work.series) && work.series.trim() !== heading ? work.series : undefined;
     if (!series && guests.length === 0) return null;
     return (
       <span className="ss-sub">
-        {series}
+        {series ? (
+          <Mark input={input} at={['works', work.id, 'series']}>
+            {series}
+          </Mark>
+        ) : null}
         {series && guests.length > 0 ? ', ' : null}
         {guests.length > 0 ? (
           <>
-            <Words lang={lang}>with</Words> {listed(guests, locale)}
+            <Words lang={lang}>with</Words> <Listed input={input} names={guests} />
           </>
         ) : null}
       </span>
@@ -307,12 +392,17 @@ function WritingTable({ section, input }: { section: Works; input: VariantRender
         id: recordAnchor(section, work, input),
         lang: work.lang,
         narrowAt: 1,
+        marks: itemMark(input, 'works', work.id),
         cells: [
           <span key="n" className="ss-num">
             {formatNumber(work.number ?? index + 1, locale)}
           </span>,
           <>
-            <span className="ss-strong" data-type-role="body">
+            <span
+              className="ss-strong"
+              data-type-role="body"
+              {...fieldMark(input, 'works', work.id, 'title')}
+            >
               {work.title}
             </span>
             {summaryOf(work)}
@@ -322,7 +412,12 @@ function WritingTable({ section, input }: { section: Works; input: VariantRender
                 <summary data-type-role="label">
                   <Words lang={lang}>Show notes</Words>
                 </summary>
-                <Prose source={work.showNotes} input={input} role="body-compact" />
+                <Prose
+                  source={work.showNotes}
+                  input={input}
+                  role="body-compact"
+                  at={['works', work.id, 'showNotes']}
+                />
               </details>
             ) : null}
             <WorkLinks work={work} input={input} />
@@ -344,6 +439,7 @@ function WritingTable({ section, input }: { section: Works; input: VariantRender
     return (
       <RuledTable
         caption={section.title ?? 'Episodes'}
+        captionMarks={titleMarks(input, section).text}
         lang={lang}
         columns={[
           { label: 'No.', span: 1 },
@@ -360,15 +456,29 @@ function WritingTable({ section, input }: { section: Works; input: VariantRender
     const href = work.url ?? work.links?.[0]?.url;
     const date = work.publishedAt ?? work.releasedAt;
     const where = present(work.publication) ? work.publication : (work.organization ?? null);
+    const whereNode =
+      where === null ? null : (
+        <Mark
+          input={input}
+          at={['works', work.id, present(work.publication) ? 'publication' : 'organization']}
+        >
+          {where}
+        </Mark>
+      );
     return {
       key: work.id,
       id: recordAnchor(section, work, input),
       lang: work.lang,
       narrowAt: 1,
+      marks: itemMark(input, 'works', work.id),
       cells: [
         <When key="d" raw={date} lang={lang} />,
         <>
-          <span className="ss-strong" data-type-role="body">
+          <span
+            className="ss-strong"
+            data-type-role="body"
+            {...fieldMark(input, 'works', work.id, 'title')}
+          >
             {href ? (
               <a href={hrefFor(href, input)}>
                 {work.title}
@@ -383,14 +493,14 @@ function WritingTable({ section, input }: { section: Works; input: VariantRender
           {tagsOf(work)}
           <WorkLinks work={work} input={input} />
         </>,
-        where,
+        whereNode,
         minutes(work.readingTimeMinutes),
       ],
       narrow: (
         <span className="ss-sub">
           <When raw={date} lang={lang} />
           {date && where ? ', ' : null}
-          {where}
+          {whereNode}
         </span>
       ),
     };
@@ -398,6 +508,7 @@ function WritingTable({ section, input }: { section: Works; input: VariantRender
   return (
     <RuledTable
       caption={section.title ?? 'Writing'}
+      captionMarks={titleMarks(input, section).text}
       lang={lang}
       columns={[
         { label: 'Published', span: 2, wide: true },
@@ -435,6 +546,7 @@ function ContactSheet({
       className="ss-sheet"
       id={recordAnchor(section, work, input)}
       data-frames={Math.min(frames.length, 3)}
+      {...itemMark(input, 'works', work.id)}
     >
       {frames.map(({ placement, placed }, index) => {
         const tags = (placement.tags ?? []).filter(present);
@@ -482,29 +594,49 @@ function Album({
   const ctx = renderContext(input, section, 3);
   const facts = [work.artist, work.label].filter(present);
   return (
-    <div className="ss-album" id={recordAnchor(section, work, input)}>
+    <div
+      className="ss-album"
+      id={recordAnchor(section, work, input)}
+      {...itemMark(input, 'works', work.id)}
+    >
       {cover ? (
         <div className="ss-album__cover">
           <Img placed={cover} input={input} sizes="(min-width: 48rem) 33vw, 100vw" eager />
         </div>
       ) : null}
       <div className="ss-album__body">
-        <h4 className="ss-album__title" data-type-role="title">
+        <h4
+          className="ss-album__title"
+          data-type-role="title"
+          {...fieldMark(input, 'works', work.id, 'title')}
+        >
           {work.title}
         </h4>
         <p className="ss-row__meta" data-type-role="body-compact">
-          {facts.join(', ')}
+          <Joined
+            input={input}
+            parts={[
+              [work.artist, ['works', work.id, 'artist']],
+              [work.label, ['works', work.id, 'label']],
+            ]}
+          />
           {facts.length && work.releasedAt ? ', ' : null}
           {work.releasedAt ? <DateText raw={work.releasedAt} ctx={ctx} /> : null}
           {/* The owner's role as the record's parenthetical: "Producer, composer" keeps its own comma. */}
           {present(work.role) ? (
             <>
               {' '}
-              <Paren>{work.role}</Paren>
+              <Paren>
+                <Mark input={input} at={['works', work.id, 'role']}>
+                  {work.role}
+                </Mark>
+              </Paren>
             </>
           ) : null}
         </p>
-        {present(work.description) ? <Prose source={work.description} input={input} /> : null}
+        {present(work.description) ? (
+          <Prose source={work.description} input={input} at={['works', work.id, 'description']} />
+        ) : null}
         <Tracks work={work} input={input} />
         <WorkLinks work={work} input={input} />
       </div>

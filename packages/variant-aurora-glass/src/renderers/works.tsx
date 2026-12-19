@@ -1,6 +1,7 @@
 import type { Section, Work } from '@portfolio/schema';
 import { isArchived, recordAnchor, type SectionRendererProps } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { signatureId } from '../hero';
 import {
   formatNumber,
@@ -12,7 +13,18 @@ import {
   workRuns,
   yearOf,
 } from '../model';
-import { Img, LinkLine, More, Out, Phrase, readyImage, uiLang, Words } from '../parts';
+import {
+  firstKey,
+  Img,
+  LinkLine,
+  Listed,
+  More,
+  Out,
+  Phrase,
+  readyImage,
+  uiLang,
+  Words,
+} from '../parts';
 import { Sheet } from '../surfaces/sheet';
 import { Essays } from './essays';
 import { Episodes } from './episodes';
@@ -54,9 +66,16 @@ function BackRef({
 }) {
   const lang = uiLang(input.portfolio.locale);
   return (
-    <p className="ag-backref" data-type-role="body-compact" id={recordAnchor(section, work, input)}>
+    <p
+      className="ag-backref"
+      data-type-role="body-compact"
+      id={recordAnchor(section, work, input)}
+      {...itemMark(input, 'works', work.id)}
+    >
       <a href={`#${signatureId(input)}`}>
-        <span lang={work.lang}>{work.title}</span>
+        <span lang={work.lang} {...fieldMark(input, 'works', work.id, 'title')}>
+          {work.title}
+        </span>
         <Words lang={lang}>, the signature work, opens the page</Words>
       </a>
     </p>
@@ -78,10 +97,15 @@ function SheetEntry({
   const href = workHref(work, input);
   const cover = lead ? readyImage(work.cover ?? work.media?.[0], input) : undefined;
   const summary = work.summary ?? work.description;
-  const highlights = (work.highlights ?? []).filter(present).slice(0, lead ? 3 : 1);
+  const highlights = (work.highlights ?? [])
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => present(item))
+    .slice(0, lead ? 3 : 1);
   const repo = repoForWork(input, work);
   const when = workWhen(work);
   const tools = (work.tools ?? []).filter(present);
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  const summaryKey = firstKey(work, 'summary', 'description');
   const titleId = `${recordAnchor(section, work, input) ?? `${input.ids.prefix}${section.id}-${work.id}`}--h`;
   return (
     <Sheet
@@ -92,6 +116,7 @@ function SheetEntry({
       id={recordAnchor(section, work, input)}
       lang={work.lang}
       aria-labelledby={titleId}
+      {...itemMark(input, ...at())}
     >
       {cover ? (
         <div className="ag-work__media">
@@ -104,9 +129,14 @@ function SheetEntry({
         </div>
       ) : null}
       <div className="ag-work__body">
-        <h4 className="ag-work__title" id={titleId} data-type-role={lead ? 'headline' : 'title'}>
+        <h4
+          className="ag-work__title"
+          id={titleId}
+          data-type-role={lead ? 'headline' : 'title'}
+          {...(href ? {} : fieldMark(input, ...at('title')))}
+        >
           {href ? (
-            <a className="ag-stretch" href={href}>
+            <a className="ag-stretch" href={href} {...fieldMark(input, ...at('title'))}>
               {work.title}
               <Out href={href} />
             </a>
@@ -116,30 +146,47 @@ function SheetEntry({
         </h4>
         {present(work.role) || present(work.organization) || when ? (
           <p className="ag-work__meta" data-type-role="caption">
-            {present(work.role) ? <span>{work.role}</span> : null}
-            {present(work.organization) ? <span>{work.organization}</span> : null}
+            {present(work.role) ? (
+              <span {...fieldMark(input, ...at('role'))}>{work.role}</span>
+            ) : null}
+            {present(work.organization) ? (
+              <span {...fieldMark(input, ...at('organization'))}>{work.organization}</span>
+            ) : null}
             {when ? <span className="ag-num">{when}</span> : null}
           </p>
         ) : null}
         {present(summary) ? (
           <p className="ag-work__sum" data-type-role={lead ? 'body' : 'body-compact'}>
-            <Phrase source={summary} input={input} />
+            <Phrase
+              source={summary}
+              input={input}
+              field={summaryKey ? fieldMark(input, ...at(summaryKey)) : undefined}
+            />
           </p>
         ) : null}
         {homeDescription(work) ? (
-          <More label="More about it" of={work} source={homeDescription(work)!} input={input} />
+          <More
+            label="More about it"
+            of={work}
+            source={homeDescription(work)!}
+            input={input}
+            field={fieldMark(input, ...at('description'))}
+            ofField={fieldMark(input, ...at('title'))}
+          />
         ) : null}
         {tools.length > 0 ? (
           <p className="ag-work__tools" data-type-role="caption">
             <Words lang={lang}>Made with </Words>
-            {tools.join(', ')}
+            <Listed input={input} items={work.tools} at={at('tools')} />
           </p>
         ) : null}
-        <LinkLine links={work.links} input={input} />
+        <LinkLine links={work.links} input={input} at={at('links')} />
         {highlights.length > 0 || repo ? (
           <ul className="ag-work__proof" data-type-role="body-compact">
-            {highlights.map((item, index) => (
-              <li key={index}>{item}</li>
+            {highlights.map(({ item, index }) => (
+              <li key={index} {...fieldMark(input, ...at('highlights', index))}>
+                {item}
+              </li>
             ))}
             {repo ? (
               <li>

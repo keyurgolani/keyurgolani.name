@@ -34,15 +34,26 @@ export interface Row {
   readonly lang?: string;
   /** The named group the row belongs to: consecutive rows of one group share a tbody headed by its name. */
   readonly group?: string;
+  /** The row's item mark, in a preview render (Studio's click to edit). */
+  readonly marks?: Readonly<Record<string, string>>;
+  /** Its group's name's marks, where the group's name is a field (on the group's heading row). */
+  readonly groupMarks?: Readonly<Record<string, string>>;
 }
 
 /** Consecutive rows of one group, in order; rows with no group form unnamed runs. */
-function groupsOf(rows: readonly Row[]): { name?: string; rows: Row[] }[] {
-  const groups: { name?: string; rows: Row[] }[] = [];
+function groupsOf(
+  rows: readonly Row[],
+): { name?: string; marks?: Readonly<Record<string, string>>; rows: Row[] }[] {
+  const groups: { name?: string; marks?: Readonly<Record<string, string>>; rows: Row[] }[] = [];
   for (const row of rows) {
     const last = groups[groups.length - 1];
     if (last && last.name === row.group) last.rows.push(row);
-    else groups.push({ ...(row.group ? { name: row.group } : {}), rows: [row] });
+    else
+      groups.push({
+        ...(row.group ? { name: row.group } : {}),
+        ...(row.groupMarks ? { marks: row.groupMarks } : {}),
+        rows: [row],
+      });
   }
   return groups.length ? groups : [{ rows: [] }];
 }
@@ -53,9 +64,12 @@ export function RuledTable({
   rows,
   lang,
   foot,
+  captionMarks,
 }: {
   /** The table's name: the section's title, for assistive technology. */
   caption: string;
+  /** The caption's field marks, where it's the section's title. */
+  captionMarks?: Readonly<Record<string, string>>;
   columns: readonly Column[];
   rows: readonly Row[];
   lang: 'en' | undefined;
@@ -69,7 +83,7 @@ export function RuledTable({
     <div className="ss-table-frame">
       <table className="ss-table">
         <caption>
-          <Hidden>{caption}</Hidden>
+          <Hidden marks={captionMarks}>{caption}</Hidden>
         </caption>
         <colgroup>
           {columns.map((column, index) => (
@@ -85,10 +99,10 @@ export function RuledTable({
             ))}
           </tr>
         </thead>
-        {groupsOf(rows).map(({ name, rows: grouped }, groupIndex) => (
+        {groupsOf(rows).map(({ name, marks, rows: grouped }, groupIndex) => (
           <tbody key={groupIndex}>
             {name ? (
-              <tr className="ss-group-row">
+              <tr className="ss-group-row" {...marks}>
                 <th scope="rowgroup" colSpan={columns.length} data-type-role="title">
                   {name}
                 </th>
@@ -100,6 +114,7 @@ export function RuledTable({
                 id={row.id}
                 lang={row.lang}
                 className={row.branch ? 'ss-branch' : undefined}
+                {...row.marks}
               >
                 {row.cells.map((cell, index) => {
                   const column = columns[index]!;
