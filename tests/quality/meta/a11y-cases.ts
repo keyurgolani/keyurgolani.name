@@ -4122,6 +4122,21 @@ export const A11Y_CASES: readonly MetaCase[] = [
     browser: true,
     run: () => onPage(NOTES_SCROLL, handedBackPainted(contrastAlone)),
   },
+  // The hand-back cases above pass only a sampler that read the paragraph where it scrolled it: one
+  // that never scrolls, its page at the top where it painted, fails them.
+  {
+    id: 'contrast/put-back-unscrolled',
+    gate: 'contrast',
+    input: 'the same page, under a sampler that reads nothing and never scrolls',
+    expect: 'fail',
+    reason: /^meta unscrolled: /,
+    browser: true,
+    run: () =>
+      onPage(
+        NOTES_SCROLL,
+        handedBackPainted(async () => []),
+      ),
+  },
   // What a cover hides is a text's glyphs, not its element's box (row 152): a fixed bar over a paragraph's first
   // line leaves its text unresolved; so does one over its later lines where its box, a pixel tall, is clear of it;
   // a block whose short line is clear of a bar over its box's empty corner is read, and passes.
