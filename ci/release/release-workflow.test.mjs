@@ -714,7 +714,7 @@ test('rc-smoke starts the merged digest on each platform, natively, with read ac
   assert.ok(JSON.stringify(JOBS['rc-smoke'].steps).includes('docker/login-action@'));
 });
 
-test("no job or step of a candidate's or a final's run sets continue-on-error but each shard's verdict upload, which a strict second upload follows, so no check of the tag path can fail quietly", () => {
+test("no job or step of a candidate's or a final's run sets continue-on-error but each shard's first checkout, setup-node and verdict upload, which a strict second try follows, so no check of the tag path can fail quietly", () => {
   const quiet = [...RC_JOBS, ...FINAL_JOBS, 'classify'].flatMap((id) => [
     ...(JOBS[id]['continue-on-error'] === undefined ? [] : [`${id}: continue-on-error`]),
     ...stepsOf(id)
@@ -723,7 +723,11 @@ test("no job or step of a candidate's or a final's run sets continue-on-error bu
   ]);
   assert.deepEqual(
     quiet,
-    QUALITY_JOBS.map((id) => `${id}, Upload the verdict files: continue-on-error`),
+    QUALITY_JOBS.flatMap((id) => [
+      `${id}, ${uses(id, 'actions/checkout')[0].uses}: continue-on-error`,
+      `${id}, ${uses(id, 'actions/setup-node')[0].uses}: continue-on-error`,
+      `${id}, Upload the verdict files: continue-on-error`,
+    ]),
   );
   // Storage's "The server is busy" failed shard 633 of v1.0.2-rc.2, whose every test had passed.
   // So the verdict files go up once more when their upload fails: the same action and files, under
@@ -731,7 +735,7 @@ test("no job or step of a candidate's or a final's run sets continue-on-error bu
   // so its own failure fails the shard.
   for (const id of QUALITY_JOBS) {
     const steps = stepsOf(id);
-    const at = steps.findIndex((each) => each['continue-on-error'] !== undefined);
+    const at = steps.findIndex((each) => each.id === 'verdict-upload');
     const first = steps[at];
     assert.equal(first.id, 'verdict-upload', id);
     assert.equal(first['continue-on-error'], true, id);
@@ -755,6 +759,76 @@ test("no job or step of a candidate's or a final's run sets continue-on-error bu
   );
 });
 
+// On 12-18 at 20:00-20:04Z, git-transport errors (HTTP/2 CANCEL, early EOF, bad pack header, 503)
+// outlasted the checkout's own three tries, about a minute, and failed shards 292, 293, 294 and 296
+// of v1.0.2-rc.5 before any test; shard 297's, begun at 20:04:29, passed. The same day a stalled
+// download held setup-node in quality-pr (16/16) of ci run 50384695018 to its 30-minute timeout
+// with Node already in place. A candidate can't re-run a shard (timing-rerun,
+// tests/quality/lib/perf/timing.ts), so each is tried again inside the job's one attempt.
+const RETRIED = [
+  {
+    action: 'actions/checkout',
+    id: 'checkout',
+    wait: 'Wait before checking out again',
+    again: 'Check out again',
+    seconds: 300,
+    minutes: 10,
+  },
+  {
+    action: 'actions/setup-node',
+    id: 'setup-node',
+    wait: 'Wait before setting up Node again',
+    again: 'Set up Node again',
+    seconds: 60,
+    minutes: 5,
+  },
+];
+
+test("each shard's checkout and setup-node are tried again in the job's one attempt, after a wait, by a strict step of the same action and inputs, each try under a timeout of its own", () => {
+  for (const id of QUALITY_JOBS) {
+    const steps = stepsOf(id);
+    for (const { action, id: own, wait, again, seconds, minutes } of RETRIED) {
+      const tries = uses(id, action);
+      assert.equal(tries.length, 2, `${id}: ${action} twice`);
+      const [first, second] = tries;
+      const at = steps.indexOf(first);
+      const failed = `\${{ steps.${own}.outcome == 'failure' }}`;
+      assert.equal(first.id, own, id);
+      assert.equal(first['continue-on-error'], true, id);
+      assert.equal(first['timeout-minutes'], minutes, `${id}: a stalled ${action} stops`);
+      assert.deepEqual(
+        steps.slice(at + 1, at + 3),
+        [
+          { name: wait, if: failed, run: `sleep ${seconds}` },
+          {
+            name: again,
+            if: failed,
+            'timeout-minutes': minutes,
+            uses: first.uses,
+            with: first.with,
+          },
+        ],
+        `${id}: a wait, then a strict second ${action} right after the first`,
+      );
+      assert.equal(second, steps[at + 2], id);
+    }
+    // Both open the job, checkout first, and the install comes after them.
+    const firstOf = (action) => steps.indexOf(uses(id, action)[0]);
+    assert.equal(firstOf('actions/checkout'), 0, id);
+    assert.equal(firstOf('actions/setup-node'), 3, id);
+    assert.equal(steps[6].name, 'Install, with no cache', id);
+    // The retry is the job's own: no step reads the attempt or asks for a re-run.
+    assert.doesNotMatch(JSON.stringify(JOBS[id]), /run_attempt|RUN_ATTEMPT|rerun/i, id);
+    // Every try at its timeout and every wait still leave the 120 minutes a shard is fitted to
+    // (RELEASE_FIT_MINUTES, tests/quality/lib/release-fit.ts) inside the job's timeout.
+    const worst = RETRIED.reduce(
+      (sum, { seconds, minutes }) => sum + 2 * minutes + seconds / 60,
+      0,
+    );
+    assert.ok(120 + worst < JOBS[id]['timeout-minutes'], `${id}: ${worst} minutes of retries`);
+  }
+});
+
 test("rc-verify's two checks run unconditioned, and every step if: on a candidate's or a final's run is one of these", () => {
   assert.deepEqual(
     stepsOf('rc-verify')
@@ -773,6 +847,10 @@ test("rc-verify's two checks run unconditioned, and every step if: on a candidat
   );
   assert.deepEqual(conditioned, [
     ...QUALITY_JOBS.flatMap((id) => [
+      [id, 'Wait before checking out again', "${{ steps.checkout.outcome == 'failure' }}"],
+      [id, 'Check out again', "${{ steps.checkout.outcome == 'failure' }}"],
+      [id, 'Wait before setting up Node again', "${{ steps.setup-node.outcome == 'failure' }}"],
+      [id, 'Set up Node again', "${{ steps.setup-node.outcome == 'failure' }}"],
       [id, 'Scrub reports', '${{ always() }}'],
       [id, 'Failure summary', '${{ always() }}'],
       [id, 'Pack the verdict files', "${{ always() && steps.scrub.outcome == 'success' }}"],
