@@ -20,6 +20,12 @@ import type { VariantRenderInput } from '@portfolio/variant-contract';
 
 const NARROW = '(width < 48rem)';
 
+// Studio's field and copy attributes (contract 2.2), named here rather than imported: the contract's
+// field-address module would come along, its address parser and all, which a public page has no use
+// for (pnpm check:budgets). review-imports.test.ts holds them to the contract's.
+const FIELD_ATTRIBUTE = 'data-studio-field';
+const COPY_ATTRIBUTE = 'data-studio-copy';
+
 /** The panel an element is in, or the panel it is. */
 export function panelOf(target: Element | null): HTMLElement | null {
   return target?.closest<HTMLElement>('[data-pr-panel]') ?? null;
@@ -287,6 +293,11 @@ function splitTable(table: HTMLTableElement): HTMLTableElement {
     td.className = className;
     if (span) td.colSpan = span;
     if (from) td.append(...[...from.childNodes].map((node) => node.cloneNode(true)));
+    // In a preview render a line's marked words (Studio's click to edit, contract 2.2) are copied
+    // here, so each copy says so: Studio shows text in it but never roves to or tracks it. A
+    // public page has no marks to copy.
+    for (const marked of td.querySelectorAll(`[${FIELD_ATTRIBUTE}]`))
+      marked.setAttribute(COPY_ATTRIBUTE, '');
     return td;
   };
   const side = (row: HTMLTableRowElement | undefined, which: 0 | 1, kind: string) => {

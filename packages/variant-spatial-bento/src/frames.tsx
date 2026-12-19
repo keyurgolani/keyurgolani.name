@@ -60,12 +60,19 @@ export function tileFrame(options: TileOptions = {}): SectionFrame {
  * id and attributes, as a part of the tile rather than a tile in a tile.
  * It opens from a fragment link, prints open, and works with no script.
  */
-export function archiveFrame(title: string, board: string): SectionFrame {
+export function archiveFrame(
+  title: string,
+  board: string,
+  /** The title's marks, in a preview render: its field and its section's item, outside the section. */
+  marks: Readonly<Record<string, string>> = {},
+): SectionFrame {
   return function ArchiveFrame({ frame, children }: SectionFrameProps) {
     return (
       <details className="sb-archive__item" data-record="">
         <summary className="sb-archive__summary">
-          <span className="sb-archive__name">{title}</span>
+          <span className="sb-archive__name" {...marks}>
+            {title}
+          </span>
           <span className="sb-archive__board">{board}</span>
         </summary>
         <section {...frame} className="sb-archive__part">

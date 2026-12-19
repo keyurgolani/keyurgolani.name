@@ -475,15 +475,17 @@ module.exports = {
       severity: 'error',
       comment:
         "The preview's message protocol (#7, Slice 3) is read by both sides and by Node tests, " +
-        'so it imports zod, through @portfolio/schema/zod, and the browser-safe ' +
-        '@portfolio/schema/ids and nothing else: no ' +
-        'React, no Next, no server code.',
+        'so it imports zod, through @portfolio/schema/zod, the browser-safe ' +
+        "@portfolio/schema/ids, and the contract's field addresses (Studio v1.1, " +
+        '@portfolio/variant-contract/field-address, which imports nothing) and nothing else: ' +
+        'no React, no Next, no server code.',
       from: { path: '^apps/web/src/preview/protocol\\.ts$' },
       to: {
         pathNot: [
           '^node_modules/(\\.pnpm/zod@|zod/)',
           '^packages/schema/src/zod\\.ts$',
           '^packages/schema/src/ids\\.ts$',
+          '^packages/variant-contract/src/field-address\\.ts$',
         ],
       },
     },
@@ -505,7 +507,8 @@ module.exports = {
       comment:
         'The preview agent (#7, Slice 3) runs in every preview document, so every module in ' +
         "src/preview but the protocol and Studio's half, the agent, the status report and " +
-        "texts, and the frame's half of the channel among them, imports the frame's half, the " +
+        "texts, and the frame's half of the channel among them, imports the frame's half (with " +
+        'its edit mode, frame-edit.ts), the ' +
         "protocol, React, and Slice 4's environment function, and nothing else: never Studio's " +
         'half, which would ship in the frame (threat preview-3). An allowlist, so an import ' +
         'of anything else fails it, relative or spelled with ~/. Tests may import anything.',
@@ -515,7 +518,7 @@ module.exports = {
       },
       to: {
         pathNot: [
-          '^apps/web/src/preview/(?:frame-channel|protocol)\\.ts$',
+          '^apps/web/src/preview/(?:frame-channel|frame-edit|protocol)\\.ts$',
           '^apps/web/src/lib/environment\\.ts$',
           '^node_modules/(?:\\.pnpm/react@|react/)',
         ],

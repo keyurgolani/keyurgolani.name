@@ -1,7 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as tick } from 'node:timers/promises';
-import { envelope, type PreviewDrop } from './protocol';
+import { BOXES_PER_SECOND, envelope, type PreviewDrop } from './protocol';
 import { openStudioChannel, type StudioChannelEvents } from './studio-channel';
 
 // Studio's half of the preview channel (#7, Slice 3), against a stand-in
@@ -61,7 +61,12 @@ interface Calls {
  * hook set. With `frameOrigin`, the frame has an origin of its own, as an
  * owner frame on the preview origin does, and its messages come from it.
  */
-function setup(t: TestContext, clock = { now: 0 }, frameOrigin?: string) {
+function setup(
+  t: TestContext,
+  clock = { now: 0 },
+  frameOrigin?: string,
+  extra: StudioChannelEvents = {},
+) {
   const host = new FakeWindow();
   const iframe = Object.assign(new FakeWindow(), {
     ownerDocument: { defaultView: host },
@@ -84,6 +89,7 @@ function setup(t: TestContext, clock = { now: 0 }, frameOrigin?: string) {
     navigated: (payload) => calls.navigated.push(payload),
     scrolled: (payload) => calls.scrolled.push(payload),
     connection: (connected) => calls.connection.push(connected),
+    ...extra,
   };
   const drops: PreviewDrop[] = [];
   globalThis.__kgnPreviewDrop = (drop) => drops.push(drop);
@@ -457,4 +463,36 @@ test("Studio sends a frame's motion only over the port its own frame's hello ope
   }
   await tick();
   assert.deepEqual(received, [envelope('motion', { motion: 'full' }, 2)]);
+});
+
+test('Studio takes picked and focused as they come, and at most BOXES_PER_SECOND box a second (Studio v1.1, §5.4.2)', async (t) => {
+  const clock = { now: 1000 };
+  const picked: unknown[] = [];
+  const focused: unknown[] = [];
+  const boxes: unknown[] = [];
+  const { channel, hello, lastPort } = setup(t, clock, undefined, {
+    picked: (payload) => picked.push(payload),
+    focused: (payload) => focused.push(payload),
+    box: (payload) => boxes.push(payload),
+  });
+  hello();
+  const port = lastPort()!;
+  let seq = 0;
+  const target = { field: 'identity.name', section: 'about' };
+  const rect = { x: 0, y: 0, width: 10, height: 10 };
+  port.postMessage(envelope('picked', { target, rect, text: 'Rowan', via: 'pointer' }, ++seq));
+  port.postMessage(envelope('focused', { target, rect }, ++seq));
+  for (let i = 0; i < 14; i++) port.postMessage(envelope('box', { target, rect }, ++seq));
+  port.postMessage(envelope('picked', { target: {}, rect, text: 'x', via: 'pointer' }, ++seq));
+  await tick();
+  await tick();
+  assert.equal(picked.length, 1);
+  assert.equal(focused.length, 1);
+  assert.equal(boxes.length, BOXES_PER_SECOND);
+  assert.equal(channel.dropped.rate, 14 - BOXES_PER_SECOND);
+  assert.equal(channel.dropped.payload, 1);
+  clock.now += 1000;
+  port.postMessage(envelope('box', { target, rect: null }, ++seq));
+  await tick();
+  assert.equal(boxes.length, BOXES_PER_SECOND + 1);
 });

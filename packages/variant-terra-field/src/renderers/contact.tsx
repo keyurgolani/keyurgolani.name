@@ -15,7 +15,24 @@ import {
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { headId } from '../frame';
 import { homeward, said } from '../model';
-import { Breakable, Out } from '../parts';
+import { fieldMark, itemMark } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
+import { footerLinkMarks } from '@portfolio/kit/sections';
+import { Breakable, Out, type Marks } from '../parts';
+
+/** A message line with the field it is, for its mark in a preview render. */
+type Said = readonly [text: string, at: readonly AddressSegment[]];
+
+/** The lines that are said, each with its field: blank ones left out. */
+const saidOf = (
+  parts: ReadonlyArray<readonly [string | undefined, readonly AddressSegment[]]>,
+): Said[] => parts.flatMap(([text, at]) => (present(text) ? [[text, at] as const] : []));
+
+/** A footer link's marks: the identity's email's for the one made from it, else its Link's. */
+const linkMarksOf = (input: VariantRenderInput, footer: FooterOutline, link: FooterLink): Marks =>
+  footer.email && link === footer.email
+    ? fieldMark(input, 'identity', 'email')
+    : footerLinkMarks(input, link);
 
 // The close: the second field, whose arc rises, and the page's one closing
 // form (docs/variants.md). The contact section's frame holds it all; the
@@ -47,7 +64,7 @@ function Ask({
   input,
 }: {
   footer: FooterOutline;
-  message: readonly string[];
+  message: readonly Said[];
   input: VariantRenderInput;
 }) {
   const address = footer.email ?? footer.cta?.primary;
@@ -60,14 +77,20 @@ function Ask({
     <>
       {message.length > 0 ? (
         <div className="tf-close__msg">
-          {message.map((text, index) => (
-            <p key={index}>{text}</p>
+          {message.map(([text, at], index) => (
+            <p key={index} {...fieldMark(input, ...at)}>
+              {text}
+            </p>
           ))}
         </div>
       ) : null}
       {address ? (
         <p className="tf-close__mail">
-          <a className="tf-display-link" href={address.href}>
+          <a
+            className="tf-display-link"
+            href={address.href}
+            {...linkMarksOf(input, footer, address)}
+          >
             <Breakable text={address.text} />
           </a>
         </p>
@@ -75,11 +98,19 @@ function Ask({
       {primary || secondary ? (
         <p className="tf-close__acts">
           {primary ? (
-            <a className="tf-act tf-act--canvas" href={homeward(primary.href, input)}>
+            <a
+              className="tf-act tf-act--canvas"
+              href={homeward(primary.href, input)}
+              {...footerLinkMarks(input, primary)}
+            >
               {primary.text}
             </a>
           ) : null}
-          {secondary ? <Out href={homeward(secondary.href, input)}>{secondary.text}</Out> : null}
+          {secondary ? (
+            <Out href={homeward(secondary.href, input)} marks={footerLinkMarks(input, secondary)}>
+              {secondary.text}
+            </Out>
+          ) : null}
         </p>
       ) : null}
     </>
@@ -94,7 +125,7 @@ function Ways({ input, footer }: { input: VariantRenderInput; footer: FooterOutl
     <ul className="tf-close__ways tf-compact" role="list">
       {links.map((link) => (
         <li key={link.href}>
-          <Out href={homeward(link.href, input)}>
+          <Out href={homeward(link.href, input)} marks={linkMarksOf(input, footer, link)}>
             <Breakable text={link.text} />
           </Out>
         </li>
@@ -116,11 +147,11 @@ function mergedCta(
         <Ask
           input={input}
           footer={footer}
-          message={[
-            takesTitle ? section.title : undefined,
-            section.description,
-            contactMessage,
-          ].filter(present)}
+          message={saidOf([
+            [takesTitle ? section.title : undefined, ['sections', section.id, 'title']],
+            [section.description, ['sections', section.id, 'description']],
+            [contactMessage, ['contact', 'message']],
+          ])}
         />
       ),
       contact: () => null,
@@ -143,20 +174,31 @@ function Head({
   level,
   title,
   subtitle,
+  titleMarks = {},
+  subtitleMarks = {},
 }: {
   input: VariantRenderInput;
   id: string;
   level: SectionFrameProps['level'];
   title?: string;
   subtitle?: string;
+  /** The title's and subtitle's marks, in a preview render. */
+  titleMarks?: Marks;
+  subtitleMarks?: Marks;
 }): ReactNode {
   if (!said(title)) return null;
   return (
     <div className="tf-close__head">
       <Heading level={level} className="tf-headline">
-        <span id={headIdOf(input, id)}>{title}</span>
+        <span id={headIdOf(input, id)} {...titleMarks}>
+          {title}
+        </span>
       </Heading>
-      {said(subtitle) ? <p className="tf-caption">{subtitle}</p> : null}
+      {said(subtitle) ? (
+        <p className="tf-caption" {...subtitleMarks}>
+          {subtitle}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -177,7 +219,7 @@ export function ContactBody({ section, input, level }: SectionRendererProps<Sect
   ) : (
     <Ask
       footer={footer}
-      message={[input.portfolio.contact?.message].filter(present)}
+      message={saidOf([[input.portfolio.contact?.message, ['contact', 'message']]])}
       input={input}
     />
   );
@@ -190,6 +232,18 @@ export function ContactBody({ section, input, level }: SectionRendererProps<Sect
           level={level}
           title={heading}
           subtitle={section.subtitle}
+          // The heading: the contact's own title, else the call to action's (with its item).
+          titleMarks={
+            ownTitle
+              ? fieldMark(input, 'sections', section.id, 'title')
+              : cta
+                ? {
+                    ...fieldMark(input, 'sections', cta.id, 'title'),
+                    ...itemMark(input, 'sections', cta.id),
+                  }
+                : {}
+          }
+          subtitleMarks={fieldMark(input, 'sections', section.id, 'subtitle')}
         />
         {ask}
         <Ways input={input} footer={footer} />
@@ -204,8 +258,18 @@ export function CtaBody({ section, input, level }: SectionRendererProps<SectionO
   return (
     <div className="tf-page">
       <div className="tf-close__inner">
-        <Head input={input} id={section.id} level={level} title={section.title} />
-        <Ask footer={footer} message={[section.description].filter(present)} input={input} />
+        <Head
+          input={input}
+          id={section.id}
+          level={level}
+          title={section.title}
+          titleMarks={fieldMark(input, 'sections', section.id, 'title')}
+        />
+        <Ask
+          footer={footer}
+          message={saidOf([[section.description, ['sections', section.id, 'description']]])}
+          input={input}
+        />
         <Ways input={input} footer={footer} />
       </div>
     </div>

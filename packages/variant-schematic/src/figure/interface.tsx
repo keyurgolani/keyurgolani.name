@@ -1,6 +1,8 @@
 import type { Work } from '@portfolio/schema';
 import { hrefFor, isRoutedWork, type HeadingLevel } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { evidenceByIds } from '@portfolio/kit/sections';
 import { Dimension } from '../drawing/dimension';
 import {
   depthCount,
@@ -8,10 +10,12 @@ import {
   firstSentence,
   hasDepth,
   interfaceOf,
+  plainInline,
   present,
   sheetSet,
+  squash,
 } from '../model';
-import { ownId, Phrase, Port, Prose, Span, Ui, When, words } from '../parts';
+import { Fields, linkMarks, ownId, Phrase, Port, Prose, Span, Ui, When, words } from '../parts';
 
 // The interface figure (brief §5.4, step 6): every work drawn as a small,
 // heavy-lined INTERFACE box whose ports are its real links, beside a dashed
@@ -59,6 +63,21 @@ export function InterfaceFigure({
   const summary = present(work.summary) ? work.summary : firstSentence(work.description);
   const archived = (input.portfolio.archive ?? []).includes(work.id);
   const medium = t.medium[work.medium];
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  // In and Out are the first sentences of the challenge and the outcomes, unless the extension's.
+  const ioMarks = (key: 'challenge' | 'outcomes', text: string) => {
+    const value = work.caseStudy?.[key];
+    if (!present(value)) return {};
+    const lead = plainInline(value);
+    if (text === lead) return fieldMark(input, ...at('caseStudy', key));
+    return lead.startsWith(text) ? derivedMark(input, ...at('caseStudy', key)) : {};
+  };
+  // Each port's marks: a link's by its place, none for Schematic's own words.
+  const links = work.links ?? [];
+  const highlights = (work.highlights ?? [])
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => present(item));
+  const cited = evidenceByIds(work.evidence ?? [], input);
   return (
     <figure
       className="sx-fig"
@@ -66,16 +85,28 @@ export function InterfaceFigure({
       aria-labelledby={`${id}--t`}
       data-cover={cover ? '' : undefined}
       data-plan={`${io ? 'io' : 'noio'} ${ports.length ? 'ports' : 'noports'}`}
+      {...itemMark(input, ...at())}
     >
       <figcaption className="sx-fig__head">
         <span className="sx-fig__no" data-type-role="label">
           <Ui lang={lang}>{t.fig}</Ui>&nbsp;{no}
         </span>
-        <Heading className="sx-fig__title" id={`${id}--t`} data-type-role="title">
+        <Heading
+          className="sx-fig__title"
+          id={`${id}--t`}
+          data-type-role="title"
+          {...(full
+            ? derivedMark(input, ...at('title'))
+            : titleHref
+              ? {}
+              : fieldMark(input, ...at('title')))}
+        >
           {full ? (
             <Ui lang={lang}>{t.interfaceOf(work.title)}</Ui>
           ) : titleHref ? (
-            <a href={titleHref}>{work.title}</a>
+            <a href={titleHref} {...fieldMark(input, ...at('title'))}>
+              {work.title}
+            </a>
           ) : (
             work.title
           )}
@@ -83,7 +114,15 @@ export function InterfaceFigure({
         {/* On its own page the sheet's head already says what the work is and when. */}
         {summary && !full ? (
           <p className="sx-fig__sum" data-type-role="body-compact">
-            <Phrase source={summary} input={input} />
+            <Phrase
+              source={summary}
+              input={input}
+              field={
+                present(work.summary)
+                  ? fieldMark(input, ...at('summary'))
+                  : derivedMark(input, ...at('description'))
+              }
+            />
           </p>
         ) : null}
         {/* The whole description, folded as a reference's abstract is. On its own page the
@@ -93,7 +132,11 @@ export function InterfaceFigure({
             <summary data-type-role="label">
               <Ui lang={lang}>{t.description}</Ui>
             </summary>
-            <Prose source={work.description} input={input} />
+            <Prose
+              source={work.description}
+              input={input}
+              field={fieldMark(input, ...at('description'))}
+            />
           </details>
         ) : null}
         {full ? null : (
@@ -108,7 +151,9 @@ export function InterfaceFigure({
                 <When raw={work.releasedAt ?? work.publishedAt} input={input} />
               </span>
             ) : null}
-            {present(work.role) ? <span>{work.role}</span> : null}
+            {present(work.role) ? (
+              <span {...fieldMark(input, ...at('role'))}>{work.role}</span>
+            ) : null}
             {archived ? <Ui lang={lang}>{t.archived}</Ui> : null}
           </p>
         )}
@@ -120,13 +165,17 @@ export function InterfaceFigure({
               <dt data-type-role="label">
                 <Ui lang={lang}>{t.in}</Ui>
               </dt>
-              <dd data-type-role="body-compact">{io.in}</dd>
+              <dd data-type-role="body-compact" {...ioMarks('challenge', io.in)}>
+                {io.in}
+              </dd>
             </div>
             <div className="sx-io__row" data-io="out">
               <dt data-type-role="label">
                 <Ui lang={lang}>{t.out}</Ui>
               </dt>
-              <dd data-type-role="body-compact">{io.out}</dd>
+              <dd data-type-role="body-compact" {...ioMarks('outcomes', io.out)}>
+                {io.out}
+              </dd>
             </div>
           </dl>
         ) : null}
@@ -140,9 +189,16 @@ export function InterfaceFigure({
                 <Ui lang={lang}>{t.interface}</Ui>
               </p>
               <ul className="sx-ports" aria-label={t.interfaceOf(work.title)} role="list">
-                {ports.map((port) => (
+                {ports.map((port, index) => (
                   <li key={port.href}>
-                    <Port href={port.href}>
+                    <Port
+                      href={port.href}
+                      marks={
+                        !port.own && index < links.length
+                          ? linkMarks(input, links[index]!, at('links', index))
+                          : undefined
+                      }
+                    >
                       {port.own ? <Ui lang={lang}>{port.label}</Ui> : port.label}
                     </Port>
                   </li>
@@ -174,8 +230,15 @@ export function InterfaceFigure({
                           <Ui lang={lang}>{t.measured}</Ui>
                         </p>
                         <ul className="sx-measured" role="list" data-type-role="body-compact">
-                          {depth.measured.map((m) => (
-                            <li key={m}>{m}</li>
+                          {depth.measured.map((m, i) => (
+                            <li
+                              key={m}
+                              {...(highlights[i]
+                                ? fieldMark(input, ...at('highlights', highlights[i]!.index))
+                                : {})}
+                            >
+                              {m}
+                            </li>
                           ))}
                         </ul>
                       </div>
@@ -185,7 +248,15 @@ export function InterfaceFigure({
                         <p className="sx-depth__h" data-type-role="label">
                           <Ui lang={lang}>{t.parts}</Ui>
                         </p>
-                        <p data-type-role="body-compact">{depth.parts.join(', ')}</p>
+                        <p data-type-role="body-compact">
+                          <Fields
+                            input={input}
+                            parts={(work.tools ?? []).map((tool, index) => [
+                              present(tool) ? tool : undefined,
+                              at('tools', index),
+                            ])}
+                          />
+                        </p>
                       </div>
                     ) : null}
                     {depth.references.length > 0 ? (
@@ -194,20 +265,59 @@ export function InterfaceFigure({
                           <Ui lang={lang}>{t.references}</Ui>
                         </p>
                         <ul role="list" data-type-role="body-compact">
-                          {depth.references.map((ref) => (
-                            <li key={ref.title}>
-                              {ref.title}
-                              {ref.by.length ? (
-                                <span className="sx-muted">, {ref.by.join(', ')}</span>
-                              ) : null}
-                              {ref.note ? (
-                                <span className="sx-muted">
-                                  {' '}
-                                  (<Ui lang={lang}>{t.notes}</Ui> {ref.note})
-                                </span>
-                              ) : null}
-                            </li>
-                          ))}
+                          {depth.references.map((ref, i) => {
+                            const entry = cited[i];
+                            const titleKey =
+                              entry && entry.title !== undefined && entry.title !== null
+                                ? 'title'
+                                : 'statement';
+                            const place = entry
+                              ? (['organization', 'publication', 'venue'] as const).find(
+                                  (key) => entry[key] !== undefined && entry[key] !== null,
+                                )
+                              : undefined;
+                            return (
+                              <li
+                                key={ref.title}
+                                {...(entry ? itemMark(input, 'evidence', entry.id) : {})}
+                              >
+                                {entry ? (
+                                  <Mark
+                                    input={input}
+                                    at={['evidence', entry.id, titleKey]}
+                                    derived={ref.title !== squash(entry[titleKey] ?? '')}
+                                  >
+                                    {ref.title}
+                                  </Mark>
+                                ) : (
+                                  ref.title
+                                )}
+                                {ref.by.length ? (
+                                  <span className="sx-muted">
+                                    {', '}
+                                    {input.marks && entry && place && present(entry[place]) ? (
+                                      <>
+                                        <Mark input={input} at={['evidence', entry.id, place]}>
+                                          {ref.by[0]}
+                                        </Mark>
+                                        {ref.by.length > 1
+                                          ? `, ${ref.by.slice(1).join(', ')}`
+                                          : null}
+                                      </>
+                                    ) : (
+                                      ref.by.join(', ')
+                                    )}
+                                  </span>
+                                ) : null}
+                                {ref.note ? (
+                                  <span className="sx-muted">
+                                    {' '}
+                                    (<Ui lang={lang}>{t.notes}</Ui> {ref.note})
+                                  </span>
+                                ) : null}
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     ) : null}
@@ -217,7 +327,9 @@ export function InterfaceFigure({
                           <Ui lang={lang}>{t.drawnByRole}</Ui>
                         </p>
                         <p data-type-role="body-compact">
-                          {depth.role}
+                          <Mark input={input} at={at('role')}>
+                            {depth.role}
+                          </Mark>
                           {work.period ? (
                             <>
                               , <Span period={work.period} input={input} />

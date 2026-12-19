@@ -1,5 +1,6 @@
 import type { Work } from '@portfolio/schema';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import {
   formatNumber,
   mediumWord,
@@ -10,7 +11,7 @@ import {
   workLink,
   type Panel,
 } from '../model';
-import { Hidden, hrefOf, Span, uiLang, When, Words } from '../parts';
+import { Hidden, hrefOf, presentKey, Span, textMarks, uiLang, When, Words } from '../parts';
 import { headingId, PanelShell } from './panel';
 
 // Panel 4, More work (brief §5.7; SG-S5): the other works as a compact
@@ -79,11 +80,22 @@ export function MoreWorkPanel({ input, panel }: { input: VariantRenderInput; pan
           const link = workLink(work);
           const href = link ? hrefOf(link, input) : undefined;
           const summary = [work.summary, work.excerpt, work.description].find(present);
+          const summaryKey = presentKey(work, 'summary', 'excerpt', 'description');
+          const titleMarks = fieldMark(input, 'works', work.id, 'title');
           return (
-            <li key={work.id} className="sg-more__row" lang={work.lang}>
-              <h3 className="sg-more__title" data-type-role="headline">
+            <li
+              key={work.id}
+              className="sg-more__row"
+              lang={work.lang}
+              {...itemMark(input, 'works', work.id)}
+            >
+              <h3
+                className="sg-more__title"
+                data-type-role="headline"
+                {...(href ? {} : titleMarks)}
+              >
                 {href ? (
-                  <a href={href} data-out={outbound(href) ? '' : undefined}>
+                  <a href={href} data-out={outbound(href) ? '' : undefined} {...titleMarks}>
                     {work.title}
                     {outbound(href) ? <Hidden lang={lang}>(opens another site)</Hidden> : null}
                   </a>
@@ -92,7 +104,20 @@ export function MoreWorkPanel({ input, panel }: { input: VariantRenderInput; pan
                 )}
               </h3>
               {summary ? (
-                <p className="sg-more__sum" data-type-role="body">
+                <p
+                  className="sg-more__sum"
+                  data-type-role="body"
+                  {...(summaryKey
+                    ? textMarks(
+                        input,
+                        plainInline(summary),
+                        work[summaryKey],
+                        'works',
+                        work.id,
+                        summaryKey,
+                      )
+                    : {})}
+                >
                   {/* Plain text: the row's one link is its title (SG-S5). */}
                   {plainInline(summary)}
                 </p>

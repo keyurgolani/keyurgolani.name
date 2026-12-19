@@ -14,6 +14,8 @@ import type { CSSProperties, ReactNode } from 'react';
 export interface ArcBody {
   readonly key: string;
   readonly plate: ReactNode;
+  /** The plate's field marks, where its text is one field's (Studio's click to edit, preview renders only). */
+  readonly marks?: Readonly<Record<string, string>>;
   readonly id?: string;
   readonly lang?: string;
 }
@@ -50,7 +52,9 @@ export function ArcBodies({
               style={{ '--layout-dip': (4 * at * (1 - at)).toFixed(3) } as CSSProperties}
             >
               <span className="kc-moon__body" aria-hidden="true" />
-              <div className="kc-moon__plate">{item.plate}</div>
+              <div className="kc-moon__plate" {...item.marks}>
+                {item.plate}
+              </div>
             </li>
           );
         })}
@@ -72,6 +76,8 @@ export interface Planet {
   readonly type?: string;
   /** The figure as a number, when it is one: a body's size follows it. */
   readonly magnitude?: number;
+  /** Its record's item mark (Studio's click to edit, preview renders only). */
+  readonly item?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -108,6 +114,7 @@ export function Planets({
           className="kc-planet"
           data-evidence-type={item.type}
           style={{ '--layout-size': size[index]!.toFixed(3) } as CSSProperties}
+          {...item.item}
         >
           <dt className="kc-planet__plate">{item.plate}</dt>
           <dd className="kc-planet__body">

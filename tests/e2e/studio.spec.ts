@@ -4,6 +4,7 @@ import { ownerSecret } from '../harness/owner-secret.mjs';
 import { signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
 import { headerProblems, STUDIO_CSP } from '../harness/route-headers.mjs';
+import { shellReady } from '../harness/studio-dock';
 
 // Studio's pages under owner (#2), against the built server with the
 // password provider: the sign-in page, with and without JavaScript, its
@@ -108,7 +109,7 @@ test(
       await page.getByLabel('Password').fill(secret.password);
       await page.getByRole('button', { name: 'Sign in' }).click();
       await expect(page).toHaveURL(new RegExp(`^${app.origin}/studio$`));
-      await expect(page.getByText('Signed in')).toBeVisible();
+      await expect(page.locator('.studio-dock-shell')).toBeVisible();
     } finally {
       await context.close();
     }
@@ -158,7 +159,7 @@ test(
     await password.fill(secret.password);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page).toHaveURL(`${app.origin}/studio`);
-    await expect(page.getByText('Signed in')).toBeVisible();
+    await shellReady(page);
   },
 );
 
@@ -197,7 +198,7 @@ test(
     await page.keyboard.type(secret.password);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(`${app.origin}/studio`);
-    await expect(page.getByText('Signed in')).toBeVisible();
+    await shellReady(page);
   },
 );
 
@@ -215,7 +216,7 @@ test(
     await expect(password).toHaveValue(secret.password);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page).toHaveURL(`${app.origin}/studio`);
-    await expect(page.getByText('Signed in')).toBeVisible();
+    await shellReady(page);
   },
 );
 
@@ -390,7 +391,7 @@ test(
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page).toHaveURL(`${app.origin}/studio`);
     // The shell has its backend once it has read the draft.
-    await expect(page.locator('.studio-state__lines')).toBeAttached();
+    await shellReady(page);
     const signOut = page.getByRole('button', { name: 'Sign out' });
 
     // A server that didn't sign out, so the cookie is still there: Studio stays, and says to try again.
@@ -508,9 +509,8 @@ test(
     await expect(first).toHaveURL(`${app.origin}/studio`);
     const second = await context.newPage();
     await second.goto('/studio');
-    await expect(second.getByText('Signed in')).toBeVisible();
-    // Live, not only painted: the state lines come once the shell has loaded, so it hears the channel.
-    await expect(second.locator('.studio-state__lines')).toBeAttached();
+    // Live, not only painted: the shell has read the draft, so it hears the channel.
+    await shellReady(second);
 
     const logout = first.waitForResponse((response) =>
       response.url().endsWith('/api/studio/auth.logout'),

@@ -11,7 +11,6 @@ import {
   rewritesJson,
   type BoundField,
 } from './fields';
-import { stateLines } from './state-model';
 import { draft } from './test-support';
 
 // Structured fields over the working draft (#8, Slice 4 items 1 and 2):
@@ -287,18 +286,11 @@ test("a structured edit is the shell's edit: unsaved in this browser, then saved
     sourceText: result.sourceText,
   });
   assert.equal(isDirty(edited), true);
-  assert.equal(
-    stateLines(edited).find((line) => line.id === 'local')?.text,
-    'Unsaved changes, kept in this browser until you save.',
-  );
   // The save sends the version this tab read, as a source edit's does.
   assert.equal(expectedVersion(edited), 3);
   const saved = draftSession(edited, { type: 'saved', draft: draft(4, result.sourceText) });
   assert.equal(isDirty(saved), false);
-  assert.equal(
-    stateLines(saved).find((line) => line.id === 'draft')?.text,
-    'Saved draft, version 4.',
-  );
+  assert.equal(saved.draft?.version, 4);
 });
 
 test('a JSON document a field edit would write out differently is refused, and left as written', () => {

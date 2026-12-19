@@ -84,42 +84,42 @@ test('each finding names its document, stable item, field, cause, and next actio
         item: 'Identity',
         field: 'nickname',
         cause: '/identity/nickname is wrong.',
-        next: 'Fix it. Change it in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in Edit as file, portfolio.yml.',
       },
       {
         file: 'portfolio.yml',
         item: 'Section about (lede)',
         field: 'body',
         cause: '/sections/0/body is wrong.',
-        next: 'Fix it. Change it in the Body field of Section about (lede), or in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in the Body field of Section about (lede), or in Edit as file, portfolio.yml.',
       },
       {
         file: 'portfolio.yml',
         item: 'links, item 1',
         field: 'url',
         cause: '/links/0/url is wrong.',
-        next: 'Fix it. Change it in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in Edit as file, portfolio.yml.',
       },
       {
         file: 'portfolio.yml',
         item: 'The whole document',
         field: null,
         cause: ' is wrong.',
-        next: 'Fix it. Change it in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in Edit as file, portfolio.yml.',
       },
       {
         file: 'portfolio.yml',
         item: 'Identity',
         field: 'name',
         cause: '/identity/name is wrong.',
-        next: 'Fix it. Change it in the Name field of Identity, or in source mode, portfolio.yml, line 5.',
+        next: 'Fix it. Change it in the Name field of Identity, or in Edit as file, portfolio.yml, line 5.',
       },
       {
         file: 'portfolio.yml',
         item: 'Work fixture-garden',
         field: 'title',
         cause: '/works/0/title is wrong.',
-        next: 'Fix it. Change it in the Title field of Work fixture-garden, or in source mode, portfolio.yml.',
+        next: 'Fix it. Change it in the Title field of Work fixture-garden, or in Edit as file, portfolio.yml.',
       },
     ],
   );
@@ -329,12 +329,12 @@ test('an unknown key reads as code, and the fix line says the one thing to do an
     "The key `no such key` isn't a field here. Custom data goes under extensions, keyed by an npm package name.",
   );
   // The pointer sentence and the repeat of the message are gone: only where to change it.
-  assert.equal(key.next, 'Change it in source mode, portfolio.yml, line 815.');
+  assert.equal(key.next, 'Change it in Edit as file, portfolio.yml, line 815.');
   // A remediation that says something new stays, before where.
   const name = words.find(({ what }) => what === 'The name is blank.')!;
   assert.equal(
     name.next,
-    'Give the site a name. Change it in the Name field of Identity, or in source mode, portfolio.yml.',
+    'Give the site a name. Change it in the Name field of Identity, or in Edit as file, portfolio.yml.',
   );
 });
 
@@ -355,4 +355,42 @@ test('the findings line counts what they are: sample links by name, else what bl
     findingsLine([view('x.y', 'warning')]),
     'One finding to look at before you publish.',
   );
+});
+
+test("a blank or missing field under the schema's generic remediation says what to do and where, with no extensions sentence and no Leave it out", () => {
+  const GENERIC =
+    "Change the value at this pointer to what the schema expects. Data the schema doesn't define goes under extensions, keyed by an npm package name.";
+  const text = PORTFOLIO.replace('    title: Fixture Garden\n', '    title: ""\n');
+  const saved = draft(4, text, {
+    diagnostics: [
+      finding('/works/0/title', 'blocks-preview', 'portfolio', {
+        message: '/works/0/title is blank, so nothing would show. Leave it out instead.',
+        remediation: GENERIC,
+      }),
+      finding('/works/0/medium', 'blocks-preview', 'portfolio', {
+        message: '/works/0/medium is required.',
+        remediation: GENERIC,
+      }),
+      finding('/links/0/url', 'blocks-preview', 'portfolio', {
+        message: '/links/0/url should be an absolute https URL.',
+        remediation: GENERIC,
+      }),
+    ],
+  });
+  const data = readDocument(saved.documents.portfolio);
+  const words = describeDraft(saved, fileName).map((view) =>
+    plainWords(view, data.ok ? data.data : undefined),
+  );
+  const title = words.find(({ what }) => what.startsWith('The title'))!;
+  assert.equal(title.what, 'The title is blank.');
+  assert.match(title.next, /^Give this work a title\. Change it in the Title field of /);
+  const medium = words.find(({ what }) => what.startsWith('The medium'))!;
+  assert.equal(medium.what, 'The medium is missing.');
+  assert.match(medium.next, /^Give this work a medium\. /);
+  // Any other invalid value says where alone; none says the extensions sentence or Leave it out.
+  const link = words.find(({ what }) => what.startsWith('The link'))!;
+  assert.equal(link.next, 'Change it in Edit as file, portfolio.yml.');
+  for (const { what, next } of words) {
+    assert.doesNotMatch(`${what} ${next}`, /extensions|Leave it out/);
+  }
 });

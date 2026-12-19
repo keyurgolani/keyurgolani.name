@@ -1,5 +1,6 @@
 import type { PageOutline } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { recordIndex } from '../model';
 import { uiLang, Words } from '../parts';
 
@@ -26,9 +27,12 @@ export function IndexSentence({
           {g > 0 ? ' ' : null}
           <b>{group.lang ? <Words lang={group.lang}>{group.label}</Words> : group.label}</b>{' '}
           {group.sections.map((entry, i) => (
-            <span key={entry.id}>
+            <span key={entry.id} {...itemMark(input, 'sections', entry.id)}>
               {i > 0 ? ', ' : null}
-              <a href={entry.href}>
+              <a
+                href={entry.href}
+                {...(entry.own ? fieldMark(input, 'sections', entry.id, 'title') : {})}
+              >
                 {entry.own ? (
                   entry.title
                 ) : (

@@ -1,4 +1,5 @@
 import type { Work } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import {
   DateText,
   formatFigure,
@@ -20,7 +21,7 @@ import {
 } from '@portfolio/kit/sections';
 import { routeHref } from '@portfolio/variant-contract';
 import { showcaseOrder, worksMedium } from '../model';
-import { AddressRow, Facts, LinkRow, Out, placed, TileHead } from '../parts';
+import { AddressRow, fact, Facts, LinkRow, Out, placed, TileHead } from '../parts';
 
 // The works tiles. In the overview, the showcase's works are tiles of the
 // field themselves: the first a media plate with its facts on an inset
@@ -35,7 +36,11 @@ type WorksProps = SectionRendererProps<SectionOf<'works'>>;
 /** A work's title, a link to its own address when it has one. */
 function Title({ work, ctx, className }: { work: Work; ctx: RenderContext; className: string }) {
   return (
-    <Heading level={ctx.itemLevel} className={className}>
+    <Heading
+      level={ctx.itemLevel}
+      className={className}
+      field={fieldMark(ctx.input, 'works', work.id, 'title')}
+    >
       {present(work.url) ? (
         <Out url={work.url} ctx={ctx}>
           {work.title}
@@ -74,8 +79,8 @@ function WorkFacts({
     <Facts
       className={className}
       parts={[
-        work.role,
-        work.organization,
+        fact(ctx.input, work.role, 'works', work.id, 'role'),
+        fact(ctx.input, work.organization, 'works', work.id, 'organization'),
         work.period ? <PeriodText period={work.period} ctx={ctx} /> : null,
         work.publishedAt !== undefined && work.period === undefined ? (
           <DateText raw={work.publishedAt} ctx={ctx} field="publishedAt" />
@@ -133,26 +138,32 @@ function SignaturePlate({
       data-media={cover ? '' : undefined}
       data-work-id={work.id}
       lang={work.lang}
+      {...itemMark(ctx.input, 'works', work.id)}
     >
       {cover ? <div className="sb-work__media">{cover}</div> : null}
       <div className="sb-work__caption">
         <div className="sb-work__words">
           <Title work={work} ctx={ctx} className="sb-title" />
           {present(work.summary) ? (
-            <RichText source={work.summary} input={ctx.input} className="sb-work__summary" />
+            <RichText
+              source={work.summary}
+              input={ctx.input}
+              className="sb-work__summary"
+              field={fieldMark(ctx.input, 'works', work.id, 'summary')}
+            />
           ) : null}
           <Facts
             className="sb-label"
             parts={[
-              work.role,
+              fact(ctx.input, work.role, 'works', work.id, 'role'),
               work.period ? <PeriodText period={work.period} ctx={ctx} /> : null,
-              work.highlights?.[0],
+              fact(ctx.input, work.highlights?.[0], 'works', work.id, 'highlights', 0),
             ]}
           />
         </div>
         <div className="sb-work__actions">
           <CaseLink work={work} ctx={ctx} />
-          <LinkRow links={work.links?.slice(0, 1)} ctx={ctx} />
+          <LinkRow links={work.links?.slice(0, 1)} ctx={ctx} at={['works', work.id, 'links']} />
         </div>
       </div>
     </article>
@@ -171,15 +182,21 @@ function BandPlate({ work, ctx, anchor }: { work: Work; ctx: RenderContext; anch
       data-media={cover ? '' : undefined}
       data-work-id={work.id}
       lang={work.lang}
+      {...itemMark(ctx.input, 'works', work.id)}
     >
       {cover ? <div className="sb-work__band">{cover}</div> : null}
       <Title work={work} ctx={ctx} className="sb-title" />
       {present(work.summary) ? (
-        <RichText source={work.summary} input={ctx.input} className="sb-work__summary" />
+        <RichText
+          source={work.summary}
+          input={ctx.input}
+          className="sb-work__summary"
+          field={fieldMark(ctx.input, 'works', work.id, 'summary')}
+        />
       ) : null}
       <div className="sb-work__foot">
         <CaseLink work={work} ctx={ctx} />
-        <LinkRow links={work.links} ctx={ctx} />
+        <LinkRow links={work.links} ctx={ctx} at={['works', work.id, 'links']} />
         <WorkFacts work={work} ctx={ctx} className="sb-label" />
       </div>
     </article>
@@ -205,14 +222,20 @@ function RestTile({
         data-area="rest"
         data-work-id={work.id}
         lang={work.lang}
+        {...itemMark(ctx.input, 'works', work.id)}
       >
         <Title work={work} ctx={ctx} className="sb-title" />
         {present(work.summary) ? (
-          <RichText source={work.summary} input={ctx.input} className="sb-work__summary" />
+          <RichText
+            source={work.summary}
+            input={ctx.input}
+            className="sb-work__summary"
+            field={fieldMark(ctx.input, 'works', work.id, 'summary')}
+          />
         ) : null}
         <div className="sb-work__foot">
           <CaseLink work={work} ctx={ctx} />
-          <LinkRow links={work.links} ctx={ctx} />
+          <LinkRow links={work.links} ctx={ctx} at={['works', work.id, 'links']} />
         </div>
       </article>
     );
@@ -221,10 +244,21 @@ function RestTile({
     <div className="sb-tile sb-tile--dense sb-work sb-work--list" data-area="rest">
       <ul className="sb-ruled" role="list">
         {works.map((work) => (
-          <li key={work.id} id={anchor(work)} data-work-id={work.id} lang={work.lang}>
+          <li
+            key={work.id}
+            id={anchor(work)}
+            data-work-id={work.id}
+            lang={work.lang}
+            {...itemMark(ctx.input, 'works', work.id)}
+          >
             <Title work={work} ctx={ctx} className="sb-strong" />
             {present(work.summary) ? (
-              <RichText source={work.summary} input={ctx.input} className="sb-quiet" />
+              <RichText
+                source={work.summary}
+                input={ctx.input}
+                className="sb-quiet"
+                field={fieldMark(ctx.input, 'works', work.id, 'summary')}
+              />
             ) : null}
           </li>
         ))}
@@ -242,7 +276,11 @@ export function ShowcaseWorks({ section, input, level }: WorksProps) {
   return (
     <>
       {present(section.title) ? (
-        <Heading level={level} className="sb-hidden">
+        <Heading
+          level={level}
+          className="sb-hidden"
+          field={fieldMark(input, 'sections', section.id, 'title')}
+        >
           {section.title}
         </Heading>
       ) : null}
@@ -258,14 +296,28 @@ function Entries({ works, ctx, section, input }: ListProps) {
   return (
     <ul className="sb-entries sb-ruled" role="list">
       {works.map((work) => (
-        <li key={work.id} id={recordAnchor(section, work, input)} lang={work.lang}>
+        <li
+          key={work.id}
+          id={recordAnchor(section, work, input)}
+          lang={work.lang}
+          {...itemMark(input, 'works', work.id)}
+        >
           <Title work={work} ctx={ctx} className="sb-title sb-entries__title" />
           {present(work.excerpt) ? (
             <blockquote className="sb-entries__excerpt">
-              <RichText source={work.excerpt} input={input} />
+              <RichText
+                source={work.excerpt}
+                input={input}
+                field={fieldMark(input, 'works', work.id, 'excerpt')}
+              />
             </blockquote>
           ) : present(work.summary) ? (
-            <RichText source={work.summary} input={input} className="sb-quiet" />
+            <RichText
+              source={work.summary}
+              input={input}
+              className="sb-quiet"
+              field={fieldMark(input, 'works', work.id, 'summary')}
+            />
           ) : null}
           <Facts
             className="sb-label"
@@ -276,7 +328,7 @@ function Entries({ works, ctx, section, input }: ListProps) {
               work.readingTimeMinutes !== undefined
                 ? formatMinutes(work.readingTimeMinutes, ctx)
                 : null,
-              work.publication,
+              fact(input, work.publication, 'works', work.id, 'publication'),
             ]}
           />
         </li>
@@ -293,20 +345,48 @@ function Episodes({ works, ctx, section, input }: ListProps) {
       {works.map((work) => {
         const listen = work.audioUrl ?? work.videoUrl ?? work.url;
         return (
-          <li key={work.id} id={recordAnchor(section, work, input)} lang={work.lang}>
+          <li
+            key={work.id}
+            id={recordAnchor(section, work, input)}
+            lang={work.lang}
+            {...itemMark(input, 'works', work.id)}
+          >
             <div className="sb-episodes__top">
               <Facts
                 className="sb-label"
                 parts={[
                   work.number !== undefined ? (
                     <>
-                      {present(work.series) ? `${work.series} ` : null}
+                      {present(work.series) ? (
+                        input.marks ? (
+                          <>
+                            <Mark input={input} at={['works', work.id, 'series']}>
+                              {work.series}
+                            </Mark>{' '}
+                          </>
+                        ) : (
+                          `${work.series} `
+                        )
+                      ) : null}
                       <data value={work.number}>{formatFigure(work.number, ctx)}</data>
                     </>
                   ) : (
-                    work.series
+                    fact(input, work.series, 'works', work.id, 'series')
                   ),
-                  work.guests?.length ? formatNames(work.guests, ctx) : null,
+                  work.guests?.length ? (
+                    input.marks ? (
+                      <MarkedList
+                        input={input}
+                        ctx={ctx}
+                        names={work.guests.map((text, index) => ({
+                          text,
+                          at: ['works', work.id, 'guests', index],
+                        }))}
+                      />
+                    ) : (
+                      formatNames(work.guests, ctx)
+                    )
+                  ) : null,
                 ]}
               />
               {work.publishedAt !== undefined ? (
@@ -315,7 +395,11 @@ function Episodes({ works, ctx, section, input }: ListProps) {
                 </span>
               ) : null}
             </div>
-            <Heading level={ctx.itemLevel} className="sb-strong">
+            <Heading
+              level={ctx.itemLevel}
+              className="sb-strong"
+              field={fieldMark(input, 'works', work.id, 'title')}
+            >
               {present(listen) ? (
                 <Out url={listen} ctx={ctx}>
                   {work.title}
@@ -325,7 +409,12 @@ function Episodes({ works, ctx, section, input }: ListProps) {
               )}
             </Heading>
             {present(work.description) ? (
-              <RichText source={work.description} input={input} className="sb-quiet" />
+              <RichText
+                source={work.description}
+                input={input}
+                className="sb-quiet"
+                field={fieldMark(input, 'works', work.id, 'description')}
+              />
             ) : null}
             {work.durationMinutes !== undefined && longest > 0 ? (
               <p className="sb-episodes__length">
@@ -358,7 +447,12 @@ function Photos({ works, ctx, section, input }: ListProps) {
         });
         const named = !(works.length === 1 && work.title === section.title);
         return (
-          <div key={work.id} id={recordAnchor(section, work, input)} lang={work.lang}>
+          <div
+            key={work.id}
+            id={recordAnchor(section, work, input)}
+            lang={work.lang}
+            {...itemMark(input, 'works', work.id)}
+          >
             <Title work={work} ctx={ctx} className={named ? 'sb-strong' : 'sb-hidden'} />
             <ul className="sb-photos__grid" role="list">
               {images.map((image, index) => (
@@ -396,9 +490,16 @@ export function tracksWords(tracks: readonly { readonly durationSeconds?: number
  * disclosure, and its link.
  */
 function Albums({ works, ctx, section, input }: ListProps) {
-  const track = (item: NonNullable<(typeof works)[number]['tracks']>[number], index: number) => (
-    <li key={index}>
-      <span className="sb-tracks__title">
+  const track = (
+    work: Work,
+    item: NonNullable<(typeof works)[number]['tracks']>[number],
+    index: number,
+  ) => (
+    <li key={index} {...itemMark(input, 'works', work.id, 'tracks', index)}>
+      <span
+        className="sb-tracks__title"
+        {...fieldMark(input, 'works', work.id, 'tracks', index, 'title')}
+      >
         {present(item.url) ? (
           <Out url={item.url} ctx={ctx}>
             {item.title}
@@ -422,6 +523,7 @@ function Albums({ works, ctx, section, input }: ListProps) {
             id={recordAnchor(section, work, input)}
             className="sb-album"
             lang={work.lang}
+            {...itemMark(input, 'works', work.id)}
           >
             {cover ? <div className="sb-album__media">{cover}</div> : null}
             <div className="sb-album__body">
@@ -429,8 +531,8 @@ function Albums({ works, ctx, section, input }: ListProps) {
               <Facts
                 className="sb-label"
                 parts={[
-                  work.artist,
-                  work.label,
+                  fact(input, work.artist, 'works', work.id, 'artist'),
+                  fact(input, work.label, 'works', work.id, 'label'),
                   work.releasedAt !== undefined ? (
                     <DateText raw={work.releasedAt} ctx={ctx} field="releasedAt" />
                   ) : null,
@@ -441,7 +543,11 @@ function Albums({ works, ctx, section, input }: ListProps) {
                   <p className="sb-label" lang={ctx.uiLang}>
                     {tracksWords(work.tracks)}
                   </p>
-                  <ol className="sb-tracks">{work.tracks.slice(0, TRACKS_SHOWN).map(track)}</ol>
+                  <ol className="sb-tracks">
+                    {work.tracks
+                      .slice(0, TRACKS_SHOWN)
+                      .map((item, index) => track(work, item, index))}
+                  </ol>
                   {work.tracks.length > TRACKS_SHOWN ? (
                     <details className="sb-album__more">
                       <summary className="sb-label" lang={ctx.uiLang}>
@@ -450,16 +556,21 @@ function Albums({ works, ctx, section, input }: ListProps) {
                       <ol className="sb-tracks" start={TRACKS_SHOWN + 1}>
                         {work.tracks
                           .slice(TRACKS_SHOWN)
-                          .map((item, index) => track(item, index + TRACKS_SHOWN))}
+                          .map((item, index) => track(work, item, index + TRACKS_SHOWN))}
                       </ol>
                     </details>
                   ) : null}
                 </>
               ) : null}
               {present(work.description) ? (
-                <RichText source={work.description} input={input} className="sb-quiet" />
+                <RichText
+                  source={work.description}
+                  input={input}
+                  className="sb-quiet"
+                  field={fieldMark(input, 'works', work.id, 'description')}
+                />
               ) : null}
-              <LinkRow links={work.links} ctx={ctx} />
+              <LinkRow links={work.links} ctx={ctx} at={['works', work.id, 'links']} />
             </div>
           </li>
         );
@@ -478,18 +589,29 @@ function Plates({ works, ctx, section, input }: ListProps) {
           id={recordAnchor(section, work, input)}
           className="sb-plate"
           lang={work.lang}
+          {...itemMark(input, 'works', work.id)}
         >
           {coverOf(work, ctx, false, 'sb-plate__cover')}
           <WorkFacts work={work} ctx={ctx} className="sb-label" />
           <Title work={work} ctx={ctx} className="sb-strong" />
           {present(work.summary) ? (
-            <RichText source={work.summary} input={input} className="sb-quiet" />
+            <RichText
+              source={work.summary}
+              input={input}
+              className="sb-quiet"
+              field={fieldMark(input, 'works', work.id, 'summary')}
+            />
           ) : present(work.description) ? (
-            <RichText source={work.description} input={input} className="sb-quiet" />
+            <RichText
+              source={work.description}
+              input={input}
+              className="sb-quiet"
+              field={fieldMark(input, 'works', work.id, 'description')}
+            />
           ) : null}
           <div className="sb-work__foot">
             <CaseLink work={work} ctx={ctx} />
-            <LinkRow links={work.links} ctx={ctx} />
+            <LinkRow links={work.links} ctx={ctx} at={['works', work.id, 'links']} />
             <AddressRow
               items={[
                 [work.audioUrl, 'Listen'],
@@ -528,7 +650,12 @@ export function Works({ section, input, level }: WorksProps) {
             : Plates;
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
       <List works={works} ctx={ctx} section={section} input={input} />
     </>
   );

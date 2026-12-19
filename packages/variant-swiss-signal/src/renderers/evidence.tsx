@@ -10,9 +10,22 @@ import {
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { FiguresBand } from '../figures-band';
 import { figureOf, figuresBand, formatNumber, present, shortVenue, yearOf } from '../model';
-import { Out, Paren, Phrase, Prose, uiLang, When as Day, Words } from '../parts';
+import {
+  Joined,
+  Out,
+  Paren,
+  Phrase,
+  Prose,
+  titleMarks,
+  uiLang,
+  When as Day,
+  Words,
+} from '../parts';
+import { linkMarks } from './words';
 import { RuledTable, type Row } from './ruled-table';
 
 // Evidence (brief §5.1, components 8, 11, 12 and 13): the figures band's
@@ -43,18 +56,28 @@ function EntryLinks({
   input: VariantRenderInput;
   lang: 'en' | undefined;
 }) {
-  const own: { url: string; label: string; ownWords: boolean }[] = [];
+  const own: {
+    url: string;
+    label: string;
+    ownWords: boolean;
+    marks?: Readonly<Record<string, string>>;
+  }[] = [];
   if (entry.slidesUrl) own.push({ url: entry.slidesUrl, label: 'Slides', ownWords: true });
   if (entry.videoUrl) own.push({ url: entry.videoUrl, label: 'Video', ownWords: true });
   if (entry.pdfUrl) own.push({ url: entry.pdfUrl, label: 'PDF', ownWords: true });
-  for (const link of entry.links ?? []) {
-    own.push({ url: link.url, label: link.label ?? link.platform ?? link.url, ownWords: false });
-  }
+  (entry.links ?? []).forEach((link, index) => {
+    own.push({
+      url: link.url,
+      label: link.label ?? link.platform ?? link.url,
+      ownWords: false,
+      marks: linkMarks(input, link, ['evidence', entry.id, 'links', index]),
+    });
+  });
   if (own.length === 0) return null;
   return (
     <span className="ss-links">
       {own.map((link) => (
-        <a key={link.url} href={hrefFor(link.url, input)}>
+        <a key={link.url} href={hrefFor(link.url, input)} {...link.marks}>
           {link.ownWords ? <Words lang={lang}>{link.label}</Words> : link.label}
           <Out href={link.url} />
         </a>
@@ -83,7 +106,12 @@ function EntryMore({
           <summary data-type-role="label">
             <Words lang={lang}>Abstract</Words>
           </summary>
-          <Prose source={entry.abstract} input={input} role="body-compact" />
+          <Prose
+            source={entry.abstract}
+            input={input}
+            role="body-compact"
+            at={['evidence', entry.id, 'abstract']}
+          />
         </details>
       ) : null}
       {present(entry.citation) ? (
@@ -91,7 +119,9 @@ function EntryMore({
           <summary data-type-role="label">
             <Words lang={lang}>Cite</Words>
           </summary>
-          <p data-type-role="body-compact">{entry.citation}</p>
+          <p data-type-role="body-compact" {...fieldMark(input, 'evidence', entry.id, 'citation')}>
+            {entry.citation}
+          </p>
         </details>
       ) : null}
     </>
@@ -103,12 +133,17 @@ function SourceOf({ entry, input }: { entry: Evidence; input: VariantRenderInput
   const source = entry.source;
   if (!source || !present(source.name)) return null;
   return source.url ? (
-    <a href={hrefFor(source.url, input)}>
+    <a
+      href={hrefFor(source.url, input)}
+      {...fieldMark(input, 'evidence', entry.id, 'source', 'name')}
+    >
       {source.name}
       <Out href={source.url} />
     </a>
   ) : (
-    <>{source.name}</>
+    <Mark input={input} at={['evidence', entry.id, 'source', 'name']}>
+      {source.name}
+    </Mark>
   );
 }
 
@@ -118,10 +153,25 @@ const titleOf = (entry: Evidence, locale: string) => {
   return present(entry.title) ? entry.title : present(entry.statement) ? entry.statement : '';
 };
 
+/** titleOf()'s field marks: a figure's line derived from its statement, else the title's or statement's. */
+const titleField = (
+  entry: Evidence,
+  input: VariantRenderInput,
+): Readonly<Record<string, string>> => {
+  if (figureOf(entry, input.portfolio.locale)) {
+    return present(entry.statement) ? derivedMark(input, 'evidence', entry.id, 'statement') : {};
+  }
+  return present(entry.title)
+    ? fieldMark(input, 'evidence', entry.id, 'title')
+    : present(entry.statement)
+      ? fieldMark(input, 'evidence', entry.id, 'statement')
+      : {};
+};
+
 function Title({ entry, input }: { entry: Evidence; input: VariantRenderInput }) {
   const text = titleOf(entry, input.portfolio.locale);
   return (
-    <span className="ss-strong" data-type-role="body">
+    <span className="ss-strong" data-type-role="body" {...titleField(entry, input)}>
       {entry.url ? (
         <a href={hrefFor(entry.url, input)}>
           {text}
@@ -139,21 +189,46 @@ function Testimonials({ section, input }: { section: EvidenceSection; input: Var
   return (
     <ul className="ss-quotes">
       {evidenceOf(section, input).map((entry) => (
-        <li key={entry.id} id={recordAnchor(section, entry, input)} lang={entry.lang}>
+        <li
+          key={entry.id}
+          id={recordAnchor(section, entry, input)}
+          lang={entry.lang}
+          {...itemMark(input, 'evidence', entry.id)}
+        >
           <figure className="ss-quote">
             <blockquote data-type-role="quote">
               <p>
                 {'“'}
-                <Phrase source={entry.statement ?? ''} input={input} />
+                <Phrase
+                  source={entry.statement ?? ''}
+                  input={input}
+                  {...(entry.statement !== undefined
+                    ? { at: ['evidence', entry.id, 'statement'] }
+                    : {})}
+                />
                 {'”'}
               </p>
             </blockquote>
             {entry.source ? (
               <figcaption data-type-role="body-compact">
-                <span className="ss-strong">{entry.source.name}</span>
+                <span
+                  className="ss-strong"
+                  {...fieldMark(input, 'evidence', entry.id, 'source', 'name')}
+                >
+                  {entry.source.name}
+                </span>
                 {present(entry.source.role) || present(entry.source.organization) ? (
                   <span className="ss-muted">
-                    {[entry.source.role, entry.source.organization].filter(present).join(', ')}
+                    <Joined
+                      input={input}
+                      parts={[
+                        [entry.source.role, ['evidence', entry.id, 'source', 'role']],
+                        [
+                          entry.source.organization,
+                          ['evidence', entry.id, 'source', 'organization'],
+                        ],
+                      ]}
+                    />
                   </span>
                 ) : null}
               </figcaption>
@@ -170,23 +245,47 @@ function Press({ section, input }: { section: EvidenceSection; input: VariantRen
   return (
     <ul className="ss-press-list">
       {evidenceOf(section, input).map((entry) => (
-        <li key={entry.id} id={recordAnchor(section, entry, input)} lang={entry.lang}>
+        <li
+          key={entry.id}
+          id={recordAnchor(section, entry, input)}
+          lang={entry.lang}
+          {...itemMark(input, 'evidence', entry.id)}
+        >
           <figure className="ss-press">
             {present(entry.excerpt ?? entry.statement) ? (
               <blockquote data-type-role="quote">
                 <p>
                   {'“'}
-                  <Phrase source={(entry.excerpt ?? entry.statement)!} input={input} />
+                  <Phrase
+                    source={(entry.excerpt ?? entry.statement)!}
+                    input={input}
+                    at={[
+                      'evidence',
+                      entry.id,
+                      entry.excerpt !== undefined ? 'excerpt' : 'statement',
+                    ]}
+                  />
                   {'”'}
                 </p>
               </blockquote>
             ) : null}
             <figcaption data-type-role="body-compact">
               {present(entry.publication) ? (
-                <span className="ss-strong">{entry.publication}</span>
+                <span
+                  className="ss-strong"
+                  {...fieldMark(input, 'evidence', entry.id, 'publication')}
+                >
+                  {entry.publication}
+                </span>
               ) : null}
               <span className="ss-muted">
-                {entry.author}
+                {entry.author ? (
+                  <Mark input={input} at={['evidence', entry.id, 'author']}>
+                    {entry.author}
+                  </Mark>
+                ) : (
+                  entry.author
+                )}
                 {entry.author && entry.publishedAt ? ', ' : null}
                 <Day raw={entry.publishedAt} lang={uiLang(input.portfolio.locale)} />
               </span>
@@ -211,30 +310,68 @@ function Citations({ section, input }: { section: EvidenceSection; input: Varian
           className="ss-cite"
           id={recordAnchor(section, entry, input)}
           lang={entry.lang}
+          {...itemMark(input, 'evidence', entry.id)}
         >
           <span className="ss-cite__no ss-num" data-type-role="numeric" aria-hidden="true">
             [{formatNumber(index + 1, input.portfolio.locale)}]
           </span>
           <div className="ss-cite__text">
             <p data-type-role="body">
-              {entry.authors?.length ? <span>{entry.authors.join(', ')}, </span> : null}
+              {entry.authors?.length ? (
+                <span>
+                  {input.marks ? (
+                    // Each author in its Mark: the public render's one string, apart.
+                    <>
+                      <Joined
+                        input={input}
+                        blanks
+                        parts={entry.authors.map((author, index) => [
+                          author,
+                          ['evidence', entry.id, 'authors', index],
+                        ])}
+                      />
+                      {', '}
+                    </>
+                  ) : (
+                    // Two text nodes, as the line always streamed.
+                    <>{entry.authors.join(', ')}, </>
+                  )}
+                </span>
+              ) : null}
               {'“'}
               <Title entry={entry} input={input} />
               {',” '}
               {present(entry.venue) ? (
-                <em className={shortVenue(entry.venue) ? 'ss-cite__venue' : undefined}>
+                <em
+                  className={shortVenue(entry.venue) ? 'ss-cite__venue' : undefined}
+                  {...fieldMark(input, 'evidence', entry.id, 'venue')}
+                >
                   {entry.venue}
                 </em>
               ) : null}
               {entry.venue && entry.publishedAt ? ', ' : null}
               <When raw={entry.publishedAt} ctx={ctx} />.
               {present(entry.doi) ? (
-                <span className="ss-muted ss-num"> doi: {entry.doi}</span>
+                <span className="ss-muted ss-num">
+                  {' doi: '}
+                  <Mark input={input} at={['evidence', entry.id, 'doi']}>
+                    {entry.doi}
+                  </Mark>
+                </span>
               ) : null}
             </p>
             {entry.awards?.length ? (
               <p data-type-role="body-compact">
-                <Paren>{entry.awards.join(', ')}</Paren>
+                <Paren>
+                  <Joined
+                    input={input}
+                    blanks
+                    parts={entry.awards.map((award, index) => [
+                      award,
+                      ['evidence', entry.id, 'awards', index],
+                    ])}
+                  />
+                </Paren>
               </p>
             ) : null}
             <EntryMore entry={entry} input={input} lang={lang} />
@@ -269,6 +406,28 @@ function EvidenceTable({
     ]
       .filter(present)
       .join(', ');
+  // where()'s line: each field in its Mark in a preview render (a format is no authored string).
+  const whereLine = (entry: Evidence) => (
+    <Joined
+      input={input}
+      parts={(
+        [
+          [entry.venue, 'venue'],
+          [entry.location, 'location'],
+          [entry.organization, 'organization'],
+          [entry.publication, 'publication'],
+          [entry.locationLabel, 'locationLabel'],
+          [entry.format, undefined],
+        ] as const
+      ).map(
+        ([text, key]) =>
+          [
+            text,
+            key ? (['evidence', entry.id, key] as readonly AddressSegment[]) : undefined,
+          ] as const,
+      )}
+    />
+  );
   const dateOf = (entry: Evidence) =>
     entry.presentedAt ??
     entry.receivedAt ??
@@ -292,13 +451,18 @@ function EvidenceTable({
     const detail =
       place || source ? (
         <>
-          {place}
+          {place ? whereLine(entry) : place}
           {place && source ? ', ' : null}
           {source}
         </>
       ) : null;
     const date = dateOf(entry);
     const description = entry.description ?? (present(entry.title) ? entry.statement : undefined);
+    const descriptionAt: readonly AddressSegment[] = [
+      'evidence',
+      entry.id,
+      entry.description !== undefined ? 'description' : 'statement',
+    ];
     const shown = year ? (
       <span className="ss-num">{yearOf(date)}</span>
     ) : (
@@ -309,13 +473,14 @@ function EvidenceTable({
       id: recordAnchor(section, entry, input),
       lang: entry.lang,
       narrowAt: 1,
+      marks: itemMark(input, 'evidence', entry.id),
       cells: [
         date ? shown : null,
         <>
           <Title entry={entry} input={input} />
           {present(description) ? (
             <span className="ss-sub">
-              <Phrase source={description} input={input} />
+              <Phrase source={description} input={input} at={descriptionAt} />
             </span>
           ) : null}
           <EntryMore entry={entry} input={input} lang={lang} />
@@ -336,6 +501,7 @@ function EvidenceTable({
   return (
     <RuledTable
       caption={section.title ?? second}
+      captionMarks={titleMarks(input, section).text}
       lang={lang}
       columns={[
         { label: first, span: 2, wide: true },
@@ -345,6 +511,36 @@ function EvidenceTable({
       rows={rows}
     />
   );
+}
+
+/** A fact's term mark: a highlight's label is its field (the highlights are the last facts). */
+function highlightLabel(
+  entry: Evidence,
+  term: string,
+  index: number,
+  total: number,
+  input: VariantRenderInput,
+): Readonly<Record<string, string>> {
+  const highlights = entry.highlights ?? [];
+  const at = index - (total - highlights.length);
+  return at >= 0 && highlights[at]?.label === term
+    ? fieldMark(input, 'evidence', entry.id, 'highlights', at, 'label')
+    : {};
+}
+
+/** A fact's item mark: a highlight's, whose label and sub are its row. */
+function highlightItem(
+  entry: Evidence,
+  term: string,
+  index: number,
+  total: number,
+  input: VariantRenderInput,
+): Readonly<Record<string, string>> {
+  const highlights = entry.highlights ?? [];
+  const at = index - (total - highlights.length);
+  return at >= 0 && highlights[at]?.label === term
+    ? itemMark(input, 'evidence', entry.id, 'highlights', at)
+    : {};
 }
 
 /** Patents and work elsewhere: each a plate of its own, its title beside a ruled fact sheet. */
@@ -362,7 +558,7 @@ function FactSheets({ section, input }: { section: EvidenceSection; input: Varia
         if (present(entry.number))
           facts.push([
             'Number',
-            <span key="n" className="ss-num">
+            <span key="n" className="ss-num" {...fieldMark(input, 'evidence', entry.id, 'number')}>
               {entry.number}
             </span>,
           ]);
@@ -376,21 +572,59 @@ function FactSheets({ section, input }: { section: EvidenceSection; input: Varia
         if (entry.filedAt) facts.push(['Filed', <Day key="f" raw={entry.filedAt} lang={lang} />]);
         if (entry.grantedAt)
           facts.push(['Granted', <Day key="g" raw={entry.grantedAt} lang={lang} />]);
-        if (entry.inventors?.length) facts.push(['Inventors', entry.inventors.join(', ')]);
-        if (present(entry.assignee)) facts.push(['Assignee', entry.assignee]);
-        for (const highlight of entry.highlights ?? []) {
-          facts.push([highlight.label, highlight.sub]);
-        }
+        if (entry.inventors?.length)
+          facts.push([
+            'Inventors',
+            <Joined
+              key="i"
+              input={input}
+              blanks
+              parts={entry.inventors.map((name, index) => [
+                name,
+                ['evidence', entry.id, 'inventors', index],
+              ])}
+            />,
+          ]);
+        if (present(entry.assignee))
+          facts.push([
+            'Assignee',
+            <Mark key="a" input={input} at={['evidence', entry.id, 'assignee']}>
+              {entry.assignee}
+            </Mark>,
+          ]);
+        (entry.highlights ?? []).forEach((highlight, index) => {
+          facts.push([
+            highlight.label,
+            highlight.sub !== undefined ? (
+              <Mark
+                key={`h${index}`}
+                input={input}
+                at={['evidence', entry.id, 'highlights', index, 'sub']}
+              >
+                {highlight.sub}
+              </Mark>
+            ) : (
+              highlight.sub
+            ),
+          ]);
+        });
         const tags = [...(entry.categories ?? []), entry.locationLabel].filter(present);
+        const tagParts = [
+          ...(entry.categories ?? []).map(
+            (tag, index) => [tag, ['evidence', entry.id, 'categories', index]] as const,
+          ),
+          [entry.locationLabel, ['evidence', entry.id, 'locationLabel']] as const,
+        ];
         return (
           <li
             key={entry.id}
             className="ss-sheet-fact"
             id={recordAnchor(section, entry, input)}
             lang={entry.lang}
+            {...itemMark(input, 'evidence', entry.id)}
           >
             <div className="ss-sheet-fact__main">
-              <h4 data-type-role="title">
+              <h4 data-type-role="title" {...titleField(entry, input)}>
                 {entry.url ? (
                   <a href={hrefFor(entry.url, input)}>
                     {titleOf(entry, input.portfolio.locale)}
@@ -401,18 +635,25 @@ function FactSheets({ section, input }: { section: EvidenceSection; input: Varia
                 )}
               </h4>
               {present(entry.description) ? (
-                <Prose source={entry.description} input={input} />
+                <Prose
+                  source={entry.description}
+                  input={input}
+                  at={['evidence', entry.id, 'description']}
+                />
               ) : null}
               {tags.length ? (
                 <p className="ss-muted" data-type-role="body-compact">
-                  {tags.join(', ')}
+                  <Joined input={input} parts={tagParts} />
                 </p>
               ) : null}
               <EntryLinks entry={entry} input={input} lang={lang} />
               {/* Its address, in the owner's words for it: "Visit the shop". */}
               {entry.url && present(entry.buttonText) ? (
                 <p className="ss-links" data-type-role="body-compact">
-                  <a href={hrefFor(entry.url, input)}>
+                  <a
+                    href={hrefFor(entry.url, input)}
+                    {...fieldMark(input, 'evidence', entry.id, 'buttonText')}
+                  >
                     {entry.buttonText}
                     <Out href={entry.url} />
                   </a>
@@ -422,8 +663,8 @@ function FactSheets({ section, input }: { section: EvidenceSection; input: Varia
             {facts.length ? (
               <dl className="ss-dl" data-type-role="body-compact">
                 {facts.map(([term, value], index) => (
-                  <div key={index}>
-                    <dt>
+                  <div key={index} {...highlightItem(entry, term, index, facts.length, input)}>
+                    <dt {...highlightLabel(entry, term, index, facts.length, input)}>
                       {entry.highlights?.some((h) => h.label === term) ? (
                         term
                       ) : (

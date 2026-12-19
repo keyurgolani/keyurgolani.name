@@ -2,7 +2,15 @@ import { fileURLToPath } from 'node:url';
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from '../harness/fixtures';
 import { DEMO_APP } from '../harness/profile-matrix';
-import { checkedIn, DEMO_FRAME, openTask, optionsIn, pick, picker } from '../harness/studio-tasks';
+import {
+  checkedIn,
+  DEMO_FRAME,
+  openTask,
+  optionsIn,
+  pick,
+  picker,
+  resetDemo,
+} from '../harness/studio-tasks';
 
 // When Demo Studio's frame loads its document (#9, #11's TBT budget): the
 // /sample document runs a Next runtime of its own on Studio's main thread,
@@ -135,7 +143,7 @@ test(
     await pick(group, other!);
     await expect(frame).toHaveAttribute('src', new RegExp(`variant=${other}`));
 
-    await page.getByRole('button', { name: 'Reset demo' }).click();
+    await resetDemo(page);
     // The same source, in a new document with a channel nonce of its own (DEM-2).
     const source = first!.replace(/#nonce=[A-Za-z0-9_-]{22}$/, '');
     expect(source).not.toBe(first);
@@ -245,8 +253,7 @@ test(
     await expect(page.locator('[data-source="local"]')).toHaveCount(1);
     await openTask(page, 'Appearance');
     // At a phone's width Reset demo sits in the top bar's menu.
-    await page.getByRole('button', { name: /^More:/ }).click();
-    await page.getByRole('button', { name: 'Reset demo', exact: true }).click();
+    await resetDemo(page);
     await expect(page.locator('[data-source="local"]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Show preview' })).toHaveCount(0);
     await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample\?/);

@@ -3,6 +3,7 @@ import { renderSection, type SectionComposition } from '@portfolio/kit/sections'
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { chromeIds, countOf, type HomeModel, type Sheet as SheetModel } from './model';
 import { Fold, foldedLast, folds } from './fold';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { Fit, Words } from './parts';
 
 // A destination's sheet: its word at display size in the first cell, a
@@ -37,9 +38,15 @@ function Contents({
           const section = byId.get(entry.id);
           const count = section ? countOf(section, input) : undefined;
           return (
-            <li key={entry.id}>
+            <li key={entry.id} {...itemMark(input, 'sections', entry.id)}>
               <a href={entry.href} lang={entry.lang} dir={entry.dir}>
-                <span>{entry.title}</span>
+                <span
+                  {...(section?.title !== undefined && entry.title === section.title
+                    ? fieldMark(input, 'sections', entry.id, 'title')
+                    : {})}
+                >
+                  {entry.title}
+                </span>
                 {count && count.n > 0 ? (
                   <span className="rg-num rg-count">
                     {count.n}

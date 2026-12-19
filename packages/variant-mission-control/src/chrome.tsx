@@ -1,4 +1,5 @@
-import { VisitorControlSlot } from '@portfolio/kit/sections';
+import { fieldMark, itemMark } from '@portfolio/kit';
+import { footerLinkMarks, VisitorControlSlot } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { chromeIds, countOf, said, type Board, type BoardId, type HomeModel } from './model';
 import { BoardIcon, CountText, Out, Words } from './parts';
@@ -26,7 +27,9 @@ export function Rail({ input, model }: { input: VariantRenderInput; model: HomeM
       </span>
       <a className="mc-rail__mark" href={navigation.name.href}>
         <span aria-hidden="true">{monogram(navigation.name.label)}</span>
-        <span className="mc-rail__label">{navigation.name.label}</span>
+        <span className="mc-rail__label" {...fieldMark(input, 'identity', 'name')}>
+          {navigation.name.label}
+        </span>
       </a>
       {navigation.primary.length > 0 ? (
         <ul className="mc-rail__list">
@@ -58,13 +61,21 @@ export function StatusLine({
   return (
     <header id={ids.status} className="mc-status">
       <p className="mc-status__where">
-        <a href={model.navigation.name.href}>{model.navigation.name.label}</a>
+        <a href={model.navigation.name.href} {...fieldMark(input, 'identity', 'name')}>
+          {model.navigation.name.label}
+        </a>
         {crumb ? (
           <>
             <span className="mc-status__sep" aria-hidden="true">
               /
             </span>
-            <a href={crumb.href} lang={crumb.lang}>
+            <a
+              href={crumb.href}
+              lang={crumb.lang}
+              {...(crumb.label === model.navigation.name.label
+                ? fieldMark(input, 'identity', 'name')
+                : {})}
+            >
               {crumb.label}
             </a>
           </>
@@ -124,8 +135,13 @@ export function BoardHead({
       {titled.length > 1 ? (
         <ul className="mc-board__index">
           {titled.map((entry) => (
-            <li key={entry.id}>
-              <a href={entry.href} lang={entry.lang} dir={entry.dir}>
+            <li key={entry.id} {...itemMark(input, 'sections', entry.id)}>
+              <a
+                href={entry.href}
+                lang={entry.lang}
+                dir={entry.dir}
+                {...fieldMark(input, 'sections', entry.id, 'title')}
+              >
                 {entry.title}
               </a>
             </li>
@@ -164,17 +180,27 @@ export function Colophon({ input, model }: { input: VariantRenderInput; model: H
         </nav>
       ) : null}
       <div className="mc-colophon__line">
-        <p className="mc-colophon__name">{model.navigation.name.label}</p>
+        <p className="mc-colophon__name" {...fieldMark(input, 'identity', 'name')}>
+          {model.navigation.name.label}
+        </p>
         {/* The identity's tagline beside the name, once on the page: here, unless the anchor's
             lede or role line already says it. */}
         {said(input.portfolio.identity.tagline) &&
         input.portfolio.identity.tagline !== model.lede &&
         input.portfolio.identity.tagline !== model.role?.title ? (
-          <p className="mc-colophon__tagline">{input.portfolio.identity.tagline}</p>
+          <p className="mc-colophon__tagline" {...fieldMark(input, 'identity', 'tagline')}>
+            {input.portfolio.identity.tagline}
+          </p>
         ) : null}
         {footer.email ? (
           <p>
-            <a className="mc-link" href={footer.email.href}>
+            <a
+              className="mc-link"
+              href={footer.email.href}
+              {...(footer.email.text === input.portfolio.identity.email?.trim()
+                ? fieldMark(input, 'identity', 'email')
+                : {})}
+            >
               {footer.email.text}
             </a>
           </p>
@@ -183,7 +209,7 @@ export function Colophon({ input, model }: { input: VariantRenderInput; model: H
           <ul className="mc-colophon__links">
             {footer.links.map((link) => (
               <li key={link.href}>
-                <Out href={link.href} className="mc-link">
+                <Out href={link.href} className="mc-link" marks={footerLinkMarks(input, link)}>
                   {link.text}
                 </Out>
               </li>

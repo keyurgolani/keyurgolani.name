@@ -3,6 +3,7 @@ import { scriptsDuring } from '../harness/agent-chunks';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { ownerApp } from '../harness/profile-matrix';
 import { DEMO_MARKERS, found, OWNER_MARKERS } from '../harness/studio-chunk-markers';
+import { shellReady } from '../harness/studio-dock';
 
 // Which Studio code loads under owner (#9, design note section 2): /studio,
 // signed in, loads Owner Studio's shell, its transport, its journal, and
@@ -28,9 +29,8 @@ test(
     await expect(page).toHaveURL(`${app.origin}/studio`);
     const scripts = await scriptsDuring(page, async () => {
       await page.reload();
-      await expect(page.getByText('Signed in')).toBeVisible();
       // The state lines render once the adapter has loaded and read the store.
-      await expect(page.locator('.studio-state__lines')).toBeVisible();
+      await shellReady(page);
     });
     expect(found(scripts, OWNER_MARKERS)).toEqual(Object.keys(OWNER_MARKERS));
     // Nor Demo Studio's body or lib/demo.

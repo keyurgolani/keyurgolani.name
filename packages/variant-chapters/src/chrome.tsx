@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import {
+  footerLinkMarks,
   footerOutline,
   frameAttributes,
   present,
@@ -10,7 +12,9 @@ import {
   ANCHORS,
   backHref,
   bookLink,
+  ChapterTitle,
   firstName,
+  mk,
   homeHref,
   idOf,
   joined,
@@ -42,6 +46,19 @@ function hereLabel(here: Here): string {
   }
 }
 
+/** hereLabel()'s words in a preview render: a chapter's title in its Marks. */
+function HereLabel({ input, here }: { input: Input; here: Here }): ReactNode {
+  const chapter =
+    here.view === 'chapter' ? here.chapter : here.view === 'work' ? here.chapter : undefined;
+  if (!input.marks || !chapter) return hereLabel(here);
+  return (
+    <>
+      {`Chapter ${chapter.n}: `}
+      <ChapterTitle input={input} chapter={chapter} />
+    </>
+  );
+}
+
 const hereKey = (here: Here) =>
   here.view === 'home'
     ? 'front'
@@ -64,19 +81,26 @@ export function RunningHead({ input, book, here }: { input: Input; book: Book; h
   return (
     <header className="ch-runhead">
       <div className="ch-runhead__verso">
-        <a className="ch-runhead__name" href={homeHref(input)} data-type-role="body-compact">
+        <a
+          className="ch-runhead__name"
+          href={homeHref(input)}
+          data-type-role="body-compact"
+          {...fieldMark(input, 'identity', 'name')}
+        >
           {identity.name}
         </a>
         <span className="ch-runhead__here ch-caps">
           {here.view === 'chapter' ? (
             <>
-              <span className="ch-long">{hereLabel(here)}</span>
+              <span className="ch-long">
+                <HereLabel input={input} here={here} />
+              </span>
               <span className="ch-short">
-                {here.chapter.n}. {here.chapter.title}
+                {here.chapter.n}. <ChapterTitle input={input} chapter={here.chapter} />
               </span>
             </>
           ) : (
-            hereLabel(here)
+            <HereLabel input={input} here={here} />
           )}
         </span>
       </div>
@@ -154,7 +178,20 @@ export function ForeEdge({ input, book, here }: { input: Input; book: Book; here
                   {i === at ? <span className="ch-edge__mark" /> : null}
                 </span>
                 <span className="ch-edge__label" data-type-role="body-compact">
-                  <span className="ch-edge__title">{segment.label}</span>{' '}
+                  <span className="ch-edge__title">
+                    {(() => {
+                      // A chapter's segment names its chapter: its title in its Marks.
+                      const chapter = book.chapters.find((one) => one.slug === segment.key);
+                      return input.marks && chapter ? (
+                        <>
+                          {`Chapter ${chapter.n}: `}
+                          <ChapterTitle input={input} chapter={chapter} />
+                        </>
+                      ) : (
+                        segment.label
+                      );
+                    })()}
+                  </span>{' '}
                   <span className="ch-edge__sub">{segment.sub}</span>
                 </span>
               </a>
@@ -192,11 +229,29 @@ export function Endpaper({ input, book }: { input: Input; book: Book }) {
   const links = [...(footer.contact?.links ?? []), ...footer.links];
   const contactFrame = contact ? frameAttributes(contact, input, true) : {};
   const ctaSection = cta && merged?.id === cta.id ? cta : undefined;
+  // Where the merged call to action's words are: its section, outside the contact's frame.
+  const ctaAt = (...rest: string[]) =>
+    merged ? (['sections', merged.id, ...rest] as const) : undefined;
+  const ctaItem = merged ? (['sections', merged.id] as const) : undefined;
+  const actionAt = (action: { href: string; text: string }) =>
+    action === merged?.primary
+      ? ctaAt('primaryAction', 'label')
+      : action === merged?.secondary
+        ? ctaAt('secondaryAction', 'label')
+        : undefined;
   const actionsBlock = (
     <>
       {footer.email || mailAction ? (
         <p className="ch-endpaper__mail" data-type-role="title">
-          <a href={bookLink(input, book, mailAction?.href ?? footer.email!.href)}>
+          <a
+            href={bookLink(input, book, mailAction?.href ?? footer.email!.href)}
+            {...(footer.email
+              ? fieldMark(input, 'identity', 'email')
+              : {
+                  ...(actionAt(mailAction!) ? fieldMark(input, ...actionAt(mailAction!)!) : {}),
+                  ...(ctaItem ? itemMark(input, ...ctaItem) : {}),
+                })}
+          >
             {footer.email?.text ?? mailAction!.text}
           </a>
         </p>
@@ -204,7 +259,12 @@ export function Endpaper({ input, book }: { input: Input; book: Book }) {
       {others.length > 0 ? (
         <p className="ch-endpaper__actions" data-type-role="body-compact">
           {others.map((action) => (
-            <a key={action.href} href={bookLink(input, book, action.href)}>
+            <a
+              key={action.href}
+              href={bookLink(input, book, action.href)}
+              {...(actionAt(action) ? fieldMark(input, ...actionAt(action)!) : {})}
+              {...(ctaItem ? itemMark(input, ...ctaItem) : {})}
+            >
               {action.text}
             </a>
           ))}
@@ -225,17 +285,27 @@ export function Endpaper({ input, book }: { input: Input; book: Book }) {
             id={idOf(input, 'ch--write')}
             data-type-role="headline"
           >
-            {heading}
+            {contact?.title !== undefined
+              ? mk(input, heading, ['sections', contact.id, 'title'])
+              : merged?.title !== undefined
+                ? mk(input, heading, ctaAt('title'), { item: ctaItem })
+                : heading}
           </h2>
-          <Sub section={contact} />
+          <Sub section={contact} input={input} />
           {opening || merged?.description ? (
             <p className="ch-endpaper__lede" data-type-role="body" lang={merged?.lang}>
-              {joined([opening, merged?.description], ' ')}
+              {joined(
+                [
+                  mk(input, opening, ctaAt('title'), { item: ctaItem }),
+                  mk(input, merged?.description, ctaAt('description'), { item: ctaItem }),
+                ],
+                ' ',
+              )}
             </p>
           ) : null}
           {ctaSection ? (
             <article className="ch-endpaper__cta" {...frameAttributes(ctaSection, input, true)}>
-              <Sub section={ctaSection} />
+              <Sub section={ctaSection} input={input} />
               {actionsBlock}
             </article>
           ) : (
@@ -247,6 +317,7 @@ export function Endpaper({ input, book }: { input: Input; book: Book }) {
               input={input}
               className="ch-endpaper__note"
               role="body-compact"
+              field={fieldMark(input, 'contact', 'message')}
             />
           ) : null}
         </section>
@@ -258,7 +329,9 @@ export function Endpaper({ input, book }: { input: Input; book: Book }) {
               {links.map((link, i) => (
                 <span key={link.href}>
                   {i > 0 ? (i === links.length - 1 ? ' and ' : ', ') : null}
-                  <a href={bookLink(input, book, link.href)}>{link.text}</a>
+                  <a href={bookLink(input, book, link.href)} {...footerLinkMarks(input, link)}>
+                    {link.text}
+                  </a>
                 </span>
               ))}
               .
@@ -268,10 +341,22 @@ export function Endpaper({ input, book }: { input: Input; book: Book }) {
             <VisitorControlSlot />
           </div>
           <p className="ch-endpaper__end" data-type-role="caption">
-            {identity.name}.{' '}
+            {mk(input, identity.name, ['identity', 'name'])}.{' '}
             {from ? (
               <>
-                The title is from <i id={idOf(input, TITLE_FROM)}>{from}</i>.{' '}
+                {'The title is from '}
+                <i
+                  id={idOf(input, TITLE_FROM)}
+                  {...(book.front.thesisSection
+                    ? {
+                        ...itemMark(input, 'sections', book.front.thesisSection.id),
+                        ...fieldMark(input, 'sections', book.front.thesisSection.id, 'title'),
+                      }
+                    : {})}
+                >
+                  {from}
+                </i>
+                .{' '}
               </>
             ) : null}
             {book.options.folios ? `${book.totalPages} pages in ` : 'In '}

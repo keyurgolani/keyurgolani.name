@@ -15,6 +15,7 @@
     },
     "./markdown-local": "./src/markdown-local.ts",
     "./sections": "./src/sections/index.ts",
+    "./studio-marks": "./src/studio-marks.tsx",
     "./host-modules": "./src/entries/host-modules.ts",
     "./sections/styles.css": "./src/sections/styles.css",
     "./enhancements": "./src/enhancements/index.tsx",

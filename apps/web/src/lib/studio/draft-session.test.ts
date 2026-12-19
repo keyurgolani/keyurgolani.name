@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sourceOf } from './documents';
 import {
+  startedOver,
   draftSession,
   expectedVersion,
   INITIAL_SESSION,
@@ -220,4 +221,71 @@ test('a load the store refused leaves the session loading with its error, and a 
   const retried = draftSession(failed, { type: 'retry' });
   assert.equal(retried.phase, 'loading');
   assert.equal(retried.error, null);
+});
+
+test('with no draft, the live documents are the text to edit, and an edit makes them dirty', () => {
+  const live = sourceOf(draft(1));
+  const ready = run([
+    { type: 'loaded', draft: null, live: LIVE, journal: null, liveDocuments: live },
+  ]);
+  assert.deepEqual(ready.local, live);
+  assert.equal(isDirty(ready), false, 'the live text as it is has nothing to save');
+  assert.equal(expectedVersion(ready), null);
+  const edited = run([mine('schemaVersion: 3\n# mine\n')], ready);
+  assert.equal(isDirty(edited), true);
+  // The draft the first edit starts, saved with the edit, is clean.
+  const saved = run(
+    [{ type: 'save-started' }, { type: 'saved', draft: draft(2, 'schemaVersion: 3\n# mine\n') }],
+    edited,
+  );
+  assert.equal(isDirty(saved), false);
+  // A draft another tab started first meets the edit as a conflict; neither is lost.
+  const other = draft(1, 'schemaVersion: 3\n# theirs\n');
+  const met = run(
+    [
+      { type: 'save-started' },
+      {
+        type: 'conflicted',
+        theirs: { draftId: other.draftId, version: 1, documents: other.documents },
+      },
+    ],
+    edited,
+  );
+  assert.equal(met.conflict?.version, 1);
+  assert.equal(met.local?.portfolio.sourceText, 'schemaVersion: 3\n# mine\n');
+  const kept = run([{ type: 'keep-mine' }], met);
+  assert.equal(expectedVersion(kept), 1, 'Keep my changes saves over the draft they met');
+});
+
+test('a draft the first edit starts over a newer revision than the text came from is met as a conflict', () => {
+  const live = sourceOf(draft(1));
+  const ready = run([
+    {
+      type: 'loaded',
+      draft: null,
+      live: LIVE,
+      journal: null,
+      liveDocuments: live,
+      liveFrom: LIVE_REVISION,
+    },
+  ]);
+  assert.equal(ready.liveFrom, LIVE_REVISION);
+  assert.equal(startedOver(ready, { ...draft(1), baseRevisionId: LIVE_REVISION }), false);
+  assert.equal(
+    startedOver(ready, { ...draft(1), baseRevisionId: 'rev_published_by_another_tab' }),
+    true,
+  );
+  // With a draft loaded there are no live documents, and nothing to check.
+  const drafted = run([{ type: 'loaded', draft: draft(2), live: LIVE, journal: null }]);
+  assert.equal(drafted.liveFrom, null);
+});
+
+test('a live revision that failed to read is told apart from nothing live (the review M10)', () => {
+  const failed = run([
+    { type: 'loaded', draft: null, live: null, journal: null, liveFailed: true },
+  ]);
+  assert.equal(failed.liveFailed, true);
+  assert.equal(failed.local, null);
+  const empty = run([{ type: 'loaded', draft: null, live: null, journal: null }]);
+  assert.equal(empty.liveFailed, false);
 });

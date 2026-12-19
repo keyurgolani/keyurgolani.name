@@ -20,6 +20,7 @@ export function RichText({
   className,
   typeRole,
   input,
+  field,
 }: {
   source: string;
   inline?: boolean;
@@ -27,6 +28,11 @@ export function RichText({
   /** The type role it's set in, such as title for a case study's decision. */
   typeRole?: string;
   input?: VariantRenderInput;
+  /**
+   * Its field's marker for Studio's click to edit, fieldMark()'s or derivedMark()'s: attributes in
+   * a preview render, nothing in a public one (contract 2.2).
+   */
+  field?: { readonly 'data-studio-field'?: string; readonly 'data-studio-derived'?: '' };
 }) {
   const rendered = inline ? renderInlineMarkdown(source) : renderMarkdown(source);
   const html = input ? prefixFragments(rendered, input) : rendered;
@@ -34,12 +40,14 @@ export function RichText({
     <span
       className={cn('pf-rich-text', className)}
       data-type-role={typeRole}
+      {...field}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   ) : (
     <div
       className={cn('pf-rich-text', className)}
       data-type-role={typeRole}
+      {...field}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

@@ -3,6 +3,7 @@ import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
+import { editAsFile } from '../harness/studio-dock';
 import { checkedIn, openTask, optionsIn, pick, picker, reveal } from '../harness/studio-tasks';
 
 // Retired ids in Studio (LANG-1, LANG-5a), against the built server with the
@@ -51,23 +52,28 @@ const NOT_OFFERED = [
   'literary-reading',
 ];
 
-const workspace = (page: Page) => page.getByRole('form', { name: 'Appearance' });
-const line = (page: Page, label: string) =>
-  page
-    .locator('.studio-state__line')
-    .filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) })
-    .locator('dd');
+/** Every draft.applyEdits the page sends from now on, by its edits. */
+function applied(page: Page): unknown[][] {
+  const sent: unknown[][] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/studio/draft.applyEdits'))
+      sent.push((request.postDataJSON() as { edits: unknown[] }).edits);
+  });
+  return sent;
+}
+
+const saveState = (page: Page) => page.locator('[data-slot="save"]');
 
 test(
   'a draft that names retired ids opens on their survivors, offers none of them, says so before publish, and has nothing to save',
   { annotation: [STUDIO] },
   async ({ page, app }) => {
-    await seedDraft(app, 'Rowan Alias', SITE);
+    const draft = await seedDraft(app, 'Rowan Alias', SITE);
     await signIn(page, app, secret.password);
+    const sent = applied(page);
     await openTask(page, 'Appearance');
-    const form = workspace(page);
     for (const [name, [retired, survivor]] of Object.entries(RETIRED)) {
-      const group = picker(form, name);
+      const group = picker(page, name);
       await reveal(group);
       await expect
         .poll(() => checkedIn(group), `${name} checks ${survivor} for ${retired}`)
@@ -76,34 +82,25 @@ test(
       expect(offered, `${name} offers ${survivor}`).toContain(survivor);
       for (const id of NOT_OFFERED) expect(offered, `${name} offers ${id}`).not.toContain(id);
     }
-    // The survivors are checked with nothing pending, so there's nothing to save.
-    await expect(page.getByRole('button', { name: 'Save draft' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    // The survivors are checked with nothing pending, so autosave writes nothing.
+    await page.waitForTimeout(1500);
+    expect(sent).toEqual([]);
     // The validator's own findings, once Studio has saved the draft and the server checked it:
     // a save from Content, which leaves the site document, aliases and all, as it was.
     await openTask(page, 'Content');
-    await page.getByRole('button', { name: 'Source', exact: true }).click();
+    await editAsFile(page);
     const portfolio = page.getByLabel(/^portfolio\.(?:yml|json)$/);
     await portfolio.fill(`${await portfolio.inputValue()}# saved from Studio\n`);
-    await page.getByRole('button', { name: 'Save draft' }).click();
-    await expect(line(page, 'This browser')).toHaveText('No unsaved changes.');
+    await page.getByLabel(/^site\.(?:yml|json)$/).focus();
+    await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 1}`);
     await expect(page.getByLabel(/^site\.(?:yml|json)$/)).toHaveValue(SITE);
-    await openTask(page, 'Appearance');
-    await form.getByText(/^Before publish:/).click();
-    const findings = form.getByRole('region', { name: 'Before publish' });
-    await expect(findings).toContainText(
-      "bookcloth was merged into paper-ink and follows its updates; bookcloth now resolves to paper-ink's dove-grey stock; its cloth inks survive in paper-ink's categorical set.",
-    );
-    await expect(findings).toContainText(
-      'literary-reading was merged into editorial-serif and follows its updates; at the merge, its serif became an old-style face (Iowan Old Style on Apple devices) and its labels a neutral sans.',
-    );
-    await expect(findings).not.toContainText('Blocks publishing');
-    await expect(page.getByRole('button', { name: 'Save draft' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    // Before publish: Checks lists the merges as warnings, none blocking.
+    await openTask(page, 'Validation');
+    const checks = page.getByRole('region', { name: 'Checks' });
+    await expect(checks).toContainText('bookcloth was merged into paper-ink');
+    await expect(checks).toContainText('literary-reading was merged into editorial-serif');
+    await expect(checks).not.toContainText('Blocks publishing');
+    expect(sent).toEqual([]);
   },
 );
 
@@ -113,35 +110,25 @@ test(
   async ({ page, app }) => {
     const draft = await seedDraft(app, 'Rowan Alias', SITE);
     await signIn(page, app, secret.password);
+    const sent = applied(page);
     await openTask(page, 'Appearance');
-    const form = workspace(page);
-    await pick(picker(form, 'Display mode the site shows'), 'dark');
-    let applied = page.waitForRequest((request) =>
-      request.url().endsWith('/api/studio/draft.applyEdits'),
-    );
-    await page.getByRole('button', { name: 'Save draft' }).click();
-    expect((await applied).postDataJSON().edits).toEqual([
-      { document: 'site', pointer: '/appearance/displayMode', op: 'set', value: 'dark' },
+    await pick(picker(page, 'Display mode the site shows'), 'dark');
+    await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 1}`);
+    expect(sent).toEqual([
+      [{ document: 'site', pointer: '/appearance/displayMode', op: 'set', value: 'dark' }],
     ]);
-    await expect(page.getByRole('status').first()).toHaveText(
-      `Applied the appearance as draft version ${draft.version + 1}.`,
-    );
     // The aliases are still the draft's: the survivors stay checked, with nothing pending.
-    await expect
-      .poll(() => checkedIn(picker(form, 'Color scheme the site shows')))
-      .toBe('paper-ink');
-    await pick(picker(form, 'Color scheme the site shows'), 'signal-paper');
-    await pick(picker(form, 'Typography the site shows'), 'book-serif');
-    applied = page.waitForRequest((request) =>
-      request.url().endsWith('/api/studio/draft.applyEdits'),
-    );
-    await page.getByRole('button', { name: 'Save draft' }).click();
-    expect((await applied).postDataJSON().edits).toEqual([
+    const colors = picker(page, 'Color scheme the site shows');
+    await reveal(colors);
+    await expect.poll(() => checkedIn(colors)).toBe('paper-ink');
+    await pick(picker(page, 'Color scheme the site shows'), 'signal-paper');
+    await pick(picker(page, 'Typography the site shows'), 'book-serif');
+    await expect(saveState(page)).toContainText(/Draft saved, version \d+/);
+    await page.waitForTimeout(1500);
+    // Each pick wrote what the owner picked, and nothing of the axes left alone.
+    expect(sent.slice(1).flat()).toEqual([
       { document: 'site', pointer: '/appearance/colorScheme', op: 'set', value: 'signal-paper' },
       { document: 'site', pointer: '/appearance/typography', op: 'set', value: 'book-serif' },
     ]);
-    await expect(page.getByRole('status').first()).toHaveText(
-      `Applied the appearance as draft version ${draft.version + 2}.`,
-    );
   },
 );

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { Action, Disclosure, Surface } from '@portfolio/appearance/primitives';
 import type { Work } from '@portfolio/schema';
 import {
@@ -100,9 +101,13 @@ function Contents({ input, model }: { input: VariantRenderInput; model: HomeMode
                 {titled.length > 0 ? (
                   <p className="ee-contents__sections" data-type-role="body-compact">
                     {titled.map((section, index) => (
-                      <span key={section.id}>
+                      <span key={section.id} {...itemMark(input, 'sections', section.id)}>
                         {index > 0 ? ', ' : null}
-                        <a href={section.href} lang={section.lang}>
+                        <a
+                          href={section.href}
+                          lang={section.lang}
+                          {...fieldMark(input, 'sections', section.id, 'title')}
+                        >
                           {section.title}
                         </a>
                       </span>
@@ -134,17 +139,36 @@ function LeadPlate({
   const page = isRoutedWork(work)
     ? routeHref(input, { route: 'work', slug: work.slug })
     : undefined;
-  const lines = (work.highlights?.filter(present) ?? []).concat(
-    work.highlights?.length
-      ? []
-      : evidenceByIds(work.evidence, input)
-          .slice(0, 3)
-          .flatMap((entry) => (present(entry.title) ? [entry.title] : [])),
-  );
+  const lines = (work.highlights ?? [])
+    .map((text, index) => ({
+      text,
+      at: ['works', work.id, 'highlights', index] as readonly (string | number)[],
+      item: undefined as readonly (string | number)[] | undefined,
+    }))
+    .filter(({ text }) => present(text))
+    .concat(
+      work.highlights?.length
+        ? []
+        : evidenceByIds(work.evidence, input)
+            .slice(0, 3)
+            .flatMap((entry) =>
+              present(entry.title)
+                ? [
+                    {
+                      text: entry.title,
+                      at: ['evidence', entry.id, 'title'] as readonly (string | number)[],
+                      item: ['evidence', entry.id] as readonly (string | number)[] | undefined,
+                    },
+                  ]
+                : [],
+            ),
+    );
   // Up to three evidence lines, each keyed to a numbered mark on the plate.
-  const notes = lines.slice(0, 3).map((text, index) => ({
+  const notes = lines.slice(0, 3).map(({ text, at, item }, index) => ({
     id: `${plateId(input, work)}--note-${index + 1}`,
     text,
+    at,
+    item,
   }));
   const pins = pinsAt(cover?.focalPoint, notes.length);
   const medium = work.medium !== undefined ? MEDIUMS[work.medium] : undefined;
@@ -155,6 +179,7 @@ function LeadPlate({
       className={`ee-lead${cover ? '' : ' ee-lead--text'}`}
       aria-labelledby={titleId}
       lang={work.lang}
+      {...itemMark(input, 'works', work.id)}
     >
       {cover ? (
         <Surface className="ee-lead__frame">
@@ -188,12 +213,20 @@ function LeadPlate({
         </Surface>
       ) : present(work.summary) ? (
         <div className="ee-lead__words" data-type-role="headline">
-          <RichText source={work.summary} input={input} />
+          <RichText
+            source={work.summary}
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'summary')}
+          />
         </div>
       ) : null}
       <figcaption className="ee-lead__caption">
         <Caption
-          title={<span id={titleId}>{work.title}</span>}
+          title={
+            <span id={titleId} {...fieldMark(input, 'works', work.id, 'title')}>
+              {work.title}
+            </span>
+          }
           index={<Words input={input}>Pl. 1</Words>}
         >
           {medium || work.period ? (
@@ -220,7 +253,10 @@ function LeadPlate({
                     </span>{' '}
                   </>
                 ) : null}
-                {note.text}
+                {/* In a preview render the line's own text in its marker, the key beside it. */}
+                <Mark input={input} at={note.at} {...(note.item ? { item: note.item } : {})}>
+                  {note.text}
+                </Mark>
               </li>
             ))}
           </ol>
@@ -264,11 +300,23 @@ function Headline({ input, model }: { input: VariantRenderInput; model: HomeMode
     return (
       <div className="ee-opening__thesis">
         <h1 className={`ee-thesis__title${thesis.whole ? ' ee-thesis__title--whole' : ''}`}>
-          <RichText source={thesis.headline} inline input={input} />
+          <RichText
+            source={thesis.headline}
+            inline
+            input={input}
+            // Its first sentence alone, unless it's the whole thesis: then word for word.
+            field={(thesis.whole ? fieldMark : derivedMark)(input, 'practice', 'thesis')}
+          />
         </h1>
         {thesis.standfirst ? (
           <p className="ee-thesis__stand" data-type-role="quote">
-            <RichText source={thesis.standfirst} inline input={input} />
+            <RichText
+              source={thesis.standfirst}
+              inline
+              input={input}
+              // The rest after its first sentence: the thesis's field, derived (the review's I5).
+              field={derivedMark(input, 'practice', 'thesis')}
+            />
           </p>
         ) : null}
       </div>
@@ -276,10 +324,20 @@ function Headline({ input, model }: { input: VariantRenderInput; model: HomeMode
   }
   const { identity } = input.portfolio;
   const text = [hero?.tagline, identity.tagline].find(present) ?? identity.name;
+  // The hero's tagline, outside the hero's own section: its item goes with it.
+  const from = present(hero?.tagline)
+    ? {
+        ...fieldMark(input, 'sections', hero!.id, 'tagline'),
+        ...itemMark(input, 'sections', hero!.id),
+      }
+    : present(identity.tagline)
+      ? fieldMark(input, 'identity', 'tagline')
+      : fieldMark(input, 'identity', 'name');
   return (
     <div className="ee-opening__thesis">
       <h1
         className={`ee-thesis__title${text.length > DISPLAY_SENTENCE ? ' ee-thesis__title--whole' : ''}`}
+        {...from}
       >
         {text}
       </h1>

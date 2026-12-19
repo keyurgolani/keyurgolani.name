@@ -26,6 +26,8 @@ export * from './published-urls';
 export * from './publish-checks';
 export * from './validate';
 export * from './edit';
+// What each reference in a portfolio names, for Studio's list editors (Studio v1.1, §5.4.5).
+export { references } from './pair-checks';
 export * from './serialize';
 export { allowedKeysAt, closestWord } from './hints';
 export {

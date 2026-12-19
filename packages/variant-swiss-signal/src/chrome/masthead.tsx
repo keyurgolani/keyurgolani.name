@@ -1,4 +1,5 @@
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, Mark } from '@portfolio/kit';
 import { sinceYear } from '../model';
 import { ownId, uiLang, Words } from '../parts';
 import { IndexButton } from './index-sheet';
@@ -19,7 +20,9 @@ export function Masthead({ input }: { input: VariantRenderInput }) {
     <header className="ss-masthead">
       <div className="ss-grid ss-masthead__row">
         <p className="ss-masthead__name" data-type-role="body-compact">
-          <a href={home}>{identity.name}</a>
+          <a href={home} {...fieldMark(input, 'identity', 'name')}>
+            {identity.name}
+          </a>
           <span
             className="ss-masthead__where"
             id={ownId(input.ids.prefix, 'where')}
@@ -29,7 +32,11 @@ export function Masthead({ input }: { input: VariantRenderInput }) {
         </p>
         {identity.location || since ? (
           <p className="ss-masthead__cell" data-type-role="body-compact">
-            {identity.location}
+            {identity.location ? (
+              <Mark input={input} at={['identity', 'location']}>
+                {identity.location}
+              </Mark>
+            ) : null}
             {identity.location && since ? ', ' : null}
             {since ? (
               <>

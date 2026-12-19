@@ -1,4 +1,6 @@
+import { Fragment, type ReactNode } from 'react';
 import type { Work } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import {
   formatNames,
   MediaFigure,
@@ -13,7 +15,7 @@ import {
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { listingOf, worksForm, type ListingRow } from '../model';
 import { Link, Sr, uiLangOf, When, Words, workHref } from '../parts';
-import { More, workParts } from './more';
+import { More, workName, workParts } from './more';
 
 // Works (brief §5.6): `ls -l` for a mixed listing, `ls -lt` for one that's
 // all writing, `open` for one that's all image series. In a long listing
@@ -38,20 +40,59 @@ function Entry({
   const href = workHref(input, work.id);
   const cover = mark ? placedImage(work.cover, input) : undefined;
   const preview = cover ? (mark === 'signature' ? 'sig' : 'thumb') : undefined;
-  const meta = [
-    work.role,
-    work.artist,
-    work.series,
-    work.label,
-    work.guests?.length ? formatNames(work.guests, ctx) : undefined,
-    (work.tools ?? []).join(', '),
-  ].filter((part): part is string => part !== undefined && part.trim() !== '');
+  const own = (text: string | undefined, key: string) =>
+    text === undefined ? (
+      text
+    ) : (
+      <Mark input={input} at={['works', work.id, key]}>
+        {text}
+      </Mark>
+    );
+  // Each part with its marks in a preview render: a field's Mark, the guests' and tools' lists.
+  const metaParts = [
+    [work.role, own(work.role, 'role')],
+    [work.artist, own(work.artist, 'artist')],
+    [work.series, own(work.series, 'series')],
+    [work.label, own(work.label, 'label')],
+    [
+      work.guests?.length ? formatNames(work.guests, ctx) : undefined,
+      <MarkedList
+        key="g"
+        input={input}
+        ctx={ctx}
+        names={(work.guests ?? []).map((guest, index) => ({
+          text: guest,
+          at: ['works', work.id, 'guests', index],
+        }))}
+      />,
+    ],
+    [
+      (work.tools ?? []).join(', '),
+      (work.tools ?? []).map((tool, index) => (
+        <Fragment key={index}>
+          {index > 0 ? ', ' : null}
+          <Mark input={input} at={['works', work.id, 'tools', index]}>
+            {tool}
+          </Mark>
+        </Fragment>
+      )),
+    ],
+  ] as const satisfies readonly (readonly [string | undefined, ReactNode])[];
+  const meta = (metaParts as readonly (readonly [string | undefined, ReactNode])[]).filter(
+    (part): part is readonly [string, ReactNode] => part[0] !== undefined && part[0].trim() !== '',
+  );
   const links = [
-    ...(work.links ?? []).map((link) => ({
+    ...(work.links ?? []).map((link, index) => ({
       url: link.url,
       text: link.label ?? link.platform ?? link.url,
+      marks: {
+        ...(link.label !== undefined
+          ? fieldMark(input, 'works', work.id, 'links', index, 'label')
+          : {}),
+        ...itemMark(input, 'works', work.id, 'links', index),
+      },
     })),
-    ...(work.url ? [{ url: work.url, text: 'Open' }] : []),
+    ...(work.url ? [{ url: work.url, text: 'Open', marks: {} }] : []),
   ];
   return (
     <li
@@ -60,6 +101,7 @@ function Entry({
       data-archived={archived ? '' : undefined}
       data-id={work.id}
       lang={work.lang}
+      {...itemMark(input, 'works', work.id)}
     >
       <span className="sh-ent__t" aria-hidden="true">
         {flag}
@@ -68,12 +110,18 @@ function Entry({
       <div className="sh-ent__body">
         <p className="sh-ent__name">
           {href ? (
-            <a className="sh-ent__nm sh-dir" href={href}>
+            <a
+              className="sh-ent__nm sh-dir"
+              href={href}
+              {...fieldMark(input, 'works', work.id, 'title')}
+            >
               {work.title}
               <span aria-hidden="true">/</span>
             </a>
           ) : (
-            <span className="sh-ent__nm">{work.title}</span>
+            <span className="sh-ent__nm" {...fieldMark(input, 'works', work.id, 'title')}>
+              {work.title}
+            </span>
           )}
           {mark === 'signature' ? (
             <span className="sh-ent__star">
@@ -110,24 +158,36 @@ function Entry({
         ) : null}
         {work.summary ? (
           <p className="sh-ent__sum">
-            <RichText source={work.summary} inline input={input} />
+            <RichText
+              source={work.summary}
+              inline
+              input={input}
+              field={fieldMark(input, 'works', work.id, 'summary')}
+            />
           </p>
         ) : null}
         {highlights.length > 0 ? (
           <ul className="sh-figs">
             {highlights.map((text, i) => (
-              <li key={i}>{text}</li>
+              <li key={i} {...fieldMark(input, 'works', work.id, 'highlights', i)}>
+                {text}
+              </li>
             ))}
           </ul>
         ) : null}
         {meta.length > 0 ? (
           <p className="sh-ent__meta">
-            {meta.map((part, i) => (
-              <span key={i}>{part}</span>
+            {meta.map(([text, node], i) => (
+              <span key={i}>{input.marks ? node : text}</span>
             ))}
           </p>
         ) : null}
-        <More parts={workParts(work, ctx)} uiLang={uiLang} of={work.title} />
+        <More
+          parts={workParts(work, ctx)}
+          uiLang={uiLang}
+          of={work.title}
+          ofNode={workName(work, input)}
+        />
         {links.length > 0 || href ? (
           <p className="sh-ent__links">
             {href ? (
@@ -144,7 +204,7 @@ function Entry({
               </a>
             ) : null}
             {links.map((link) => (
-              <Link key={link.url} url={link.url} input={input}>
+              <Link key={link.url} url={link.url} input={input} marks={link.marks}>
                 {link.text === 'Open' ? <Words lang={uiLang}>Open</Words> : link.text}
               </Link>
             ))}
@@ -184,7 +244,7 @@ function TimeListing({
           {rows.map(({ work, date, mark }) => {
             const href = workHref(input, work.id) ?? work.url;
             return (
-              <tr key={work.id} lang={work.lang}>
+              <tr key={work.id} lang={work.lang} {...itemMark(input, 'works', work.id)}>
                 <td className="sh-tab__d">{date ? <When raw={date} /> : null}</td>
                 <td className="sh-tab__f">
                   {work.readingTimeMinutes ? (
@@ -193,11 +253,18 @@ function TimeListing({
                 </td>
                 <td className="sh-tab__wide">
                   {href ? (
-                    <Link url={href} input={input} className="sh-tab__ttl">
+                    <Link
+                      url={href}
+                      input={input}
+                      className="sh-tab__ttl"
+                      marks={fieldMark(input, 'works', work.id, 'title')}
+                    >
                       {work.title}
                     </Link>
                   ) : (
-                    <span className="sh-tab__ttl">{work.title}</span>
+                    <span className="sh-tab__ttl" {...fieldMark(input, 'works', work.id, 'title')}>
+                      {work.title}
+                    </span>
                   )}
                   {mark ? (
                     <span className="sh-ent__star">
@@ -209,17 +276,59 @@ function TimeListing({
                   ) : null}
                   {work.summary ? (
                     <span className="sh-tab__desc">
-                      <RichText source={work.summary} inline input={input} />
+                      <RichText
+                        source={work.summary}
+                        inline
+                        input={input}
+                        field={fieldMark(input, 'works', work.id, 'summary')}
+                      />
                     </span>
                   ) : null}
                   {work.publication || work.tags?.length ? (
                     <span className="sh-tab__desc sh-faint">
-                      {[work.publication, ...(work.tags ?? []).map((tag) => `#${tag}`)]
-                        .filter(Boolean)
-                        .join('  ')}
+                      {input.marks
+                        ? // The publication and each #tag in its Mark: the public render's one string.
+                          [
+                            ...(work.publication
+                              ? [
+                                  <Mark
+                                    key="p"
+                                    input={input}
+                                    at={['works', work.id, 'publication']}
+                                  >
+                                    {work.publication}
+                                  </Mark>,
+                                ]
+                              : []),
+                            ...(work.tags ?? []).flatMap((tag, index) =>
+                              tag
+                                ? [
+                                    <Fragment key={index}>
+                                      {'#'}
+                                      <Mark input={input} at={['works', work.id, 'tags', index]}>
+                                        {tag}
+                                      </Mark>
+                                    </Fragment>,
+                                  ]
+                                : [],
+                            ),
+                          ].map((node, index) => (
+                            <Fragment key={index}>
+                              {index > 0 ? '  ' : null}
+                              {node}
+                            </Fragment>
+                          ))
+                        : [work.publication, ...(work.tags ?? []).map((tag) => `#${tag}`)]
+                            .filter(Boolean)
+                            .join('  ')}
                     </span>
                   ) : null}
-                  <More parts={workParts(work, ctx)} uiLang={uiLang} of={work.title} />
+                  <More
+                    parts={workParts(work, ctx)}
+                    uiLang={uiLang}
+                    of={work.title}
+                    ofNode={workName(work, input)}
+                  />
                 </td>
               </tr>
             );

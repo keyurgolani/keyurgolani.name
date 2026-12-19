@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Section } from '@portfolio/schema';
+import { addresses, addressFor, fieldMark, itemMark } from '@portfolio/kit';
 import {
   anchorSection,
   chronologyOf,
@@ -243,7 +244,15 @@ export function lineFrom(titles: readonly string[], tiers: boolean): string | un
  * From 64rem the stops ride the line; a line too crowded for its labels at the window's width lists
  * them as below 64rem, until the width it names (data-line-from), or at every width ('none').
  */
-function OrbitLine({ ring, titleId }: { ring: Ring; titleId: string }) {
+function OrbitLine({
+  ring,
+  titleId,
+  input,
+}: {
+  ring: Ring;
+  titleId: string;
+  input: HomePageProps['input'];
+}) {
   const linked = ring.sections.filter(
     (section) => section.href !== undefined && present(section.title),
   );
@@ -285,6 +294,7 @@ function OrbitLine({ ring, titleId }: { ring: Ring; titleId: string }) {
                   key={section.id}
                   className="kc-arc__stop"
                   data-tier={tiers ? index % 2 : undefined}
+                  {...itemMark(input, 'sections', section.id)}
                   style={
                     {
                       '--layout-at': at.toFixed(3),
@@ -292,7 +302,11 @@ function OrbitLine({ ring, titleId }: { ring: Ring; titleId: string }) {
                     } as CSSProperties
                   }
                 >
-                  <a href={section.href} lang={section.lang}>
+                  <a
+                    href={section.href}
+                    lang={section.lang}
+                    {...fieldMark(input, 'sections', section.id, 'title')}
+                  >
                     {section.title}
                   </a>
                 </li>
@@ -310,18 +324,20 @@ function RingChapter({
   children,
   summary,
   uiLang,
+  input,
 }: {
   ring: Ring;
   children: ReactNode;
   summary?: string;
   uiLang?: string;
+  input: HomePageProps['input'];
 }) {
   const titleId = `${ring.anchor}--title`;
   return (
     <section className="kc-ring" id={ring.anchor} data-ring={ring.key} aria-labelledby={titleId}>
       {/* The ring opens on an inverse band, its arc and its title: one device a ring keeps at any blur. */}
       <div className="kc-ring__opener" data-ui-surface="inverse">
-        <OrbitLine ring={ring} titleId={titleId} />
+        <OrbitLine ring={ring} titleId={titleId} input={input} />
         <div className="kc-ring__head">
           <h2 id={titleId} className="kc-ring__title" lang={ring.lang}>
             {ring.label}
@@ -353,7 +369,8 @@ function Plates({
 }: {
   model: CosmosModel;
   summaries: ReadonlyMap<string, string | undefined>;
-  caption?: { text: string; lang: string };
+  /** The hero's tagline, and its marks in a preview render. */
+  caption?: { text: string; lang: string; marks: Readonly<Record<string, string>> };
   contact?: { href?: string };
   uiLang?: string;
 }) {
@@ -362,7 +379,7 @@ function Plates({
     <nav className="kc-plates" aria-label="System" lang={uiLang}>
       {/* The hero's tagline is the legend's caption: it names what the rings hold. A phone shows it in the band instead. */}
       {caption !== undefined ? (
-        <p className="kc-plates__caption" lang={caption.lang}>
+        <p className="kc-plates__caption" lang={caption.lang} {...caption.marks}>
           {caption.text}
         </p>
       ) : null}
@@ -434,7 +451,13 @@ function SignatureLabel({
       }
     >
       <span className="kc-signature-label__ground" aria-hidden="true" />
-      <a className="kc-signature-label" href={`#${input.ids.prefix}${work.id}`} lang={work.lang}>
+      <a
+        className="kc-signature-label"
+        href={`#${input.ids.prefix}${work.id}`}
+        lang={work.lang}
+        {...fieldMark(input, 'works', work.id, 'title')}
+        {...itemMark(input, 'works', work.id)}
+      >
         {work.title}
       </a>
     </span>
@@ -604,12 +627,17 @@ export function SystemIndex({
                   ? countLabel(byId.get(section.id)!, input, ctx)
                   : undefined;
                 return (
-                  <li key={section.id} className="kc-index__entry">
+                  <li
+                    key={section.id}
+                    className="kc-index__entry"
+                    {...itemMark(input, 'sections', section.id)}
+                  >
                     <IndexLink
                       href={section.href!}
                       lang={section.lang}
                       className="kc-index__link"
                       at={at}
+                      {...addresses({ field: addressFor(input, 'sections', section.id, 'title') })}
                       readout={
                         count
                           ? `${section.title}: ${count}, in ${group.label}`
@@ -665,10 +693,14 @@ export function Masthead({
       <p className="kc-wordmark">
         <a className="kc-wordmark__link" href={home}>
           <span className="kc-wordmark__mark" aria-hidden="true" />
-          <span className="kc-wordmark__name">{identity.name}</span>
+          <span className="kc-wordmark__name" {...fieldMark(input, 'identity', 'name')}>
+            {identity.name}
+          </span>
         </a>
         {present(identity.tagline) ? (
-          <span className="kc-wordmark__role">{identity.tagline}</span>
+          <span className="kc-wordmark__role" {...fieldMark(input, 'identity', 'tagline')}>
+            {identity.tagline}
+          </span>
         ) : null}
       </p>
       <div className="kc-masthead__controls">
@@ -696,9 +728,13 @@ export function Colophon({
   const { identity } = input.portfolio;
   return (
     <footer className="kc-colophon">
-      <p className="kc-colophon__name">{footer.name}</p>
+      <p className="kc-colophon__name" {...fieldMark(input, 'identity', 'name')}>
+        {footer.name}
+      </p>
       {present(identity.location) ? (
-        <p className="kc-colophon__place">{identity.location}</p>
+        <p className="kc-colophon__place" {...fieldMark(input, 'identity', 'location')}>
+          {identity.location}
+        </p>
       ) : null}
       <p className="kc-colophon__note" lang={uiLang}>
         The orbits pause when you leave the page.
@@ -727,6 +763,13 @@ export function HomePage({ input, outline }: HomePageProps) {
   const heroSection = hero ? byId.get(hero.id) : undefined;
   const descriptor =
     heroSection?.kind === 'hero' && present(heroSection.tagline) ? heroSection.tagline : undefined;
+  // The hero's tagline, shown outside the hero's own section: its item goes with it.
+  const taglineMarks = heroSection
+    ? {
+        ...fieldMark(input, 'sections', heroSection.id, 'tagline'),
+        ...itemMark(input, 'sections', heroSection.id),
+      }
+    : {};
 
   const opening: SectionComposition = { renderers: RENDERERS, Frame: OpeningFrame };
   const closing: SectionComposition = { renderers: RENDERERS, Frame: ClosingFrame };
@@ -786,7 +829,11 @@ export function HomePage({ input, outline }: HomePageProps) {
               summaries={summaries}
               caption={
                 descriptor !== undefined
-                  ? { text: descriptor, lang: heroSection?.lang ?? portfolio.locale }
+                  ? {
+                      text: descriptor,
+                      lang: heroSection?.lang ?? portfolio.locale,
+                      marks: taglineMarks,
+                    }
                   : undefined
               }
               contact={contactEntry}
@@ -794,11 +841,15 @@ export function HomePage({ input, outline }: HomePageProps) {
             />
             <SignatureLabel input={input} counts={counts} />
           </div>
-          {hasH1 ? null : <h1 className="kc-thesis kc-thesis--name">{portfolio.identity.name}</h1>}
+          {hasH1 ? null : (
+            <h1 className="kc-thesis kc-thesis--name" {...fieldMark(input, 'identity', 'name')}>
+              {portfolio.identity.name}
+            </h1>
+          )}
           {thesisPart}
           {heroPart}
           {descriptor !== undefined ? (
-            <p className="kc-band__tagline" lang={heroSection?.lang}>
+            <p className="kc-band__tagline" lang={heroSection?.lang} {...taglineMarks}>
               {descriptor}
             </p>
           ) : null}
@@ -823,6 +874,7 @@ export function HomePage({ input, outline }: HomePageProps) {
                   .map(({ id }) => id),
               ),
               closed,
+              input,
             };
             const composition: SectionComposition = {
               renderers: RENDERERS,
@@ -834,6 +886,7 @@ export function HomePage({ input, outline }: HomePageProps) {
                 ring={ring}
                 summary={ringIntro(ring, input, ctx)}
                 uiLang={uiLang}
+                input={input}
               >
                 {ring.sections.map((entry) =>
                   renderSection(byId.get(entry.id)!, input, composition, { level: 3 }),

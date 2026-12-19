@@ -6,10 +6,10 @@ import {
   DEMO_FRAME,
   openTask,
   optionsIn,
-  pick,
   picker,
   readyIn,
   reveal,
+  startCompare,
 } from '../harness/studio-tasks';
 import { axeFor } from '../quality/lib/axe';
 
@@ -27,7 +27,7 @@ const STUDIO = { type: 'route', description: '/studio' };
 test.use({ appOptions: DEMO_APP });
 test.describe.configure({ mode: 'serial' });
 
-const frames = (page: Page) => page.locator(`.studio-split__stage ${DEMO_FRAME}`);
+const frames = (page: Page) => page.locator(`.studio-dock-shell__stage ${DEMO_FRAME}`);
 const bar = (page: Page) => page.getByRole('group', { name: 'Compare A and B' });
 /**
  * The scheme each live frame's document shows on its boundary: a scheme goes to a frame in place,
@@ -65,65 +65,6 @@ async function other(page: Page, name: string): Promise<string> {
 }
 
 test(
-  'Compare pins A, keeps editing B in the rail, names each difference, and opens as a wipe while only token axes differ',
-  { annotation: [STUDIO, DEMO] },
-  async ({ page }) => {
-    await open(page);
-    await page.getByRole('button', { name: 'Compare', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Compare', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(page.getByText("You're editing B. A stays pinned as it was.")).toBeVisible();
-    await expect(bar(page)).toContainText('No differences yet');
-    // Two live frames, never more, each named for its side.
-    await expect(frames(page)).toHaveCount(2);
-    await expect(frames(page).nth(0)).toHaveAttribute('title', /^(A, pinned|B, editing): /);
-    // A scheme for B: one difference, a wipe, and B's frame alone follows.
-    const scheme = await other(page, 'Color scheme');
-    await pick(picker(page, 'Color scheme'), scheme);
-    await expect(bar(page)).toContainText('1 difference');
-    await expect(bar(page)).toContainText('Everything else matches.');
-    const slider = page.getByRole('slider', { name: 'Wipe between A and B' });
-    await expect(slider).toHaveAttribute('aria-valuenow', '50');
-    await slider.focus();
-    await page.keyboard.press('ArrowLeft');
-    await expect(slider).toHaveAttribute('aria-valuenow', '45');
-    await page.keyboard.press('End');
-    await expect(slider).toHaveAttribute('aria-valuenow', '100');
-    const titles = await frames(page).evaluateAll((all) =>
-      all.map((each) => each.getAttribute('title') ?? ''),
-    );
-    expect(titles.some((title) => title.startsWith('A, pinned'))).toBe(true);
-    expect(titles.some((title) => title.startsWith('B, editing'))).toBe(true);
-    await expect.poll(() => shownSchemes(page)).toContain(scheme);
-    // A composition for B: side by side, at one scale.
-    const composition = await other(page, 'Composition');
-    await pick(picker(page, 'Composition'), composition);
-    await expect(bar(page)).toContainText('2 differences');
-    await expect(page.getByRole('region', { name: 'A, pinned' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'B, editing' })).toBeVisible();
-    const [a, b] = await frames(page).evaluateAll((all) =>
-      all.map((each) => each.getBoundingClientRect().width),
-    );
-    expect(Math.abs(a! - b!)).toBeLessThan(2);
-    // Readable is the 1024 width for both.
-    await page.getByRole('button', { name: 'Readable 1024' }).click();
-    await expect(frames(page).first()).toHaveCSS('width', '1024px');
-    await expect(frames(page).last()).toHaveCSS('width', '1024px');
-    expect((await axeFor(page).exclude('iframe').analyze()).violations).toEqual([]);
-    // Swap: B takes A's look.
-    const before = await checkedIn(picker(page, 'Composition'));
-    await page.getByRole('button', { name: 'Swap A and B' }).click();
-    await expect.poll(() => checkedIn(picker(page, 'Composition'))).not.toBe(before);
-    // Stop: one frame again.
-    await page.getByRole('button', { name: 'Stop comparing' }).click();
-    await expect(frames(page)).toHaveCount(1);
-    await expect(bar(page)).toHaveCount(0);
-  },
-);
-
-test(
   'Vary: Scheme is A and three schemes as four live frames of the same composition, each with its own scheme, and never a fifth frame (P0-2b)',
   { annotation: [STUDIO, DEMO] },
   async ({ page }) => {
@@ -137,7 +78,7 @@ test(
     const composition = (await compositions
       .locator('label:has(> input:checked) .studio-choice__label')
       .textContent())!.trim();
-    await page.getByRole('button', { name: 'Compare compositions' }).click();
+    await startCompare(page);
     // The bar says what every plate keeps of A, in place of A against B (M1).
     const held = bar(page).locator('.studio-compare__held');
     await expect(held).toHaveText(/^Varying the composition\. Every plate keeps A's .+ mode\.$/);
@@ -321,7 +262,9 @@ test(
     await open(page);
     const compositions = picker(page, 'Composition');
     await reveal(compositions);
-    await page.getByRole('button', { name: 'Compare compositions' }).click();
+    // The ready ones only: a composition in progress is never a plate (A2).
+    const count = (await readyIn(compositions)).length;
+    await startCompare(page);
     // No frame of its own: only the plates', four at most (round 5, P0-2b).
     expect(
       await page
@@ -330,8 +273,6 @@ test(
     ).toBe(true);
     expect(await page.locator('iframe').count()).toBeLessThanOrEqual(4);
     const plates = page.locator('.studio-plate');
-    // The ready ones only: a composition in progress is never a plate (A2).
-    const count = (await readyIn(compositions)).length;
     await expect(plates).toHaveCount(Math.min(4, count));
     await expect(page.locator('.studio-plate[data-pinned="true"]')).toHaveCount(1);
     // The 2x2 fills the stage: four plates of one size, two by two.
@@ -426,7 +367,7 @@ test(
     // Longer than Owner Studio's 50ms settle, and nothing moves.
     await page.waitForTimeout(400);
     expect(await frame.getAttribute('src')).toBe(before);
-    await expect(page.locator('.studio-split__intent')).toHaveCount(0);
+    await expect(page.locator('.studio-dock-shell__intent')).toHaveCount(0);
     expect(await checkedIn(schemes)).toBe(chosen);
     expect(page.url()).toBe(url);
     expect(await page.evaluate(() => history.length)).toBe(entries);

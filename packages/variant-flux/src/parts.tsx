@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import type { Placement, Work } from '@portfolio/schema';
+import { Fragment, type ReactNode } from 'react';
+import type { Link, Placement, Work } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark, type MarkInput } from '@portfolio/kit';
 import {
   hrefFor,
   MediaFigure,
@@ -10,6 +11,7 @@ import {
   type PlacedImage,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   formatNumber,
   hasCaseStudy,
@@ -19,6 +21,91 @@ import {
   readyMedia,
   titleLink,
 } from './model';
+
+/** Marks for Studio's click to edit, as fieldMark() and itemMark() give them: attributes in a preview render. */
+export type Marks = Readonly<Record<string, string>>;
+
+/** A field's marker, fieldMark()'s or derivedMark()'s, for an element that shows one field. */
+export type FieldMarks = ReturnType<typeof derivedMark>;
+
+/** One part of a joined line: its text, and its field. */
+export type Part = readonly [text: string | undefined, at: readonly AddressSegment[] | undefined];
+
+/**
+ * Fields joined by a separator: one string in a public render, each field in its Mark in a preview
+ * one. Blank parts are left out, as `filter(present)` does; `blanks` keeps them, as `join()` does.
+ */
+export function Fields({
+  input,
+  parts,
+  separator = ', ',
+  blanks = false,
+}: {
+  input: MarkInput;
+  parts: readonly Part[];
+  separator?: string;
+  blanks?: boolean;
+}): ReactNode {
+  const shown = parts.filter(
+    (part): part is readonly [string, readonly AddressSegment[] | undefined] =>
+      typeof part[0] === 'string' && (blanks || part[0].trim() !== ''),
+  );
+  if (!input.marks) return shown.map(([text]) => text).join(separator);
+  return shown.map(([text, at], index) => (
+    <Fragment key={index}>
+      {index > 0 ? separator : null}
+      {at ? (
+        <Mark input={input} at={at}>
+          {text}
+        </Mark>
+      ) : (
+        text
+      )}
+    </Fragment>
+  ));
+}
+
+/** A list field's items as Fields parts, each at its own index. */
+export const listParts = (
+  items: readonly (string | undefined)[] | undefined,
+  at: readonly AddressSegment[],
+): readonly Part[] => (items ?? []).map((item, index) => [item, [...at, index]]);
+
+/**
+ * An index entry's marks, outside its section's frame: the section's item on the entry, and its
+ * title's field on its words where the entry shows the title as written.
+ */
+export function entryMarks(
+  input: MarkInput,
+  section: { id: string },
+  own: boolean,
+): { readonly item: Marks; readonly text: Marks } {
+  return {
+    item: itemMark(input, 'sections', section.id),
+    text: own ? {} : fieldMark(input, 'sections', section.id, 'title'),
+  };
+}
+
+/** A sheet's word's marks: the contact section's item and title where the word is that title. */
+export function sheetMarks(
+  input: MarkInput,
+  sheet: { own: boolean; sections: readonly { id: string; kind: string }[] },
+): { readonly item: Marks; readonly text: Marks } {
+  const contact = sheet.own ? undefined : sheet.sections.find((one) => one.kind === 'contact');
+  return contact ? entryMarks(input, contact, false) : { item: {}, text: {} };
+}
+
+/** A link's marks as linkLabel() words it: its label's field where it has one, and its item. */
+export function linkMarks(
+  input: MarkInput,
+  link: Pick<Link, 'label'>,
+  at: readonly AddressSegment[],
+): Marks {
+  return {
+    ...(present(link.label) ? fieldMark(input, ...at, 'label') : {}),
+    ...itemMark(input, ...at),
+  };
+}
 
 // The small pieces every Flux component shares: its own ids, the language
 // of the words it adds, Markdown in one role, dates, outbound marks and the
@@ -151,18 +238,32 @@ export function Prose({
   input,
   role = 'body',
   className,
+  field,
 }: {
   source: string;
   input: VariantRenderInput;
   role?: string;
   className?: string;
+  /** Its field's marker, in a preview render. */
+  field?: FieldMarks;
 }) {
-  return <RichText source={source} input={input} typeRole={role} className={className} />;
+  return (
+    <RichText source={source} input={input} typeRole={role} className={className} field={field} />
+  );
 }
 
 /** Owner Markdown as a phrase, inside a heading or a sentence. */
-export function Phrase({ source, input }: { source: string; input: VariantRenderInput }) {
-  return <RichText source={source} input={input} inline />;
+export function Phrase({
+  source,
+  input,
+  field,
+}: {
+  source: string;
+  input: VariantRenderInput;
+  /** Its field's marker, in a preview render. */
+  field?: FieldMarks;
+}) {
+  return <RichText source={source} input={input} inline field={field} />;
 }
 
 /** Whether a link leaves the site, for the outbound mark. */
@@ -279,17 +380,27 @@ export function Tracks({
   input,
   fold = true,
 }: {
-  work: Pick<Work, 'tracks'>;
+  work: Pick<Work, 'tracks' | 'id'>;
   input: VariantRenderInput;
   fold?: boolean;
 }) {
-  const tracks = (work.tracks ?? []).filter((track) => present(track.title));
+  const tracks = (work.tracks ?? [])
+    .map((track, at) => ({ ...track, at }))
+    .filter((track) => present(track.title));
   if (tracks.length === 0) return null;
   const list = (
     <ol className="fx-tracks" role="list">
       {tracks.map((track, index) => (
-        <li key={`${track.title}-${index}`}>
-          <span data-type-role="body-compact">{track.title}</span>
+        <li
+          key={`${track.title}-${index}`}
+          {...itemMark(input, 'works', work.id, 'tracks', track.at)}
+        >
+          <span
+            data-type-role="body-compact"
+            {...fieldMark(input, 'works', work.id, 'tracks', track.at, 'title')}
+          >
+            {track.title}
+          </span>
           {track.durationSeconds ? (
             <span className="fx-num" data-type-role="caption">
               {lengthOf(track.durationSeconds, input.portfolio.locale)}
@@ -340,7 +451,17 @@ export function WorkLinks({ work, input }: { work: Work; input: VariantRenderInp
       {links.map((link) => {
         const href = hrefFor(link.url, input);
         return (
-          <a key={link.url} className="fx-link" href={href}>
+          <a
+            key={link.url}
+            className="fx-link"
+            href={href}
+            {...linkMarks(input, link, [
+              'works',
+              work.id,
+              'links',
+              (work.links ?? []).indexOf(link),
+            ])}
+          >
             {linkLabel(link)}
             <Out href={href} />
           </a>

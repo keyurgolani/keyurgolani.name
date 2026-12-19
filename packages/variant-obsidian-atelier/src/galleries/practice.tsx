@@ -1,4 +1,6 @@
 import { Fragment } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { After, Joined } from '../parts';
 import {
   LabeledDate,
   MaybeLink,
@@ -32,7 +34,13 @@ export function PracticeSection({
   const practice = input.portfolio.practice;
   // The entrance's thesis is its room title, on the wall.
   if (atelierModel(input).thesis?.id === section.id) {
-    return <EntranceThesis input={input} label={section.title} />;
+    return (
+      <EntranceThesis
+        input={input}
+        label={section.title}
+        labelMarks={fieldMark(input, 'sections', section.id, 'title')}
+      />
+    );
   }
   if (section.part === 'thesis') {
     // Any other thesis hangs in Practice: its title, then the statement.
@@ -41,7 +49,11 @@ export function PracticeSection({
         <SectionTitle section={section} ctx={ctx} />
         {present(practice?.thesis) ? (
           <div className="oa-statement" data-type-role="headline">
-            <RichText source={practice.thesis} input={input} />
+            <RichText
+              source={practice.thesis}
+              input={input}
+              field={fieldMark(input, 'practice', 'thesis')}
+            />
           </div>
         ) : null}
       </>
@@ -49,31 +61,65 @@ export function PracticeSection({
   }
   if (section.part === 'services') {
     // Each service is a label: its name, what it is, what it covers, and its terms.
-    const items = (practice?.services ?? []).flatMap((group) =>
-      group.items.map((item) => ({ group, item })),
+    const items = (practice?.services ?? []).flatMap((group, groupIndex) =>
+      group.items.map((item, itemIndex) => ({ group, item, groupIndex, itemIndex })),
     );
     return (
       <>
         <SectionTitle section={section} ctx={ctx} />
         <CheckLabels>
-          {items.map(({ group, item }, index) => (
-            <CheckLabel
-              key={index}
-              title={
-                <MaybeLink url={item.url} ctx={ctx}>
-                  {item.name}
-                </MaybeLink>
-              }
-              lines={[
-                present(group.name) ? group.name : undefined,
-                present(item.description) ? (
-                  <RichText key="what" source={item.description} input={input} />
-                ) : undefined,
-                item.highlights?.length ? item.highlights.join(', ') : undefined,
-                present(item.pricing) ? item.pricing : undefined,
-              ]}
-            />
-          ))}
+          {items.map(({ group, item, groupIndex, itemIndex }, index) => {
+            const at = ['practice', 'services', groupIndex, 'items', itemIndex] as const;
+            return (
+              <CheckLabel
+                key={index}
+                marks={{
+                  ...itemMark(input, 'practice', 'services', groupIndex),
+                  ...itemMark(input, ...at),
+                }}
+                titleMarks={fieldMark(input, ...at, 'name')}
+                title={
+                  <MaybeLink url={item.url} ctx={ctx}>
+                    {item.name}
+                  </MaybeLink>
+                }
+                lines={[
+                  present(group.name) ? (
+                    <Mark
+                      key="group"
+                      input={input}
+                      at={['practice', 'services', groupIndex, 'name']}
+                    >
+                      {group.name}
+                    </Mark>
+                  ) : undefined,
+                  present(item.description) ? (
+                    <RichText
+                      key="what"
+                      source={item.description}
+                      input={input}
+                      field={fieldMark(input, ...at, 'description')}
+                    />
+                  ) : undefined,
+                  item.highlights?.length ? (
+                    <Joined
+                      key="highlights"
+                      input={input}
+                      separator=", "
+                      parts={item.highlights.map(
+                        (text, line) => [text, [...at, 'highlights', line]] as const,
+                      )}
+                    />
+                  ) : undefined,
+                  present(item.pricing) ? (
+                    <Mark key="pricing" input={input} at={[...at, 'pricing']}>
+                      {item.pricing}
+                    </Mark>
+                  ) : undefined,
+                ]}
+              />
+            );
+          })}
         </CheckLabels>
       </>
     );
@@ -84,29 +130,50 @@ export function PracticeSection({
     <>
       <SectionTitle section={section} ctx={ctx} />
       <CheckLabels>
-        {groups.map((group, index) => (
-          <CheckLabel
-            key={index}
-            title={present(group.name) ? group.name : ''}
-            lines={[
-              group.items.map((item, itemIndex) => (
-                <Fragment key={itemIndex}>
-                  {itemIndex > 0 ? ', ' : null}
-                  {typeof item === 'string' ? (
-                    item
-                  ) : (
-                    <>
-                      <MaybeLink url={item.url} ctx={ctx}>
-                        {item.name}
-                      </MaybeLink>
-                      {present(item.version) ? ` ${item.version}` : null}
-                    </>
-                  )}
-                </Fragment>
-              )),
-            ]}
-          />
-        ))}
+        {groups.map((group, index) => {
+          const part = section.part === 'skills' ? 'skills' : 'tools';
+          return (
+            <CheckLabel
+              key={index}
+              marks={itemMark(input, 'practice', part, index)}
+              titleMarks={
+                present(group.name) ? fieldMark(input, 'practice', part, index, 'name') : undefined
+              }
+              title={present(group.name) ? group.name : ''}
+              lines={[
+                group.items.map((item, itemIndex) => (
+                  <Fragment key={itemIndex}>
+                    {itemIndex > 0 ? ', ' : null}
+                    {typeof item === 'string' ? (
+                      <Mark input={input} at={['practice', part, index, 'items', itemIndex]}>
+                        {item}
+                      </Mark>
+                    ) : (
+                      <Mark input={input} item={['practice', part, index, 'items', itemIndex]}>
+                        <Mark
+                          input={input}
+                          at={['practice', part, index, 'items', itemIndex, 'name']}
+                        >
+                          <MaybeLink url={item.url} ctx={ctx}>
+                            {item.name}
+                          </MaybeLink>
+                        </Mark>
+                        {present(item.version) ? (
+                          <After
+                            input={input}
+                            separator=" "
+                            text={item.version}
+                            at={['practice', part, index, 'items', itemIndex, 'version']}
+                          />
+                        ) : null}
+                      </Mark>
+                    )}
+                  </Fragment>
+                )),
+              ]}
+            />
+          );
+        })}
       </CheckLabels>
     </>
   );
@@ -124,6 +191,10 @@ export function LedeSection({ section, input, level }: SectionRendererProps<Sect
         source={summary ? firstParagraph(section.body).first : section.body}
         className="oa-prose"
         input={input}
+        // The body's first paragraph, in the About hall's lead, derived unless it's the whole body.
+        field={(!summary || firstParagraph(section.body).first === section.body
+          ? fieldMark
+          : derivedMark)(input, 'sections', section.id, 'body')}
       />
     </>
   );
@@ -140,7 +211,12 @@ export function NowSection({ section, input, level }: SectionRendererProps<Secti
           <LabeledDate label="As of" raw={section.asOf} ctx={ctx} />
         </p>
       ) : null}
-      <RichText source={section.body} className="oa-prose" input={input} />
+      <RichText
+        source={section.body}
+        className="oa-prose"
+        input={input}
+        field={fieldMark(input, 'sections', section.id, 'body')}
+      />
     </>
   );
 }
@@ -156,9 +232,16 @@ export function ShortList({
     <>
       <SectionTitle section={section} ctx={ctx} />
       <CheckLabels>
-        {section.items.filter(present).map((item, index) => (
-          <CheckLabel key={index} title={item} lines={[]} />
-        ))}
+        {section.items.map((item, index) =>
+          present(item) ? (
+            <CheckLabel
+              key={index}
+              title={item}
+              lines={[]}
+              titleMarks={fieldMark(input, 'sections', section.id, 'items', index)}
+            />
+          ) : null,
+        )}
       </CheckLabels>
     </>
   );

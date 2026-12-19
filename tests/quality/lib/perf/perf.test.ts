@@ -231,7 +231,7 @@ test('each registered target gets one representative perf cell, on its first rou
     [
       ['/studio/sign-in', 'signed-out', undefined],
       // Owner Studio lands on Appearance with no task named (OWN-3).
-      ['/studio', 'appearance', undefined],
+      ['/studio', 'look', undefined],
     ],
   );
   // Demo Studio names its Content task's state, query and all (quality/surfaces/demo-studio.ts).

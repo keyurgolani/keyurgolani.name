@@ -2,7 +2,8 @@ import type { Section } from '@portfolio/schema';
 import { sectionRenders } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { figuresBand, formatNumber, headOf, heroOf, type Part } from '../model';
-import { ownId, Paren, uiLang, Words } from '../parts';
+import { itemMark, Mark } from '@portfolio/kit';
+import { ownId, Paren, titleMarks, uiLang, Words } from '../parts';
 import { posterHeading } from '../poster';
 
 // The Index sheet (brief §5.1, component 2): a ruled table of contents,
@@ -45,6 +46,18 @@ export function IndexButton({ input }: { input: VariantRenderInput }) {
   );
 }
 
+/** The contact section's title as its part's word: its field and item where it's the title whole. */
+function PartTitle({ part, input }: { part: Part; input: VariantRenderInput }) {
+  const section = part.sections.find((one) => one.kind === 'contact');
+  if (!section || Object.keys(titleMarks(input, section).text).length === 0)
+    return <>{part.word}</>;
+  return (
+    <Mark input={input} at={['sections', section.id, 'title']} item={['sections', section.id]}>
+      {part.word}
+    </Mark>
+  );
+}
+
 export function IndexSheet({
   input,
   parts,
@@ -68,11 +81,22 @@ export function IndexSheet({
   const sheet = ownId(prefix, 'index');
   const entry = (section: Section) => {
     const head = headOf(section, input);
+    const marks = titleMarks(input, section);
+    const whole = Object.keys(marks.whole).length > 0;
     // The hero's entry takes the section's own title, as every entry does
     // (the contract's completeness), with no parenthetical beside it.
     return (
-      <li key={section.id}>
-        <a href={link(section === hero ? posterHeading(input) : `${prefix}${section.id}`)}>
+      <li
+        key={section.id}
+        // Its title, outside the section's frame: the section's item, and the title's field (on the
+        // entry where an aside follows the link, derived).
+        {...itemMark(input, 'sections', section.id)}
+        {...(whole && head.paren && section !== hero ? marks.whole : {})}
+      >
+        <a
+          href={link(section === hero ? posterHeading(input) : `${prefix}${section.id}`)}
+          {...(head.hidden ? {} : marks.text)}
+        >
           {head.hidden ? <Words lang={lang}>{head.title}</Words> : head.title}
         </a>
         {head.paren && !head.hidden && section !== hero ? (
@@ -104,7 +128,11 @@ export function IndexSheet({
             <li key={part.id} className="ss-index__row" data-part={part.id}>
               <p className="ss-index__part" data-type-role="title">
                 <a href={link(ownId(prefix, `part-${part.id}`))}>
-                  {part.own ? <Words lang={lang}>{part.word}</Words> : part.word}
+                  {part.own ? (
+                    <Words lang={lang}>{part.word}</Words>
+                  ) : (
+                    <PartTitle part={part} input={input} />
+                  )}
                 </a>
               </p>
               <ul className="ss-index__list" data-type-role="body">

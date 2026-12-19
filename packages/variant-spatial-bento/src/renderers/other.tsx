@@ -1,4 +1,5 @@
 import type { ContributionDay } from '@portfolio/schema';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import {
   formatFigure,
   githubSnapshot,
@@ -149,6 +150,7 @@ export function Github({ section, input, level }: SectionRendererProps<SectionOf
       <TileHead
         title={section.title}
         subtitle={section.subtitle}
+        of={{ input, id: section.id }}
         level={level}
         aside={
           <p className="sb-github__profile">
@@ -226,26 +228,46 @@ export function Custom({ section, input, level }: SectionRendererProps<SectionOf
   const ctx = renderContext(input, section, level);
   return (
     <>
-      <TileHead title={section.title} subtitle={section.subtitle} level={level} />
+      <TileHead
+        title={section.title}
+        subtitle={section.subtitle}
+        of={{ input, id: section.id }}
+        level={level}
+      />
       {present(section.body) ? (
-        <RichText source={section.body} input={input} className="sb-prose" />
+        <RichText
+          source={section.body}
+          input={input}
+          className="sb-prose"
+          field={fieldMark(input, 'sections', section.id, 'body')}
+        />
       ) : null}
       {section.items?.length ? (
         <ul className="sb-ruled sb-custom" role="list">
           {section.items.map((item, index) => {
             const image = placed(item.media?.[0], ctx);
+            const at = ['sections', section.id, 'items', index] as const;
             return (
-              <li key={index}>
+              <li key={index} {...itemMark(input, ...at)}>
                 {image ? (
                   <MediaFigure placed={image} ctx={ctx} sizes="(min-width: 64rem) 40vw, 100vw" />
                 ) : null}
-                <Heading level={ctx.itemLevel} className="sb-strong">
+                <Heading
+                  level={ctx.itemLevel}
+                  className="sb-strong"
+                  field={fieldMark(input, ...at, 'title')}
+                >
                   {item.title}
                 </Heading>
                 {present(item.summary) ? (
-                  <RichText source={item.summary} input={input} className="sb-quiet" />
+                  <RichText
+                    source={item.summary}
+                    input={input}
+                    className="sb-quiet"
+                    field={fieldMark(input, ...at, 'summary')}
+                  />
                 ) : null}
-                <LinkRow links={item.links} ctx={ctx} />
+                <LinkRow links={item.links} ctx={ctx} at={[...at, 'links']} />
               </li>
             );
           })}

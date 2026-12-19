@@ -1,6 +1,7 @@
 import { VisitorControlSlot } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { chromeIds, hasNotes, type HomeModel } from '../model';
+import { fieldMark } from '@portfolio/kit';
 import { Words } from '../parts';
 import { destinationHref } from './masthead';
 import { NotesButton } from './notes-button';
@@ -20,8 +21,19 @@ export function Footer({ input, model }: { input: VariantRenderInput; model: Hom
       <div className="tf-page">
         <div className="tf-foot__row">
           <div className="tf-foot__who">
-            <p className="tf-title">{footer.name}</p>
-            {note ? <p className="tf-compact">{note}</p> : null}
+            <p className="tf-title" {...fieldMark(input, 'identity', 'name')}>
+              {footer.name}
+            </p>
+            {note ? (
+              <p
+                className="tf-compact"
+                {...(footer.colophon.description !== undefined
+                  ? fieldMark(input, 'meta', 'description')
+                  : fieldMark(input, 'identity', 'tagline'))}
+              >
+                {note}
+              </p>
+            ) : null}
           </div>
           {navigation.primary.length > 0 ? (
             <nav className="tf-foot__nav" aria-label="Destinations">

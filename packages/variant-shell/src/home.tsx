@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { derivedMark, fieldMark, Mark } from '@portfolio/kit';
 import { Enhancement } from '@portfolio/kit/enhancements';
 import {
   navigationModel,
@@ -53,15 +54,35 @@ export const chromeIds = (prefix: string) => ({
 /** With no hero to lead, the page's h1 is still the thesis, the name its prefix (N5). */
 function Thesis({ input }: { input: HomePageProps['input'] }) {
   const thesis = thesisOf(input);
+  const { identity, practice } = input.portfolio;
+  // Its source's field: the thesis's first sentence (derived), the identity's tagline, or the name.
+  const [at, value] =
+    thesis.source === 'thesis'
+      ? (['thesis', practice?.thesis] as const)
+      : thesis.source === 'tagline'
+        ? (['tagline', identity.tagline] as const)
+        : (['name', identity.name] as const);
+  const root = at === 'thesis' ? 'practice' : 'identity';
   return (
     <h1 className="sh-who__h">
       {thesis.source === 'name' ? null : (
         <span className="sh-who__name">
-          {input.portfolio.identity.name}
+          <Mark input={input} at={['identity', 'name']}>
+            {identity.name}
+          </Mark>
           <span className="sh-sr">: </span>
         </span>
       )}
-      <span className="sh-who__thesis">{thesis.text}</span>
+      <span
+        className="sh-who__thesis"
+        {...(thesis.source === 'hero'
+          ? {}
+          : thesis.text === value
+            ? fieldMark(input, root, at)
+            : derivedMark(input, root, at))}
+      >
+        {thesis.text}
+      </span>
     </h1>
   );
 }

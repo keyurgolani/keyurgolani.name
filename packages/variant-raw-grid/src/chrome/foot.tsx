@@ -3,6 +3,7 @@ import { renderSection, VisitorControlSlot } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { chromeIds, type HomeModel } from '../model';
 import { foldedLast } from '../fold';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { Lines, Words } from '../parts';
 import { renderersFor } from '../renderers';
 import { inkFrame } from '../renderers/contact';
@@ -22,6 +23,8 @@ const linkable = (entry: { title?: string; href?: string }) =>
 export interface IndexColumn {
   readonly id: string;
   readonly label: string;
+  /** The label's marks, where it's a field (the case's own title). */
+  readonly marks?: Readonly<Record<string, string>>;
   readonly lang?: string;
   readonly href?: string;
   readonly entries: readonly {
@@ -102,23 +105,34 @@ export function SiteIndex({
         {columns.map((column) => (
           <li key={column.id} className="rg-index__col">
             {column.href ? (
-              <a className="rg-index__tab" href={column.href} lang={column.lang}>
+              <a className="rg-index__tab" href={column.href} lang={column.lang} {...column.marks}>
                 {column.label}
               </a>
             ) : (
-              <p className="rg-index__tab" lang={column.lang}>
+              <p className="rg-index__tab" lang={column.lang} {...column.marks}>
                 {column.label}
               </p>
             )}
             {column.entries.length > 0 ? (
               <ul role="list">
-                {column.entries.map((entry) => (
-                  <li key={entry.id}>
-                    <a href={entry.href} lang={entry.lang} dir={entry.dir}>
-                      {entry.title}
-                    </a>
-                  </li>
-                ))}
+                {column.entries.map((entry) => {
+                  // A section's entry: its title's field, where it's the title as written, and its item.
+                  const section = input.portfolio.sections.find((one) => one.id === entry.id);
+                  return (
+                    <li key={entry.id} {...(section ? itemMark(input, 'sections', entry.id) : {})}>
+                      <a
+                        href={entry.href}
+                        lang={entry.lang}
+                        dir={entry.dir}
+                        {...(section && 'title' in section && section.title === entry.title
+                          ? fieldMark(input, 'sections', entry.id, 'title')
+                          : {})}
+                      >
+                        {entry.title}
+                      </a>
+                    </li>
+                  );
+                })}
               </ul>
             ) : null}
           </li>
@@ -134,8 +148,19 @@ export function Colophon({ input, model }: { input: VariantRenderInput; model: H
   const note = footer.colophon.description ?? footer.tagline;
   return (
     <div className="rg-colophon">
-      <p className="rg-colophon__name">{footer.name}</p>
-      {note ? <p className="rg-colophon__note">{note}</p> : null}
+      <p className="rg-colophon__name" {...fieldMark(input, 'identity', 'name')}>
+        {footer.name}
+      </p>
+      {note ? (
+        <p
+          className="rg-colophon__note"
+          {...(footer.colophon.description !== undefined
+            ? fieldMark(input, 'meta', 'description')
+            : fieldMark(input, 'identity', 'tagline'))}
+        >
+          {note}
+        </p>
+      ) : null}
       <div className="rg-colophon__slot">
         <VisitorControlSlot />
       </div>

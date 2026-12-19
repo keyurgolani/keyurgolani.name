@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { Evidence, Work } from '@portfolio/schema';
 import { Enhancement } from '@portfolio/kit/enhancements';
 import {
@@ -14,6 +14,7 @@ import {
   type RenderContext,
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { Footer } from './chrome/footer';
 import { PaletteDialog } from './chrome/palette-dialog';
 import { Pane, paneTotal, type PaneGroup } from './chrome/pane';
@@ -63,14 +64,25 @@ import { CommandLine, Link, outlineFor, Range, Sr, uiLangOf, When, Words } from 
 // the works to see, and the way home; the status line is home's, in ~/work.
 
 /** The work's own links: the links it lists, then its address, each target once. */
-function linksOf(work: Work, input: VariantRenderInput): { url: string; text: string }[] {
-  const list: { url: string; text: string }[] = [];
-  const add = (url: string | undefined, text: string) => {
+function linksOf(
+  work: Work,
+  input: VariantRenderInput,
+): { url: string; text: string; marks: Readonly<Record<string, string>> }[] {
+  const list: { url: string; text: string; marks: Readonly<Record<string, string>> }[] = [];
+  const add = (url: string | undefined, text: string, marks = {}) => {
     if (!present(url)) return;
     const href = hrefFor(url, input);
-    if (!list.some((each) => sameTarget(hrefFor(each.url, input), href))) list.push({ url, text });
+    if (!list.some((each) => sameTarget(hrefFor(each.url, input), href)))
+      list.push({ url, text, marks });
   };
-  for (const link of work.links ?? []) add(link.url, link.label ?? link.platform ?? link.url);
+  (work.links ?? []).forEach((link, index) =>
+    add(link.url, link.label ?? link.platform ?? link.url, {
+      ...(link.label !== undefined
+        ? fieldMark(input, 'works', work.id, 'links', index, 'label')
+        : {}),
+      ...itemMark(input, 'works', work.id, 'links', index),
+    }),
+  );
   if (work.url) add(work.url, 'Open');
   return list;
 }
@@ -133,8 +145,20 @@ function Synopsis({
   const since = sinceOf(work);
   const links = linksOf(work, input);
   const rows: [string, ReactNode][] = [];
-  if (present(work.role)) rows.push(['role', work.role]);
-  if (present(work.organization)) rows.push(['for', work.organization]);
+  if (present(work.role))
+    rows.push([
+      'role',
+      <Mark key="r" input={input} at={['works', work.id, 'role']}>
+        {work.role}
+      </Mark>,
+    ]);
+  if (present(work.organization))
+    rows.push([
+      'for',
+      <Mark key="o" input={input} at={['works', work.id, 'organization']}>
+        {work.organization}
+      </Mark>,
+    ]);
   if (since) {
     rows.push([
       since.label,
@@ -143,16 +167,34 @@ function Synopsis({
   }
   rows.push(['medium', work.medium]);
   const tools = (work.tools ?? []).filter(present);
-  if (tools.length > 0) rows.push(['tools', tools.join(', ')]);
+  const each = (list: readonly string[] | undefined, key: string, separator: string, prefix = '') =>
+    (list ?? [])
+      .map((text, index) => ({ text, index }))
+      .filter(({ text }) => present(text))
+      .map(({ text, index }, shown) => (
+        <Fragment key={index}>
+          {shown > 0 ? separator : null}
+          {prefix}
+          <Mark input={input} at={['works', work.id, key, index]}>
+            {text}
+          </Mark>
+        </Fragment>
+      ));
+  if (tools.length > 0)
+    rows.push(['tools', input.marks ? each(work.tools, 'tools', ', ') : tools.join(', ')]);
   const tags = (work.tags ?? []).filter(present);
-  if (tags.length > 0) rows.push(['tags', tags.map((tag) => `#${tag}`).join(' ')]);
+  if (tags.length > 0)
+    rows.push([
+      'tags',
+      input.marks ? each(work.tags, 'tags', ' ', '#') : tags.map((tag) => `#${tag}`).join(' '),
+    ]);
   if (links.length > 0) {
     rows.push([
       'links',
       <ul className="sh-kv__list" key="links">
         {links.map((link) => (
           <li key={link.url}>
-            <Link url={link.url} input={input}>
+            <Link url={link.url} input={input} marks={link.marks}>
               {link.text === 'Open' ? <Words lang={ctx.uiLang}>Open</Words> : link.text}
             </Link>
           </li>
@@ -165,12 +207,18 @@ function Synopsis({
       'recognition',
       <ul className="sh-kv__list sh-kv__list--rows" key="awards">
         {awards.map((record) => (
-          <li key={record.id} lang={record.lang}>
+          <li key={record.id} lang={record.lang} {...itemMark(input, 'evidence', record.id)}>
             <a href={`#${input.ids.prefix}${record.id}`}>
               <RecordName record={record} ctx={ctx} />
             </a>
             {present(record.organization) && record.organization !== recordNameOf(record) ? (
-              <span className="sh-faint"> {record.organization}</span>
+              <span
+                className="sh-faint"
+                {...fieldMark(input, 'evidence', record.id, 'organization')}
+              >
+                {' '}
+                {record.organization}
+              </span>
             ) : null}
             {record.receivedAt !== undefined ? (
               <span className="sh-faint">
@@ -203,19 +251,42 @@ function Decisions({ work, ctx }: { work: Work; ctx: RenderContext }) {
   return (
     <ol className="sh-man__dec">
       {(work.caseStudy?.decisions ?? []).map((row, i) => (
-        <li key={i}>
+        <li key={i} {...itemMark(input, 'works', work.id, 'caseStudy', 'decisions', i)}>
           <p className="sh-man__dt">
-            <RichText source={row.decision} inline input={input} />
+            <RichText
+              source={row.decision}
+              inline
+              input={input}
+              field={fieldMark(input, 'works', work.id, 'caseStudy', 'decisions', i, 'decision')}
+            />
           </p>
           {present(row.rationale) ? (
-            <RichText source={row.rationale} input={input} className="sh-prose sh-man__dd" />
+            <RichText
+              source={row.rationale}
+              input={input}
+              className="sh-prose sh-man__dd"
+              field={fieldMark(input, 'works', work.id, 'caseStudy', 'decisions', i, 'rationale')}
+            />
           ) : null}
           {present(row.alternatives) ? (
             <div className="sh-man__alt">
               <span className="sh-faint">
                 <Words lang={ctx.uiLang}>alternatives:</Words>{' '}
               </span>
-              <RichText source={row.alternatives} inline input={input} />
+              <RichText
+                source={row.alternatives}
+                inline
+                input={input}
+                field={fieldMark(
+                  input,
+                  'works',
+                  work.id,
+                  'caseStudy',
+                  'decisions',
+                  i,
+                  'alternatives',
+                )}
+              />
             </div>
           ) : null}
         </li>
@@ -232,7 +303,12 @@ function History({ awards, ctx }: { awards: readonly Evidence[]; ctx: RenderCont
       {awards.map((record) => {
         const name = recordNameOf(record);
         return (
-          <li key={record.id} id={`${input.ids.prefix}${record.id}`} lang={record.lang}>
+          <li
+            key={record.id}
+            id={`${input.ids.prefix}${record.id}`}
+            lang={record.lang}
+            {...itemMark(input, 'evidence', record.id)}
+          >
             {record.receivedAt !== undefined ? (
               <span className="sh-fig">
                 <When raw={record.receivedAt} />{' '}
@@ -240,10 +316,20 @@ function History({ awards, ctx }: { awards: readonly Evidence[]; ctx: RenderCont
             ) : null}
             <RecordTerm record={record} ctx={ctx} />
             {present(record.organization) && record.organization !== name ? (
-              <span>, {record.organization}</span>
+              <span>
+                {', '}
+                <Mark input={input} at={['evidence', record.id, 'organization']}>
+                  {record.organization}
+                </Mark>
+              </span>
             ) : null}
             {present(record.description) ? (
-              <RichText source={record.description} input={input} className="sh-prose" />
+              <RichText
+                source={record.description}
+                input={input}
+                className="sh-prose"
+                field={fieldMark(input, 'evidence', record.id, 'description')}
+              />
             ) : null}
             <CitedLinks entry={record} input={input} named />
           </li>
@@ -281,11 +367,16 @@ function SeeAlso({
           <>
             {related.name}
             <span aria-hidden="true">({related.section})</span>
-            <Sr lang={ctx.uiLang}>: {related.title}</Sr>
+            <Sr lang={ctx.uiLang}>
+              {': '}
+              <Mark input={input} at={['works', related.id, 'title']}>
+                {related.title}
+              </Mark>
+            </Sr>
           </>
         );
         return (
-          <div key={related.id} lang={related.lang}>
+          <div key={related.id} lang={related.lang} {...itemMark(input, 'works', related.id)}>
             <dt>
               {related.href === undefined ? (
                 <b className="sh-man__ref">{ref}</b>
@@ -301,7 +392,15 @@ function SeeAlso({
             </dt>
             <dd>
               {work && present(work.summary) ? (
-                <span className="sh-dim">{plainInline(work.summary)} </span>
+                <span className="sh-dim">
+                  <Mark
+                    input={input}
+                    at={['works', work.id, 'summary']}
+                    derived={plainInline(work.summary) !== work.summary}
+                  >
+                    {plainInline(work.summary)}
+                  </Mark>{' '}
+                </span>
               ) : null}
               <span className="sh-faint">
                 <Words lang={ctx.uiLang}>Shares</Words> {related.shared.join(', ')}.
@@ -385,8 +484,19 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       </ManBlock>
     ) : null;
   };
-  const text = (source: string | undefined) =>
-    present(source) ? <RichText source={source} input={input} className="sh-prose" /> : null;
+  const text = (source: string | undefined, key: string) =>
+    present(source) ? (
+      <RichText
+        source={source}
+        input={input}
+        className="sh-prose"
+        field={
+          key === 'description'
+            ? fieldMark(input, 'works', work.id, 'description')
+            : fieldMark(input, 'works', work.id, 'caseStudy', key)
+        }
+      />
+    ) : null;
   return (
     <>
       <div className="sh-session" data-sh-session="" data-pane={controlsOf(input).pane}>
@@ -402,14 +512,23 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             {/* The manual's running head and foot: shell idiom, the title already says it. */}
             <p className="sh-man__run" aria-hidden="true">
               <span>{title}</span>
-              <span className="sh-man__mid">{name} — Portfolio</span>
+              <span className="sh-man__mid">
+                <Mark input={input} at={['identity', 'name']}>
+                  {name}
+                </Mark>
+                {' — Portfolio'}
+              </span>
               <span>{title}</span>
             </p>
             <div className="sh-man__top" data-cover={cover ? '' : undefined}>
               <div className="sh-man__lead">
                 {at('name') ? (
                   <ManBlock section={at('name')!} cwd={cwd} ctx={ctx} title={titleId}>
-                    <h1 className="sh-man__title" id={titleId}>
+                    <h1
+                      className="sh-man__title"
+                      id={titleId}
+                      {...fieldMark(input, 'works', work.id, 'title')}
+                    >
                       {work.title}
                     </h1>
                     {present(work.summary) ? (
@@ -417,6 +536,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                         source={work.summary}
                         input={input}
                         className="sh-prose sh-man__sum"
+                        field={fieldMark(input, 'works', work.id, 'summary')}
                       />
                     ) : null}
                   </ManBlock>
@@ -437,12 +557,17 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             {block(
               'description',
               <>
-                {text(work.description)}
+                {text(work.description, 'description')}
                 {highlights.length > 0 ? (
                   <ul className="sh-figs">
-                    {highlights.map((highlight, i) => (
-                      <li key={i}>{highlight}</li>
-                    ))}
+                    {(work.highlights ?? [])
+                      .map((highlight, index) => ({ highlight, index }))
+                      .filter(({ highlight }) => present(highlight))
+                      .map(({ highlight, index }, i) => (
+                        <li key={i} {...fieldMark(input, 'works', work.id, 'highlights', index)}>
+                          {highlight}
+                        </li>
+                      ))}
                   </ul>
                 ) : null}
                 {rest.length > 0 ? (
@@ -466,7 +591,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 return block(
                   'evidence',
                   <>
-                    {text(study.evidence)}
+                    {text(study.evidence, 'evidence')}
                     {cited.length > 0 ? (
                       <p className="sh-faint">
                         <Words lang={ctx.uiLang}>Cited records:</Words>{' '}
@@ -489,26 +614,44 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   </>,
                 );
               }
-              return block(part.key, text(study[part.key]));
+              return block(part.key, text(study[part.key], part.key));
             })}
             {block('history', <History awards={awards} ctx={ctx} />)}
             {block('see-also', <SeeAlso records={see.records} works={see.works} ctx={ctx} />)}
             {block(
               'authors',
               <p className="sh-prose">
-                {name}
-                {present(work.role) ? `, ${work.role}` : ''}
+                <Mark input={input} at={['identity', 'name']}>
+                  {name}
+                </Mark>
+                {present(work.role) ? (
+                  input.marks ? (
+                    <>
+                      {', '}
+                      <Mark input={input} at={['works', work.id, 'role']}>
+                        {work.role}
+                      </Mark>
+                    </>
+                  ) : (
+                    `, ${work.role}`
+                  )
+                ) : (
+                  ''
+                )}
                 {present(work.organization) ? (
                   <>
                     {' '}
-                    <Words lang={ctx.uiLang}>for</Words> {work.organization}
+                    <Words lang={ctx.uiLang}>for</Words>{' '}
+                    <Mark input={input} at={['works', work.id, 'organization']}>
+                      {work.organization}
+                    </Mark>
                   </>
                 ) : null}
                 .
               </p>,
             )}
             <p className="sh-man__run sh-man__run--foot" aria-hidden="true">
-              <span>{name}</span>
+              <span {...fieldMark(input, 'identity', 'name')}>{name}</span>
               <span className="sh-man__mid">
                 {sinceOf(work) ? <When raw={sinceOf(work)!.raw} /> : null}
               </span>
@@ -528,6 +671,8 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     href={outline.next.href}
                     lang={outline.next.lang}
                     data-sh-work={outline.next.title}
+                    {...fieldMark(input, 'works', outline.next.id, 'title')}
+                    {...itemMark(input, 'works', outline.next.id)}
                   >
                     {outline.next.title}
                   </a>

@@ -1,4 +1,6 @@
+import { fieldMark, itemMark } from '@portfolio/kit';
 import {
+  footerLinkMarks,
   footerOutline,
   hrefFor,
   present,
@@ -42,20 +44,44 @@ export function ContactBody({ input }: SectionRendererProps<SectionOf<'contact'>
     emailLink && said(emailLink.label) && emailLink.label !== footer.email?.text
       ? emailLink.label
       : undefined;
+  const emailAt = emailLink ? (input.portfolio.contact?.links ?? []).indexOf(emailLink) : -1;
   return (
     <div className="mc-channel">
-      {said(message) ? <p className="mc-channel__message">{message}</p> : null}
-      {emailLabel ? <p className="mc-channel__via">{emailLabel}</p> : null}
+      {said(message) ? (
+        <p className="mc-channel__message" {...fieldMark(input, 'contact', 'message')}>
+          {message}
+        </p>
+      ) : null}
+      {emailLabel ? (
+        <p
+          className="mc-channel__via"
+          {...itemMark(input, 'contact', 'links', emailAt)}
+          {...fieldMark(input, 'contact', 'links', emailAt, 'label')}
+        >
+          {emailLabel}
+        </p>
+      ) : null}
       {footer.email ? (
         <p className="mc-channel__address">
-          <a href={footer.email.href}>{footer.email.text}</a>
+          <a
+            href={footer.email.href}
+            {...(footer.email.text === input.portfolio.identity.email?.trim()
+              ? fieldMark(input, 'identity', 'email')
+              : {})}
+          >
+            {footer.email.text}
+          </a>
         </p>
       ) : null}
       {channels.length > 0 ? (
         <ul className="mc-chips">
           {channels.map((link) => (
             <li key={link.href}>
-              <Out href={homeward(link.href, input)} className="mc-chip">
+              <Out
+                href={homeward(link.href, input)}
+                className="mc-chip"
+                marks={footerLinkMarks(input, link)}
+              >
                 {link.text}
               </Out>
             </li>
@@ -79,7 +105,11 @@ export function CtaBody({ section, input }: SectionRendererProps<SectionOf<'cta'
   if (!said(section.description) && unique.length === 0) return null;
   return (
     <div className="mc-cta">
-      {said(section.description) ? <p className="mc-prose">{section.description}</p> : null}
+      {said(section.description) ? (
+        <p className="mc-prose" {...fieldMark(input, 'sections', section.id, 'description')}>
+          {section.description}
+        </p>
+      ) : null}
       {unique.length > 0 ? (
         <ul className="mc-actions">
           {unique.map((action, index) => (
@@ -87,6 +117,13 @@ export function CtaBody({ section, input }: SectionRendererProps<SectionOf<'cta'
               <Out
                 href={homeward(hrefFor(action.url, input), input)}
                 className={index === 0 ? 'mc-act mc-act--primary' : 'mc-act'}
+                marks={fieldMark(
+                  input,
+                  'sections',
+                  section.id,
+                  action === section.primaryAction ? 'primaryAction' : 'secondaryAction',
+                  'label',
+                )}
               >
                 {action.label}
               </Out>

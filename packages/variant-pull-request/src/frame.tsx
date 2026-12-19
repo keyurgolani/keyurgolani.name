@@ -1,3 +1,4 @@
+import { fieldMark } from '@portfolio/kit';
 import { present, type SectionFrame } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { uiLangOf, Who, Words, type Review } from './parts';
@@ -53,11 +54,19 @@ export function prFrame(
           </p>
           <div className="pr-post__body">
             {title ? (
-              <Heading className="pr-post__title" id={headId}>
+              <Heading
+                className="pr-post__title"
+                id={headId}
+                {...fieldMark(input, 'sections', section.id, 'title')}
+              >
                 {title}
               </Heading>
             ) : null}
-            {subtitle ? <p className="pr-sub">{subtitle}</p> : null}
+            {subtitle ? (
+              <p className="pr-sub" {...fieldMark(input, 'sections', section.id, 'subtitle')}>
+                {subtitle}
+              </p>
+            ) : null}
             {children}
           </div>
         </article>
@@ -79,11 +88,19 @@ export function prFrame(
         aria-labelledby={title ? headId : undefined}
       >
         {title ? (
-          <Heading className={panel === 'merge' ? 'pr-merge__h' : 'pr-sec__title'} id={headId}>
+          <Heading
+            className={panel === 'merge' ? 'pr-merge__h' : 'pr-sec__title'}
+            id={headId}
+            {...fieldMark(input, 'sections', section.id, 'title')}
+          >
             {title}
           </Heading>
         ) : null}
-        {subtitle ? <p className="pr-sub">{subtitle}</p> : null}
+        {subtitle ? (
+          <p className="pr-sub" {...fieldMark(input, 'sections', section.id, 'subtitle')}>
+            {subtitle}
+          </p>
+        ) : null}
         {children}
       </section>
     );

@@ -1,12 +1,13 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Evidence } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   anchorSection,
   DateText,
   evidenceByIds,
   footerOutline,
   hrefFor,
-  LinkText,
   MediaFigure,
   PeriodText,
   placedMedia,
@@ -23,7 +24,8 @@ import { changeIn, countsIn, type Change, type Count } from './figures';
 import { SECTIONS } from './compose';
 import { Credits } from './credits';
 import { mediumLabel } from './model';
-import { firstSentence, ownId, uiLang, Words } from './parts';
+import { firstSentence, Joined, ownId, uiLang, Words } from './parts';
+import { OwnLink } from './words';
 import { anchorOfScene } from './scene';
 import { homeScenes, recordId } from './scenes';
 
@@ -59,6 +61,8 @@ interface BoardScene {
   /** The split scene's picture. */
   readonly frame?: ReactNode;
   readonly body: ReactNode;
+  /** Its item's mark, in a preview render: a take is its decision. */
+  readonly item?: Readonly<Record<string, string>>;
 }
 
 /** The context's counts as a figure: one square a thing, the first count drawn, every count captioned. */
@@ -129,10 +133,17 @@ function ChangeFigure({ change, lang }: { change: Change; lang: 'en' | undefined
 function AwardPlate({ entry, ctx }: { entry: Evidence; ctx: RenderContext }) {
   const by = present(entry.organization) ? entry.organization : undefined;
   return (
-    <div className="hc-board__figure hc-board__plate">
+    <div
+      className="hc-board__figure hc-board__plate"
+      {...itemMark(ctx.input, 'evidence', entry.id)}
+    >
       {by || entry.receivedAt ? (
         <p data-type-role="label">
-          {by}
+          {by ? (
+            <Mark input={ctx.input} at={['evidence', entry.id, 'organization']}>
+              {by}
+            </Mark>
+          ) : null}
           {entry.receivedAt ? (
             <>
               {by ? ', ' : null}
@@ -141,10 +152,18 @@ function AwardPlate({ entry, ctx }: { entry: Evidence; ctx: RenderContext }) {
           ) : null}
         </p>
       ) : null}
-      <p className="hc-board__plate-title" data-type-role="display">
+      <p
+        className="hc-board__plate-title"
+        data-type-role="display"
+        {...(entry.title !== undefined ? fieldMark(ctx.input, 'evidence', entry.id, 'title') : {})}
+      >
         {entry.title}
       </p>
-      {present(entry.description) ? <p data-type-role="body">{entry.description}</p> : null}
+      {present(entry.description) ? (
+        <p data-type-role="body" {...fieldMark(ctx.input, 'evidence', entry.id, 'description')}>
+          {entry.description}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -183,6 +202,7 @@ function Led({
   id,
   label,
   text,
+  at,
   input,
   shown = false,
   children,
@@ -190,6 +210,8 @@ function Led({
   id: string;
   label: string;
   text: string | undefined;
+  /** The text's field, for its first sentence's mark: derived unless it's the whole. */
+  at?: readonly AddressSegment[];
   input: VariantRenderInput;
   /** A split scene shows its heading over its words; a slab's bar names it. */
   shown?: boolean;
@@ -207,10 +229,28 @@ function Led({
       </h2>
       {lead ? (
         <div className="hc-board__lead" data-type-role="headline">
-          <RichText source={lead} input={input} />
+          <RichText
+            source={lead}
+            input={input}
+            field={
+              at === undefined
+                ? undefined
+                : lead === text
+                  ? fieldMark(input, ...at)
+                  : derivedMark(input, ...at)
+            }
+          />
         </div>
       ) : null}
-      {rest ? <RichText source={rest} className="hc-board__body" input={input} /> : null}
+      {/* The rest after the first sentence: its field's, derived (the review's I5). */}
+      {rest ? (
+        <RichText
+          source={rest}
+          className="hc-board__body"
+          input={input}
+          field={at === undefined ? undefined : derivedMark(input, ...at)}
+        />
+      ) : null}
       {children}
     </>
   );
@@ -239,15 +279,57 @@ function Cited({ entry, ctx }: { entry: Evidence; ctx: RenderContext }) {
         ? entry.statement
         : undefined;
   return (
-    <li className="hc-board__cited">
+    <li className="hc-board__cited" {...itemMark(ctx.input, 'evidence', entry.id)}>
       {present(words) ? (
         <blockquote data-type-role="title">
-          <p>{words}</p>
+          <p
+            {...fieldMark(
+              ctx.input,
+              'evidence',
+              entry.id,
+              entry.type === 'press' ? 'excerpt' : 'statement',
+            )}
+          >
+            {words}
+          </p>
         </blockquote>
       ) : null}
       <p data-type-role="label">
-        {present(entry.title) ? <strong>{entry.title}</strong> : null}
-        {present(by) ? `, ${by}` : null}
+        {present(entry.title) ? (
+          <strong {...fieldMark(ctx.input, 'evidence', entry.id, 'title')}>{entry.title}</strong>
+        ) : null}
+        {present(by) ? (
+          ctx.input.marks ? (
+            <>
+              {', '}
+              <Joined
+                input={ctx.input}
+                parts={
+                  entry.type === 'testimonial'
+                    ? [
+                        [entry.source?.name, ['evidence', entry.id, 'source', 'name']],
+                        [
+                          entry.source?.organization,
+                          ['evidence', entry.id, 'source', 'organization'],
+                        ],
+                      ]
+                    : [
+                        [
+                          by,
+                          [
+                            'evidence',
+                            entry.id,
+                            entry.type === 'press' ? 'publication' : 'organization',
+                          ],
+                        ],
+                      ]
+                }
+              />
+            </>
+          ) : (
+            `, ${by}`
+          )
+        ) : null}
         {when ? (
           <>
             {', '}
@@ -329,7 +411,17 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
     facts.push({
       label: 'Role',
       id: anchorOf('role'),
-      value: present(study.role) ? <RichText source={study.role} input={input} /> : work.role,
+      value: present(study.role) ? (
+        <RichText
+          source={study.role}
+          input={input}
+          field={fieldMark(input, 'works', work.id, 'caseStudy', 'role')}
+        />
+      ) : (
+        <Mark input={input} at={['works', work.id, 'role']}>
+          {work.role}
+        </Mark>
+      ),
     });
   }
   if (work.period)
@@ -343,7 +435,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           {medium && work.tools?.length ? ', ' : null}
           {work.tools?.length ? (
             <>
-              <Words lang={lang}>in</Words> {work.tools.join(', ')}
+              <Words lang={lang}>in</Words>{' '}
+              <Joined
+                input={input}
+                blanks
+                parts={work.tools.map((tool, index) => [tool, ['works', work.id, 'tools', index]])}
+              />
             </>
           ) : null}
         </>
@@ -357,14 +454,26 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
     facts.push({
       label: 'Context',
       id: anchorOf('context'),
-      value: <RichText source={study.context} input={input} />,
+      value: (
+        <RichText
+          source={study.context}
+          input={input}
+          field={fieldMark(input, 'works', work.id, 'caseStudy', 'context')}
+        />
+      ),
     });
   }
   if (present(study.constraints)) {
     facts.push({
       label: 'Constraints',
       id: anchorOf('constraints'),
-      value: <RichText source={study.constraints} input={input} />,
+      value: (
+        <RichText
+          source={study.constraints}
+          input={input}
+          field={fieldMark(input, 'works', work.id, 'caseStudy', 'constraints')}
+        />
+      ),
     });
   }
   // The work's own address leads, named in the composition's words, unless a link already points there.
@@ -382,7 +491,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             </a>
           ) : null}
           {own.map((link, index) => (
-            <LinkText key={index} link={link} ctx={ctx} />
+            <OwnLink key={index} link={link} ctx={ctx} at={['works', work.id, 'links', index]} />
           ))}
         </span>
       ),
@@ -398,7 +507,15 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       label: STOPS.challenge,
       layout: 'slab',
       matte: false,
-      body: <Led id={id} label={STOPS.challenge} text={study.challenge} input={input} />,
+      body: (
+        <Led
+          id={id}
+          label={STOPS.challenge}
+          text={study.challenge}
+          at={['works', work.id, 'caseStudy', 'challenge']}
+          input={input}
+        />
+      ),
     });
   }
   if (drawsContext) {
@@ -412,7 +529,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       frame: <CountFigure counts={counts} lang={lang} />,
       body: (
         <Led id={id} label={STOPS.context} text={undefined} input={input} shown>
-          <RichText source={study.context!} className="hc-board__body" input={input} />
+          <RichText
+            source={study.context!}
+            className="hc-board__body"
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'caseStudy', 'context')}
+          />
         </Led>
       ),
     });
@@ -421,14 +543,16 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
     const first = anchorOf('decisions');
     const id = index === 0 ? first : `${first}-${index + 1}`;
     const label = STOPS.decision(index + 1);
+    const at = ['works', work.id, 'caseStudy', 'decisions', index] as const;
     scenes.push({
       key: `decision-${index}`,
       id,
       label,
       layout: 'take',
       matte: true,
+      item: itemMark(input, ...at),
       body: (
-        <Led id={id} label={label} text={decision.decision} input={input}>
+        <Led id={id} label={label} text={decision.decision} at={[...at, 'decision']} input={input}>
           {present(decision.rationale) || present(decision.alternatives) ? (
             <dl className="hc-board__why">
               {present(decision.rationale) ? (
@@ -437,7 +561,11 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     <Words lang={lang}>Why</Words>
                   </dt>
                   <dd>
-                    <RichText source={decision.rationale} input={input} />
+                    <RichText
+                      source={decision.rationale}
+                      input={input}
+                      field={fieldMark(input, ...at, 'rationale')}
+                    />
                   </dd>
                 </div>
               ) : null}
@@ -447,7 +575,11 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     <Words lang={lang}>Instead of</Words>
                   </dt>
                   <dd>
-                    <RichText source={decision.alternatives} input={input} />
+                    <RichText
+                      source={decision.alternatives}
+                      input={input}
+                      field={fieldMark(input, ...at, 'alternatives')}
+                    />
                   </dd>
                 </div>
               ) : null}
@@ -479,12 +611,23 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       body: award ? (
         <Led id={id} label={STOPS.evidence} text={undefined} input={input} shown>
           {present(study.evidence) ? (
-            <RichText source={study.evidence} className="hc-board__body" input={input} />
+            <RichText
+              source={study.evidence}
+              className="hc-board__body"
+              input={input}
+              field={fieldMark(input, 'works', work.id, 'caseStudy', 'evidence')}
+            />
           ) : null}
           {citations}
         </Led>
       ) : (
-        <Led id={id} label={STOPS.evidence} text={study.evidence} input={input}>
+        <Led
+          id={id}
+          label={STOPS.evidence}
+          text={study.evidence}
+          at={['works', work.id, 'caseStudy', 'evidence']}
+          input={input}
+        >
           {citations}
         </Led>
       ),
@@ -502,10 +645,21 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       frame: change ? <ChangeFigure change={change} lang={lang} /> : undefined,
       body: change ? (
         <Led id={id} label={STOPS.outcomes} text={undefined} input={input} shown>
-          <RichText source={study.outcomes} className="hc-board__body" input={input} />
+          <RichText
+            source={study.outcomes}
+            className="hc-board__body"
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'caseStudy', 'outcomes')}
+          />
         </Led>
       ) : (
-        <Led id={id} label={STOPS.outcomes} text={study.outcomes} input={input} />
+        <Led
+          id={id}
+          label={STOPS.outcomes}
+          text={study.outcomes}
+          at={['works', work.id, 'caseStudy', 'outcomes']}
+          input={input}
+        />
       ),
     });
   }
@@ -517,7 +671,15 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       label: STOPS.reflection,
       layout: 'slab',
       matte: false,
-      body: <Led id={id} label={STOPS.reflection} text={study.reflection} input={input} />,
+      body: (
+        <Led
+          id={id}
+          label={STOPS.reflection}
+          text={study.reflection}
+          at={['works', work.id, 'caseStudy', 'reflection']}
+          input={input}
+        />
+      ),
     });
   }
 
@@ -539,6 +701,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         title: outline.next.title,
         lang: outline.next.lang,
         label: 'The next case study',
+        id: outline.next.id,
       };
     const order = film.flatMap((scene) =>
       scene.kind === 'reel' && scene.section.kind === 'works'
@@ -555,6 +718,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       title: found.title,
       lang: found.lang,
       label: `The next work, in scene ${after.scene.number}`,
+      id: found.id,
     };
   })();
   return (
@@ -564,7 +728,11 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       </a>
       <header className="hc-chrome">
         <a className="hc-chrome__name" href={outline.home}>
-          <span className="hc-chrome__title" data-type-role="body">
+          <span
+            className="hc-chrome__title"
+            data-type-role="body"
+            {...fieldMark(input, 'identity', 'name')}
+          >
             {portfolio.identity.name}
           </span>
           <span className="hc-chrome__running" data-type-role="body">
@@ -611,11 +779,20 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     ) : null}
                   </p>
                 ) : null}
-                <h1 id={`${slateId}-title`} className="hc-board__title" data-type-role="display">
+                <h1
+                  id={`${slateId}-title`}
+                  className="hc-board__title"
+                  data-type-role="display"
+                  {...fieldMark(input, 'works', work.id, 'title')}
+                >
                   {work.title}
                 </h1>
                 {present(work.summary) ? (
-                  <p className="hc-board__summary" data-type-role="title">
+                  <p
+                    className="hc-board__summary"
+                    data-type-role="title"
+                    {...fieldMark(input, 'works', work.id, 'summary')}
+                  >
                     {work.summary}
                   </p>
                 ) : null}
@@ -692,6 +869,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     data-layout={scene.layout}
                     data-matte={scene.matte ? '' : undefined}
                     aria-labelledby={`${scene.id}-heading`}
+                    {...scene.item}
                   >
                     {bar}
                     <div className="hc-pic hc-board__pic">{scene.body}</div>
@@ -709,11 +887,16 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         </article>
         <nav className="hc-board__end" aria-label="After this case study">
           {nextWork ? (
-            <p className="hc-board__next">
+            <p className="hc-board__next" {...itemMark(input, 'works', nextWork.id)}>
               <span data-type-role="label">
                 <Words lang={lang}>{nextWork.label}</Words>
               </span>
-              <a href={nextWork.href} lang={nextWork.lang} data-type-role="headline">
+              <a
+                href={nextWork.href}
+                lang={nextWork.lang}
+                data-type-role="headline"
+                {...fieldMark(input, 'works', nextWork.id, 'title')}
+              >
                 {nextWork.title}
               </a>
             </p>
@@ -726,7 +909,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         </nav>
         <BoardMap marks={marks} lang={lang} label={`The case study's ${total} scenes`} />
       </main>
-      <Credits id={creditsId} footer={footer} locale={portfolio.locale} />
+      <Credits id={creditsId} footer={footer} locale={portfolio.locale} input={input} />
     </div>
   );
 }

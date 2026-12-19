@@ -7,6 +7,7 @@ import { servedPage } from '~/server/page-guard';
 import { previewAppearanceOptions } from '~/server/preview-options';
 import { signInLocation } from '~/server/return-to';
 import { appearanceCatalog } from '~/server/studio-appearance';
+import { contentShape } from '~/server/content-shape';
 import { studioPolicy } from '~/server/studio-policy';
 import { requireDemoPage, requireOwnerPage } from '~/server/studio-guard';
 import { StudioLoadBoundary } from '../_components/load/load-boundary';
@@ -66,6 +67,7 @@ async function Studio() {
         csrfToken={csrfToken}
         policy={policy}
         appearance={appearanceCatalog()}
+        content={contentShape()}
         preview={preview}
         pendingDiscard={await pendingDiscard()}
       />

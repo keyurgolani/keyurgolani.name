@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { fieldMark, itemMark, Mark, MarkedList } from '@portfolio/kit';
 import type { Work } from '@portfolio/schema';
 import { Disclosure, Surface } from '@portfolio/appearance/primitives';
 import {
@@ -46,10 +47,18 @@ const pageOf = (work: Work, input: VariantRenderInput) =>
 /** The work's title, a link to its page, else its own address. */
 function WorkTitle({ work, ctx }: { work: Work; ctx: RenderContext }) {
   const page = pageOf(work, ctx.input);
-  if (page) return <a href={page}>{work.title}</a>;
+  if (page) {
+    return (
+      <a href={page} {...fieldMark(ctx.input, 'works', work.id, 'title')}>
+        {work.title}
+      </a>
+    );
+  }
   return (
     <MaybeLink url={work.url} ctx={ctx}>
-      {work.title}
+      <Mark input={ctx.input} at={['works', work.id, 'title']}>
+        {work.title}
+      </Mark>
     </MaybeLink>
   );
 }
@@ -62,25 +71,69 @@ function WorkDate({ work, ctx }: { work: Work; ctx: RenderContext }): ReactNode 
   return null;
 }
 
-/** The short facts about a work, comma-joined. */
-function workFacts(work: Work, ctx: RenderContext): ReactNode[] {
-  return [
-    work.number !== undefined ? (
-      <>
-        <Words input={ctx.input}>No.</Words> {formatFigure(work.number, ctx)}
-      </>
-    ) : null,
-    work.publication,
-    work.role,
-    work.organization,
-    work.artist,
-    work.series,
-    work.label,
-    work.readingTimeMinutes !== undefined ? formatMinutes(work.readingTimeMinutes, ctx) : null,
-    work.durationMinutes !== undefined ? formatMinutes(work.durationMinutes, ctx) : null,
-    work.guests?.length ? formatNames(work.guests, ctx) : null,
-  ].filter((part) => part !== null && part !== undefined && part !== '');
+/** One of a work's short facts: what it says, and the value it says, which a sheet compares. */
+interface Fact {
+  readonly value: unknown;
+  readonly node: ReactNode;
 }
+
+/** The short facts about a work, comma-joined, each field's in its Mark. */
+function workFacts(work: Work, ctx: RenderContext): Fact[] {
+  const { input } = ctx;
+  const own = (key: 'publication' | 'role' | 'organization' | 'artist' | 'series' | 'label') => {
+    const value = work[key];
+    return {
+      value,
+      node: (
+        <Mark input={input} at={['works', work.id, key]}>
+          {value}
+        </Mark>
+      ),
+    };
+  };
+  const plain = (value: ReactNode) => ({ value, node: value });
+  const guests = work.guests?.length ? formatNames(work.guests, ctx) : null;
+  const facts: (Fact | null)[] = [
+    work.number !== undefined
+      ? plain(
+          <>
+            <Words input={ctx.input}>No.</Words> {formatFigure(work.number, ctx)}
+          </>,
+        )
+      : null,
+    own('publication'),
+    own('role'),
+    own('organization'),
+    own('artist'),
+    own('series'),
+    own('label'),
+    work.readingTimeMinutes !== undefined
+      ? plain(formatMinutes(work.readingTimeMinutes, ctx))
+      : null,
+    work.durationMinutes !== undefined ? plain(formatMinutes(work.durationMinutes, ctx)) : null,
+    guests === null || guests === ''
+      ? plain(guests)
+      : {
+          value: guests,
+          node: (
+            <MarkedList
+              input={input}
+              ctx={ctx}
+              names={(work.guests ?? []).map((text, index) => ({
+                text,
+                at: ['works', work.id, 'guests', index],
+              }))}
+            />
+          ),
+        },
+  ];
+  return facts.filter(
+    (fact): fact is Fact =>
+      fact !== null && fact.value !== null && fact.value !== undefined && fact.value !== '',
+  );
+}
+
+const nodes = (facts: readonly Fact[]) => facts.map(({ node }) => node);
 
 /** Whether the work has a link to show: its links, its audio, or its video. */
 const hasLinks = (work: Work) =>
@@ -88,20 +141,25 @@ const hasLinks = (work: Work) =>
 
 /** The work's links, its audio and video among them, in a line. */
 function WorkLinks({ work, ctx }: { work: Work; ctx: RenderContext }) {
+  const { input } = ctx;
   const links = [
-    ...(work.links ?? []).map((link) => ({
+    ...(work.links ?? []).map((link, index) => ({
       url: link.url,
       text: [link.label, link.platform].find(present) ?? link.url,
+      item: itemMark(input, 'works', work.id, 'links', index),
+      field: present(link.label) ? fieldMark(input, 'works', work.id, 'links', index, 'label') : {},
     })),
-    ...(work.audioUrl ? [{ url: work.audioUrl, text: 'Listen' }] : []),
-    ...(work.videoUrl ? [{ url: work.videoUrl, text: 'Watch' }] : []),
+    ...(work.audioUrl ? [{ url: work.audioUrl, text: 'Listen', item: {}, field: {} }] : []),
+    ...(work.videoUrl ? [{ url: work.videoUrl, text: 'Watch', item: {}, field: {} }] : []),
   ];
   if (links.length === 0) return null;
   return (
     <ul className="ee-links" role="list">
       {links.map((link, index) => (
-        <li key={index}>
-          <a href={hrefFor(link.url, ctx.input)}>{link.text}</a>
+        <li key={index} {...link.item}>
+          <a href={hrefFor(link.url, input)} {...link.field}>
+            {link.text}
+          </a>
         </li>
       ))}
     </ul>
@@ -127,10 +185,25 @@ function Plate({
   const facts = workFacts(work, ctx);
   const sheet = plateSheet(work, ctx);
   // The work's evidence, as Pl. 1's notes are: up to three lines, its highlights first.
-  const lines = (work.highlights?.filter(present) ?? [])
+  const lines = (work.highlights ?? [])
+    .map((text, index) => ({
+      text,
+      mark: fieldMark(input, 'works', work.id, 'highlights', index),
+    }))
+    .filter(({ text }) => present(text))
     .concat(
       evidenceByIds(work.evidence, input).flatMap((entry) =>
-        present(entry.title) ? [entry.title] : [],
+        present(entry.title)
+          ? [
+              {
+                text: entry.title,
+                mark: {
+                  ...fieldMark(input, 'evidence', entry.id, 'title'),
+                  ...itemMark(input, 'evidence', entry.id),
+                },
+              },
+            ]
+          : [],
       ),
     )
     .slice(0, 3);
@@ -141,6 +214,7 @@ function Plate({
       aria-labelledby={titleId}
       lang={work.lang}
       data-work-id={work.id}
+      {...itemMark(input, 'works', work.id)}
     >
       {/* The plate's picture on its mat, the language's Surface, as Pl. 1's is. */}
       {cover ? (
@@ -155,7 +229,11 @@ function Plate({
       ) : null}
       {kind === 'quote' ? (
         <blockquote className="ee-plate__excerpt" data-type-role="headline">
-          <RichText source={work.excerpt!} input={input} />
+          <RichText
+            source={work.excerpt!}
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'excerpt')}
+          />
         </blockquote>
       ) : null}
       <div className="ee-plate__text">
@@ -176,6 +254,7 @@ function Plate({
             source={work.summary}
             className={kind === 'text' ? 'ee-plate__dek' : 'ee-plate__summary'}
             input={input}
+            field={fieldMark(input, 'works', work.id, 'summary')}
           />
         ) : null}
       </div>
@@ -189,12 +268,14 @@ function Plate({
           {sheet.length > 0 ? (
             <Facts facts={sheet} className="ee-plate__facts" />
           ) : facts.length > 0 || workDateShown(work) ? (
-            <p>{joined([...facts, <WorkDate key="date" work={work} ctx={ctx} />])}</p>
+            <p>{joined([...nodes(facts), <WorkDate key="date" work={work} ctx={ctx} />])}</p>
           ) : null}
           {lines.length > 0 ? (
             <ul className="ee-ruled ee-plate__lines" role="list">
               {lines.map((line, index) => (
-                <li key={index}>{line}</li>
+                <li key={index} {...line.mark}>
+                  {line.text}
+                </li>
               ))}
             </ul>
           ) : null}
@@ -214,16 +295,31 @@ function plateSheet(work: Work, ctx: RenderContext): [ReactNode, ReactNode][] {
   const { input } = ctx;
   const term = (text: string) => <Words input={input}>{text}</Words>;
   const sheet: [ReactNode, ReactNode][] = [];
-  if (present(work.role)) sheet.push([term('Role'), work.role]);
+  const own = (key: 'role' | 'organization') => (
+    <Mark input={input} at={['works', work.id, key]}>
+      {work[key]}
+    </Mark>
+  );
+  if (present(work.role)) sheet.push([term('Role'), own('role')]);
   if (workDateShown(work)) {
     sheet.push([term('When'), <WorkDate key="when" work={work} ctx={ctx} />]);
   }
-  if (present(work.organization)) sheet.push([term('With'), work.organization]);
-  if (work.tools?.length) sheet.push([term('Made with'), formatNames(work.tools, ctx)]);
+  if (present(work.organization)) sheet.push([term('With'), own('organization')]);
+  if (work.tools?.length) {
+    sheet.push([
+      term('Made with'),
+      <MarkedList
+        key="tools"
+        input={input}
+        ctx={ctx}
+        names={work.tools.map((text, index) => ({ text, at: ['works', work.id, 'tools', index] }))}
+      />,
+    ]);
+  }
   const rest = workFacts(work, ctx).filter(
-    (part) => part !== work.role && part !== work.organization,
+    ({ value }) => value !== work.role && value !== work.organization,
   );
-  if (rest.length > 0) sheet.push([term('Also'), joined(rest)]);
+  if (rest.length > 0) sheet.push([term('Also'), joined(nodes(rest))]);
   return sheet.length >= 2 ? sheet : [];
 }
 
@@ -266,7 +362,7 @@ function WorkRow({
       sub={
         facts.length > 0 || (work.links?.length ?? 0) > 0 ? (
           <>
-            {facts.length > 0 ? <span>{joined(facts)}</span> : null}
+            {facts.length > 0 ? <span>{joined(nodes(facts))}</span> : null}
             <WorkLinks work={work} ctx={ctx} />
           </>
         ) : undefined
@@ -274,13 +370,21 @@ function WorkRow({
       note={
         present(work.excerpt) ? (
           <blockquote className="ee-row__quote">
-            <RichText source={work.excerpt} input={input} />
+            <RichText
+              source={work.excerpt}
+              input={input}
+              field={fieldMark(input, 'works', work.id, 'excerpt')}
+            />
           </blockquote>
         ) : present(work.summary) ? (
-          <RichText source={work.summary} input={input} />
+          <RichText
+            source={work.summary}
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'summary')}
+          />
         ) : undefined
       }
-      attributes={{ 'data-work-id': work.id }}
+      attributes={{ 'data-work-id': work.id, ...itemMark(input, 'works', work.id) }}
     />
   );
 }
@@ -311,7 +415,13 @@ function WorkFigureBody({
   const total = tracks.reduce((sum, track) => sum + (track.durationSeconds ?? 0), 0);
   const headingLevel: HeadingLevel = ctx.itemLevel;
   return (
-    <li id={anchor} className={`ee-fig ee-fig--${kind}`} lang={work.lang} data-work-id={work.id}>
+    <li
+      id={anchor}
+      className={`ee-fig ee-fig--${kind}`}
+      lang={work.lang}
+      data-work-id={work.id}
+      {...itemMark(input, 'works', work.id)}
+    >
       <figure className="ee-fig__figure">
         {kind === 'gallery' ? (
           <div className={`ee-gallery ee-gallery--${Math.min(images.length, 3)}`}>
@@ -334,11 +444,13 @@ function WorkFigureBody({
               </caption>
               <tbody>
                 {tracks.map((track, index) => (
-                  <tr key={index}>
+                  <tr key={index} {...itemMark(input, 'works', work.id, 'tracks', index)}>
                     <td className="ee-table__n">{formatFigure(index + 1, ctx)}</td>
                     <td>
                       <MaybeLink url={track.url} ctx={ctx}>
-                        {track.title}
+                        <Mark input={input} at={['works', work.id, 'tracks', index, 'title']}>
+                          {track.title}
+                        </Mark>
                       </MaybeLink>
                     </td>
                     <td className="ee-table__end">
@@ -374,9 +486,20 @@ function WorkFigureBody({
               number !== undefined ? <Words input={input}>{`Fig. ${number}`}</Words> : undefined
             }
           >
-            {present(work.summary) ? <RichText source={work.summary} input={input} /> : null}
+            {present(work.summary) ? (
+              <RichText
+                source={work.summary}
+                input={input}
+                field={fieldMark(input, 'works', work.id, 'summary')}
+              />
+            ) : null}
             {workFacts(work, ctx).length > 0 || workDateShown(work) ? (
-              <p>{joined([...workFacts(work, ctx), <WorkDate key="d" work={work} ctx={ctx} />])}</p>
+              <p>
+                {joined([
+                  ...nodes(workFacts(work, ctx)),
+                  <WorkDate key="d" work={work} ctx={ctx} />,
+                ])}
+              </p>
             ) : null}
             <WorkLinks work={work} ctx={ctx} />
           </Caption>
@@ -406,7 +529,11 @@ function Archive({
       ? `${input.ids.prefix}${work.id}`
       : undefined;
   };
-  const titles = works.slice(0, 3).map(({ title }) => title);
+  const titles = works.slice(0, 3).map((work) => ({
+    text: work.title,
+    at: ['works', work.id, 'title'] as const,
+    item: ['works', work.id] as const,
+  }));
   const count = works.length === 1 ? '1 older work' : `${works.length} older works`;
   return (
     <Disclosure
@@ -418,7 +545,9 @@ function Archive({
           <span className="ee-archive__title">
             <Words input={input}>{`The archive, ${count}`}</Words>
           </span>{' '}
-          <span className="ee-archive__count">{formatNames(titles, ctx)}</span>
+          <span className="ee-archive__count">
+            <MarkedList input={input} ctx={ctx} names={titles} />
+          </span>
         </span>
       }
     >

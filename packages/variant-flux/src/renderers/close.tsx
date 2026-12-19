@@ -1,9 +1,10 @@
 import type { Link, Section } from '@portfolio/schema';
 import { footerOutline, hrefFor, type SectionRendererProps } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { openingHeading } from '../hero';
-import { contactLinks, linkLabel, moreActions, present } from '../model';
-import { Address, ownId, Out, Phrase, uiLang, Words } from '../parts';
+import { contactLinks, heroOf, linkLabel, moreActions, present, squash } from '../model';
+import { Address, linkMarks, ownId, Out, Phrase, uiLang, Words } from '../parts';
 
 // The close (brief §5.10, contact; FX-M4 under R10-8; FX-S46, FX-S53).
 // The email at display size is the primary contact, a real mailto link.
@@ -26,7 +27,7 @@ export function ContactRenderer({ input }: SectionRendererProps<Of<'contact'>>) 
       {email ? (
         <div className="fx-close__mail">
           <p className="fx-close__address" data-type-role="display">
-            <a href={`mailto:${email}`}>
+            <a href={`mailto:${email}`} {...fieldMark(input, 'identity', 'email')}>
               <Address email={email} />
             </a>
           </p>
@@ -52,7 +53,11 @@ export function ContactRenderer({ input }: SectionRendererProps<Of<'contact'>>) 
         </div>
       ) : null}
       {present(contact?.message) ? (
-        <p className="fx-close__note" data-type-role="body">
+        <p
+          className="fx-close__note"
+          data-type-role="body"
+          {...fieldMark(input, 'contact', 'message')}
+        >
           {contact.message}
         </p>
       ) : null}
@@ -67,13 +72,39 @@ function Links({ input, links }: { input: VariantRenderInput; links: readonly Li
   const listed = new Set(actions.map((action) => action.url));
   const rest = links.filter((link) => !listed.has(link.url));
   if (actions.length === 0 && rest.length === 0) return null;
+  const hero = heroOf(input);
+  // A hero call to action's place in its list, outside the hero's frame: the hero's item too.
+  const ctaAt = (action: { label: string; url: string }) =>
+    (hero?.ctas ?? []).findIndex(
+      (one) => present(one.label) && squash(one.label) === action.label && one.url === action.url,
+    );
+  // Where a contact link is written: the contact record's, else the portfolio's.
+  const { contact } = input.portfolio;
+  const linkAt = (link: Link) => {
+    const own = (contact?.links ?? []).indexOf(link);
+    return own >= 0
+      ? (['contact', 'links', own] as const)
+      : (['links', input.portfolio.links.indexOf(link)] as const);
+  };
   return (
     <ul className="fx-close__links" role="list" data-type-role="label">
       {actions.map((action) => {
         const href = hrefFor(action.url, input);
+        const at = ctaAt(action);
         return (
-          <li key={`cta-${action.url}`}>
-            <a href={href}>
+          <li
+            key={`cta-${action.url}`}
+            {...(hero && at >= 0 ? itemMark(input, 'sections', hero.id) : {})}
+          >
+            <a
+              href={href}
+              {...(hero && at >= 0
+                ? {
+                    ...itemMark(input, 'sections', hero.id, 'ctas', at),
+                    ...fieldMark(input, 'sections', hero.id, 'ctas', at, 'label'),
+                  }
+                : {})}
+            >
               {action.label}
               <Out href={href} />
             </a>
@@ -84,7 +115,7 @@ function Links({ input, links }: { input: VariantRenderInput; links: readonly Li
         const href = hrefFor(link.url, input);
         return (
           <li key={link.url}>
-            <a href={href}>
+            <a href={href} {...linkMarks(input, link, linkAt(link))}>
               {linkLabel(link)}
               <Out href={href} />
             </a>
@@ -99,7 +130,11 @@ export function CtaRenderer({ section, input }: SectionRendererProps<Of<'cta'>>)
   return (
     <div className="fx-offer__body">
       {present(section.description) ? (
-        <p className="fx-offer__text" data-type-role="body">
+        <p
+          className="fx-offer__text"
+          data-type-role="body"
+          {...fieldMark(input, 'sections', section.id, 'description')}
+        >
           {section.description}
         </p>
       ) : null}
@@ -110,6 +145,7 @@ export function CtaRenderer({ section, input }: SectionRendererProps<Of<'cta'>>)
               className="fx-btn"
               href={hrefFor(section.primaryAction.url, input)}
               data-type-role="label"
+              {...fieldMark(input, 'sections', section.id, 'primaryAction', 'label')}
             >
               {section.primaryAction.label}
               <Out href={section.primaryAction.url} />
@@ -120,6 +156,7 @@ export function CtaRenderer({ section, input }: SectionRendererProps<Of<'cta'>>)
               className="fx-link"
               href={hrefFor(section.secondaryAction.url, input)}
               data-type-role="label"
+              {...fieldMark(input, 'sections', section.id, 'secondaryAction', 'label')}
             >
               {section.secondaryAction.label}
               <Out href={section.secondaryAction.url} />
@@ -144,26 +181,41 @@ export function Footer({ input }: { input: VariantRenderInput }) {
   const top = home ? `#${openingHeading(input)}` : routeHref(input, { route: 'home' });
   const back = home ? top : `#${input.ids.main}`;
   const { identity } = input.portfolio;
-  const who = [identity.pronouns, identity.location].filter(present).map((part) => part.trim());
+  const who = (
+    [
+      [identity.pronouns, 'pronouns'],
+      [identity.location, 'location'],
+    ] as const
+  )
+    .filter((part): part is readonly [string, 'pronouns' | 'location'] => present(part[0]))
+    .map(([part, key]) => [part.trim(), key] as const);
   return (
     <footer className="fx-foot">
       <p className="fx-foot__name" data-type-role="display">
-        <a href={top}>{outline.name}</a>
+        <a href={top} {...fieldMark(input, 'identity', 'name')}>
+          {outline.name}
+        </a>
       </p>
       {/* Who and where, as the owner wrote them: their pronouns and where they are. */}
       {who.length > 0 ? (
         <p className="fx-foot__who" data-type-role="body-compact">
-          {who.map((part, index) => (
+          {who.map(([part, key], index) => (
             <span key={part}>
               {index > 0 ? ' · ' : null}
-              {part}
+              <Mark input={input} at={['identity', key]}>
+                {part}
+              </Mark>
             </span>
           ))}
         </p>
       ) : null}
       {present(outline.tagline) ? (
         <p className="fx-foot__line" data-type-role="body-compact">
-          <Phrase source={outline.tagline} input={input} />
+          <Phrase
+            source={outline.tagline}
+            input={input}
+            field={fieldMark(input, 'identity', 'tagline')}
+          />
         </p>
       ) : null}
       {/* With no contact section, the footer is the way to get in touch: the email and the links. */}
@@ -171,7 +223,7 @@ export function Footer({ input }: { input: VariantRenderInput }) {
         <>
           {email ? (
             <p className="fx-foot__mail" data-type-role="body">
-              <a href={`mailto:${email}`}>
+              <a href={`mailto:${email}`} {...fieldMark(input, 'identity', 'email')}>
                 <Address email={email} />
               </a>
             </p>
@@ -180,7 +232,18 @@ export function Footer({ input }: { input: VariantRenderInput }) {
         </>
       )}
       <p className="fx-foot__meta" data-type-role="caption">
-        <span className="fx-num">{`© ${outline.year} ${outline.name}`}</span>
+        <span className="fx-num">
+          {input.marks ? (
+            <>
+              {`© ${outline.year} `}
+              <Mark input={input} at={['identity', 'name']}>
+                {outline.name}
+              </Mark>
+            </>
+          ) : (
+            `© ${outline.year} ${outline.name}`
+          )}
+        </span>
         <a href={back}>
           <Words lang={lang}>Back to the top</Words>
         </a>

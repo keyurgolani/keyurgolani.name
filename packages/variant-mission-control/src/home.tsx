@@ -1,3 +1,5 @@
+import { fieldMark, itemMark } from '@portfolio/kit';
+import type { VariantRenderInput } from '@portfolio/variant-contract';
 import {
   renderSection,
   RichText,
@@ -33,26 +35,32 @@ import { githubCount, headId, panelFrame, titleOf } from './wall/panel';
 // its own.
 
 /** The anchor's parts: the thesis's and the hero's own frames, inside the anchor panel. */
-function anchorPart(props: SectionFrameProps) {
-  const title = titleOf(props.section);
-  return (
-    <section
-      {...props.frame}
-      className="mc-anchor__part"
-      data-part={props.section.kind}
-      {...(title !== undefined && headId(props.frame)
-        ? { 'aria-labelledby': headId(props.frame) }
-        : {})}
-    >
-      {title !== undefined ? (
-        <h2 className="mc-sr">
-          <span id={headId(props.frame)}>{title}</span>
-        </h2>
-      ) : null}
-      {props.children}
-    </section>
-  );
-}
+const anchorPartFor = (input: VariantRenderInput) =>
+  function AnchorPart(props: SectionFrameProps) {
+    const title = titleOf(props.section);
+    return (
+      <section
+        {...props.frame}
+        className="mc-anchor__part"
+        data-part={props.section.kind}
+        {...(title !== undefined && headId(props.frame)
+          ? { 'aria-labelledby': headId(props.frame) }
+          : {})}
+      >
+        {title !== undefined ? (
+          <h2 className="mc-sr">
+            <span
+              id={headId(props.frame)}
+              {...fieldMark(input, 'sections', props.section.id, 'title')}
+            >
+              {title}
+            </span>
+          </h2>
+        ) : null}
+        {props.children}
+      </section>
+    );
+  };
 
 /** How many square modules a row of readouts holds, by how many there are. */
 export const readoutColumns = (n: number) => (n <= 2 ? n : n === 4 ? 2 : 3);
@@ -160,13 +168,22 @@ export function HomePage({ input, outline }: HomePageProps) {
     return placed;
   };
   const Frame = panelFrame({
+    input,
     spanOf: (section) => spans.get(section.id) ?? 16,
     entryOf: (section) => entries.get(section.id),
     lampsOf: lampsFor(model),
     standfirstOf: (section) =>
       model.tagline?.section === section.id ? (
-        <p className="mc-panel__standfirst">
-          <RichText source={model.tagline.text} inline input={input} />
+        <p
+          className="mc-panel__standfirst"
+          {...(model.hero ? itemMark(input, 'sections', model.hero.id) : {})}
+        >
+          <RichText
+            source={model.tagline.text}
+            inline
+            input={input}
+            field={model.hero ? fieldMark(input, 'sections', model.hero.id, 'tagline') : undefined}
+          />
         </p>
       ) : undefined,
     foldsOf: folded,
@@ -187,7 +204,7 @@ export function HomePage({ input, outline }: HomePageProps) {
 
   const overview = model.boards.find(({ id }) => id === 'overview');
   const rest = model.boards.filter(({ id }) => id !== 'overview');
-  const part = { renderers, Frame: anchorPart };
+  const part = { renderers, Frame: anchorPartFor(input) };
   const thesis = model.thesis ? renderSection(model.thesis, input, part, { level: 2 }) : null;
   const hero = model.hero ? renderSection(model.hero, input, part, { level: 2 }) : null;
   const tail = (overview?.sections ?? []).filter(

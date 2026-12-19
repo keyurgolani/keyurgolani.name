@@ -1,6 +1,7 @@
 import { footerOutline, VisitorControlSlot } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { controlsOf, promptOf } from '../model';
+import { fieldMark, Mark } from '@portfolio/kit';
 import { Ps1, uiLangOf, Words } from '../parts';
 
 // The end of the session: a fresh prompt with a caret (the session is still
@@ -20,12 +21,17 @@ export function Footer({ input, cwd = '~' }: { input: VariantRenderInput; cwd?: 
       <div className="sh-end__colo">
         {colophon.title ? (
           <p>
-            <b>{colophon.title}</b>
+            <b {...fieldMark(input, 'meta', 'title')}>{colophon.title}</b>
           </p>
         ) : null}
-        {colophon.description ? <p>{colophon.description}</p> : null}
+        {colophon.description ? (
+          <p {...fieldMark(input, 'meta', 'description')}>{colophon.description}</p>
+        ) : null}
         <p>
-          © {footer.year} {footer.name}
+          © {footer.year}{' '}
+          <Mark input={input} at={['identity', 'name']}>
+            {footer.name}
+          </Mark>
         </p>
       </div>
       <div className="sh-end__slot">

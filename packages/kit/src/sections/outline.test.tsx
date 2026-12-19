@@ -21,6 +21,7 @@ import { CONTRACT_FIXTURES, FIXTURES_DIR } from '@portfolio/variant-contract/nod
 import {
   caseStudyOutline,
   composePages,
+  footerLinkMarks,
   footerOutline,
   KIND_FAMILIES,
   pageOutline,
@@ -714,4 +715,65 @@ test('an extension kind the composition renders bespoke renders with no host ren
     pageOutline(input).sections.map(({ id }) => id),
     ['shows'],
   );
+});
+
+test("footerLinkMarks finds a footer link's Link by its address and text: its label or its platform, and its item, in a preview render alone (Studio v1.1, §5.4.2)", () => {
+  const input = fixture('complete');
+  const preview = { ...input, marks: true } as VariantRenderInput;
+  const footer = footerOutline(preview);
+  const all = [...(footer.contact?.links ?? []), ...footer.links];
+  assert.ok(all.length > 0, 'the complete fixture has footer links');
+  for (const link of all) assert.deepEqual(footerLinkMarks(input, link), {}, 'public: nothing');
+  const marked = all.map((link) => footerLinkMarks(preview, link));
+  // Each found: a field and an item, one of contact.links' or links'.
+  for (const [index, marks] of marked.entries()) {
+    const field = marks['data-studio-field'] ?? '';
+    const item = marks['data-studio-item'] ?? '';
+    assert.match(item, /^(?:contact\.)?links\[\d+\]$/, all[index]!.text);
+    assert.ok(field === `${item}.label` || field === `${item}.platform`, field);
+  }
+  assert.deepEqual(
+    footerLinkMarks(preview, { text: 'Nowhere', href: 'https://nowhere.test/' }),
+    {},
+  );
+});
+
+test("footerLinkMarks names the list each footer link was made from: a link both lists hold, and a closing call to action's action the same as a link, each where it's written (the Phase 3 review's C1)", () => {
+  const base = { ...fixture('complete'), marks: true } as VariantRenderInput;
+  const shared = base.portfolio.links[0]!;
+  assert.ok(shared.label, 'the first link has a label');
+  // Both lists hold the owner's first link: the same address, the same words.
+  const contactLinks = [...(base.portfolio.contact?.links ?? []), { ...shared }];
+  const both = {
+    ...base,
+    portfolio: { ...base.portfolio, contact: { ...base.portfolio.contact!, links: contactLinks } },
+  } as VariantRenderInput;
+  const footer = footerOutline(both);
+  assert.equal(footerLinkMarks(both, footer.links[0]!)['data-studio-field'], 'links[0].label');
+  assert.equal(footerLinkMarks(both, footer.links[0]!)['data-studio-item'], 'links[0]');
+  const copy = footer.contact!.links.at(-1)!;
+  assert.equal(copy.href, footer.links[0]!.href);
+  assert.equal(
+    footerLinkMarks(both, copy)['data-studio-field'],
+    `contact.links[${contactLinks.length - 1}].label`,
+  );
+  // The closing call to action's primary action is the owner's first link.
+  const cta = {
+    ...base,
+    portfolio: {
+      ...base.portfolio,
+      sections: base.portfolio.sections.map((section) =>
+        section.kind === 'cta' ? { ...section, primaryAction: { ...shared } } : section,
+      ),
+    },
+  } as VariantRenderInput;
+  const closing = footerOutline(cta).cta!;
+  assert.ok(closing.primary, 'the closing call to action has a primary action');
+  assert.deepEqual(footerLinkMarks(cta, closing.primary), {
+    'data-studio-field': `sections[${closing.id}].primaryAction.label`,
+  });
+  // Where each link came from is a preview render's alone: a public footer carries none.
+  const plain = footerOutline(fixture('complete'));
+  for (const link of [...plain.links, ...(plain.contact?.links ?? [])])
+    assert.equal('source' in link, false, link.text);
 });

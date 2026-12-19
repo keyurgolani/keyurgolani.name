@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import type { FrameAttributes } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import type { Panel as PanelModel } from '../model';
-import { ownId, uiLang, Words } from '../parts';
+import { fieldMark, itemMark } from '@portfolio/kit';
+import { planOf, type Panel as PanelModel, type Stop } from '../model';
+import { type Marks, ownId, uiLang, Words } from '../parts';
 import { ActionBand } from './action-band';
 
 // One panel (brief §5.7, the panel grammar): a full-viewport section on the
@@ -25,12 +26,42 @@ export function PanelLabel({ input, panel }: { input: VariantRenderInput; panel:
   );
 }
 
+/** A panel label's marks: its section's title where the label is the owner's. */
+export function labelMarks(input: VariantRenderInput, panel: PanelModel): Marks {
+  return panel.label.own && panel.section
+    ? fieldMark(input, 'sections', panel.section.id, 'title')
+    : {};
+}
+
+/**
+ * A stop's marks outside its panel (the rail, Contents): its section's item, and its title's field
+ * where the label is the owner's. None for a stop of the composition's own.
+ */
+export function stopMarks(
+  input: VariantRenderInput,
+  stop: Stop,
+): { readonly item: Marks; readonly text: Marks } {
+  const panel = planOf(input).panels.find((each) => each.anchor === stop.anchor);
+  if (!panel?.section) return { item: {}, text: {} };
+  return { item: itemMark(input, 'sections', panel.section.id), text: labelMarks(input, panel) };
+}
+
+/** Where a stop's label is written: its section's title, where the label is the owner's. */
+export function stopTitleAt(
+  input: VariantRenderInput,
+  stop: Stop,
+): readonly ['sections', string, 'title'] | undefined {
+  const panel = planOf(input).panels.find((each) => each.anchor === stop.anchor);
+  return panel?.section && panel.label.own ? ['sections', panel.section.id, 'title'] : undefined;
+}
+
 export function PanelShell({
   input,
   panel,
   frame,
   className,
   body: Body = 'div',
+  marks,
   children,
 }: {
   input: VariantRenderInput;
@@ -40,6 +71,8 @@ export function PanelShell({
   className?: string;
   /** The body's element: an article when the panel's answer is one self-contained work. */
   body?: 'div' | 'article';
+  /** The body's marks, as the item it shows, in a preview render. */
+  marks?: Marks;
   children: ReactNode;
 }) {
   const id = frame?.id ?? ownId(input.ids.prefix, panel.anchor);
@@ -58,6 +91,7 @@ export function PanelShell({
       <Body
         className={`sg-grid sg-panel__body${className ? ` ${className}` : ''}`}
         data-ui-surface={panel.ground === 'canvas' ? undefined : panel.ground}
+        {...marks}
       >
         {children}
       </Body>

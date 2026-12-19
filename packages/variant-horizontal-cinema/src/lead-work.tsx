@@ -1,4 +1,7 @@
+import type { ReactNode } from 'react';
 import type { Evidence, Work } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   DateText,
   evidenceByIds,
@@ -12,7 +15,8 @@ import {
 } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { mediumLabel } from './model';
-import { ownId, uiLang, Words, yearOf } from './parts';
+import { After, Joined, ownId, uiLang, Words, yearOf } from './parts';
+import { OwnLink } from './words';
 
 // The signature work's frame (redesign, scene 2): its still across seven
 // columns with the press beneath it, and its words in a column of four,
@@ -36,10 +40,24 @@ function quoted(evidence: readonly Evidence[]): Evidence | undefined {
 
 /** A piece of evidence as one ruled row: what it is, who gave it, and when. */
 function rowOf(entry: Evidence): string {
-  const parts: (string | undefined)[] = [entry.title];
-  if (entry.type === 'award') parts.push(entry.organization, entry.receivedAt);
-  if (entry.type === 'press') parts.push(entry.publication);
-  return parts.filter(present).join(', ');
+  return rowParts(entry)
+    .map(([text]) => text)
+    .filter(present)
+    .join(', ');
+}
+
+/** rowOf()'s parts, each with the field it is (a raw date is none). */
+function rowParts(
+  entry: Evidence,
+): (readonly [string | undefined, readonly AddressSegment[] | undefined])[] {
+  const at = (key: string): readonly AddressSegment[] => ['evidence', entry.id, key];
+  const parts: (readonly [string | undefined, readonly AddressSegment[] | undefined])[] = [
+    [entry.title, at('title')],
+  ];
+  if (entry.type === 'award')
+    parts.push([entry.organization, at('organization')], [entry.receivedAt, undefined]);
+  if (entry.type === 'press') parts.push([entry.publication, at('publication')]);
+  return parts;
 }
 
 export function LeadWork({
@@ -66,8 +84,18 @@ export function LeadWork({
   const evidence = evidenceByIds(work.evidence, input);
   const quote = quoted(evidence);
   const rows = [
-    ...(work.highlights ?? []),
-    ...evidence.filter((entry) => entry !== quote && present(entry.title)).map(rowOf),
+    ...(work.highlights ?? []).map((text, index) => ({
+      text: text as string,
+      marks: fieldMark(input, 'works', work.id, 'highlights', index),
+      node: text as ReactNode,
+    })),
+    ...evidence
+      .filter((entry) => entry !== quote && present(entry.title))
+      .map((entry) => ({
+        text: rowOf(entry),
+        marks: itemMark(input, 'evidence', entry.id),
+        node: (<Joined input={input} parts={rowParts(entry)} />) as ReactNode,
+      })),
   ];
   const medium = mediumLabel(work);
   const study = isRoutedWork(work)
@@ -80,6 +108,7 @@ export function LeadWork({
       data-media={still ? 'image' : 'none'}
       aria-labelledby={titleId}
       lang={work.lang}
+      {...itemMark(input, 'works', work.id)}
     >
       {still ? (
         <div className="hc-lead__still hc-still">
@@ -93,8 +122,26 @@ export function LeadWork({
                       still.placement.caption
                     ) : (
                       <>
-                        <strong>{work.title}</strong>
-                        {work.tools?.length ? `, in ${work.tools.join(', ')}` : null}
+                        <strong {...fieldMark(input, 'works', work.id, 'title')}>
+                          {work.title}
+                        </strong>
+                        {work.tools?.length ? (
+                          input.marks ? (
+                            <>
+                              {', in '}
+                              <Joined
+                                input={input}
+                                blanks
+                                parts={work.tools.map((tool, index) => [
+                                  tool,
+                                  ['works', work.id, 'tools', index],
+                                ])}
+                              />
+                            </>
+                          ) : (
+                            `, in ${work.tools.join(', ')}`
+                          )
+                        ) : null}
                       </>
                     )}
                   </span>
@@ -109,22 +156,36 @@ export function LeadWork({
         </div>
       ) : null}
       {quote ? (
-        <blockquote className="hc-lead__press">
+        <blockquote className="hc-lead__press" {...itemMark(input, 'evidence', quote.id)}>
           <p data-type-role="title">
             {'“'}
-            {quote.type === 'press'
-              ? quote.excerpt
-              : quote.type === 'testimonial'
-                ? quote.statement
-                : ''}
+            {quote.type === 'press' ? (
+              <Mark input={input} at={['evidence', quote.id, 'excerpt']}>
+                {quote.excerpt}
+              </Mark>
+            ) : quote.type === 'testimonial' ? (
+              <Mark input={input} at={['evidence', quote.id, 'statement']}>
+                {quote.statement}
+              </Mark>
+            ) : (
+              ''
+            )}
             {'”'}
           </p>
           <footer data-type-role="label">
             {quote.type === 'press' ? (
               <>
-                {present(quote.author) ? quote.author : null}
+                {present(quote.author) ? (
+                  <Mark input={input} at={['evidence', quote.id, 'author']}>
+                    {quote.author}
+                  </Mark>
+                ) : null}
                 {present(quote.author) && present(quote.publication) ? ', ' : null}
-                {present(quote.publication) ? <cite>{quote.publication}</cite> : null}
+                {present(quote.publication) ? (
+                  <cite {...fieldMark(input, 'evidence', quote.id, 'publication')}>
+                    {quote.publication}
+                  </cite>
+                ) : null}
                 {present(quote.publishedAt) ? (
                   <>
                     {', '}
@@ -133,9 +194,14 @@ export function LeadWork({
                 ) : null}
               </>
             ) : quote.type === 'testimonial' ? (
-              [quote.source?.name, quote.source?.role, quote.source?.organization]
-                .filter(present)
-                .join(', ')
+              <Joined
+                input={input}
+                parts={[
+                  [quote.source?.name, ['evidence', quote.id, 'source', 'name']],
+                  [quote.source?.role, ['evidence', quote.id, 'source', 'role']],
+                  [quote.source?.organization, ['evidence', quote.id, 'source', 'organization']],
+                ]}
+              />
             ) : null}
           </footer>
         </blockquote>
@@ -153,32 +219,60 @@ export function LeadWork({
             ) : null}
           </p>
         ) : null}
-        <Title id={titleId} className="hc-lead__title" data-type-role="display">
+        <Title
+          id={titleId}
+          className="hc-lead__title"
+          data-type-role="display"
+          {...fieldMark(input, 'works', work.id, 'title')}
+        >
           {work.title}
         </Title>
         {present(work.summary) ? (
-          <p className="hc-lead__summary" data-type-role="title">
+          <p
+            className="hc-lead__summary"
+            data-type-role="title"
+            {...fieldMark(input, 'works', work.id, 'summary')}
+          >
             {work.summary}
           </p>
         ) : null}
         {rows.length > 0 ? (
           <ul className="hc-rules hc-lead__rows" role="list">
             {rows.map((row, index) => (
-              <li key={index}>{row}</li>
+              <li key={index} {...row.marks}>
+                {row.node}
+              </li>
             ))}
           </ul>
         ) : null}
         {study !== undefined ? (
           <a className="hc-lead__study" href={study} data-type-role="title">
             <Words lang={lang}>Read the case study</Words>
-            <span className="hc-visually-hidden">{`: ${work.title}`}</span>
+            <span className="hc-visually-hidden">
+              <After
+                input={input}
+                separator=": "
+                text={work.title}
+                at={['works', work.id, 'title']}
+              />
+            </span>
           </a>
         ) : null}
         {links.length > 0 ? (
           <p className="hc-lead__links" data-type-role="body-compact">
-            {links.map((link, index) => (
-              <LinkText key={index} link={link} ctx={ctx} />
-            ))}
+            {links.map((link, index) =>
+              // The work's own address first, when it has one; then its links, each its own.
+              present(work.url) && index === 0 ? (
+                <LinkText key={index} link={link} ctx={ctx} />
+              ) : (
+                <OwnLink
+                  key={index}
+                  link={link as NonNullable<Work['links']>[number]}
+                  ctx={ctx}
+                  at={['works', work.id, 'links', present(work.url) ? index - 1 : index]}
+                />
+              ),
+            )}
           </p>
         ) : null}
       </div>

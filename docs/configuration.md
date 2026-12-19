@@ -179,7 +179,7 @@ This build registers the platform's three packs, `platform-neutral`, `warm-parch
 
 ### Visitor controls
 
-`visitorControls` says which of the five appearance fields a visitor may change for themselves: `locked` keeps the published value, and `selectable` lets them pick another. All five are required. Each `selectable` field but `variant` gets a control in the Appearance disclosure, which renders in every variant's slot for it; the composition stays the site's for now. A visitor's choice is a cookie, `portfolio_appearance`, which holds the ids alone and lasts 180 days, and the page renders in it from the first paint. Without JavaScript the control is a form that posts and comes back to the page. Under `demo` there's no control, and the appearance is the query's. No variant renders a theme toggle.
+`visitorControls` says which of the five appearance fields a visitor may change for themselves: `locked` keeps the published value, and `selectable` lets them pick another. All five are required. In Studio you set them under ⋯ › Visitors can change, a switch for each field, on for `selectable`, saved to the draft like any other change and live once you publish. Each `selectable` field but `variant` gets a control in the Appearance disclosure, which renders in every variant's slot for it; the composition stays the site's for now. A visitor's choice is a cookie, `portfolio_appearance`, which holds the ids alone and lasts 180 days, and the page renders in it from the first paint. Without JavaScript the control is a form that posts and comes back to the page. Under `demo` there's no control, and the appearance is the query's. No variant renders a theme toggle.
 
 ### Motion
 

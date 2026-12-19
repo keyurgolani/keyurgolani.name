@@ -162,10 +162,8 @@ test('the stage waits at every width, and Studio’s Content task never blocks o
   assert.equal(frameAttributes(html)?.src, undefined);
   assert.ok(html.includes('id="studio-demo-import"'), 'the picker is there');
   assert.ok(html.includes('>Export setup<'), 'and Export setup');
-  assert.ok(
-    html.indexOf('id="studio-demo-import"') < html.indexOf('<iframe'),
-    'both before the frame',
-  );
+  // In the dock shell the drawer follows the stage, as the owner's does: both are there while
+  // the frame waits.
 });
 
 test('the frame defaults to the mobile viewport at a phone’s width, the desktop one otherwise, and keeps a pick', () => {

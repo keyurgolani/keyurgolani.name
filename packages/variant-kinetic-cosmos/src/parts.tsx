@@ -1,5 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import type { Link, Placement } from '@portfolio/schema';
+import { derivedMark, fieldMark, itemMark, type MarkInput } from '@portfolio/kit';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
 import {
   DateText,
   hrefFor,
@@ -92,39 +94,63 @@ export function shortUrl(url: string): string {
 export const linkText = (link: Link) =>
   [link.label, link.platform].find(present) ?? shortUrl(link.url);
 
-/** A Link as an anchor. */
+/** The mark for a Link's text, where it's the owner's: its label, else its platform; none for an address. */
+export function linkMark(
+  input: MarkInput,
+  link: Link,
+  at: readonly AddressSegment[] | undefined,
+): Readonly<Record<string, string>> {
+  if (!at) return {};
+  if (present(link.label)) return fieldMark(input, ...at, 'label');
+  return present(link.platform) ? fieldMark(input, ...at, 'platform') : {};
+}
+
+/** A Link as an anchor; with `at`, its address, its text marked in a preview render. */
 export function LinkTo({
   link,
   ctx,
   className,
+  at,
+  item = false,
 }: {
   readonly link: Link;
   readonly ctx: RenderContext;
   readonly className?: string;
+  readonly at?: readonly AddressSegment[];
+  /** Whether the anchor is its link's item too, with no list item of its own around it. */
+  readonly item?: boolean;
 }) {
   return (
-    <a className={className} href={hrefFor(link.url, ctx.input)} data-platform={link.platform}>
+    <a
+      className={className}
+      href={hrefFor(link.url, ctx.input)}
+      data-platform={link.platform}
+      {...linkMark(ctx.input, link, at)}
+      {...(item && at ? itemMark(ctx.input, ...at) : {})}
+    >
       {linkText(link)}
     </a>
   );
 }
 
-/** Links in a row, each its own item. */
+/** Links in a row, each its own item; with `at`, the list's address, each item and its text marked in a preview render. */
 export function LinkRow({
   links,
   ctx,
   className = 'kc-links',
+  at,
 }: {
   readonly links: readonly Link[] | undefined;
   readonly ctx: RenderContext;
   readonly className?: string;
+  readonly at?: readonly AddressSegment[];
 }) {
   if (!links?.length) return null;
   return (
     <ul className={className} role="list">
       {links.map((link, index) => (
-        <li key={index}>
-          <LinkTo link={link} ctx={ctx} />
+        <li key={index} {...(at ? itemMark(ctx.input, ...at, index) : {})}>
+          <LinkTo link={link} ctx={ctx} {...(at ? { at: [...at, index] } : {})} />
         </li>
       ))}
     </ul>
@@ -185,21 +211,42 @@ export function UrlRow({
 /** A number range written with a hyphen, such as 20-40, with the en dash it takes (T8). */
 export const ranged = (text: string) => text.replace(/(\d)-(\d)/g, '$1\u2013$2');
 
-/** Short items as a ruled list, each with its body dot. Blank ones are left out. */
+/**
+ * Short items as a ruled list, each with its body dot. Blank ones are left out. With `at`, the
+ * list's address, each line marked in a preview render by its own index, derived, since a range
+ * takes its en dash.
+ */
 export function RuledList({
   items,
   className = 'kc-ruled',
+  input,
+  at,
+  from = 0,
+  addressOf,
 }: {
   readonly items: readonly string[] | undefined;
   readonly className?: string;
+  readonly input?: MarkInput;
+  readonly at?: readonly AddressSegment[];
+  /** The source index of the first item, where `items` starts part way through the list. */
+  readonly from?: number;
+  /** Each item's own address, where the items come from more than one list. */
+  readonly addressOf?: (index: number) => readonly AddressSegment[];
 }) {
-  const shown = items?.filter(present) ?? [];
+  const shown = (items ?? []).flatMap((item, index) => (present(item) ? [{ item, index }] : []));
   if (shown.length === 0) return null;
+  const address = (index: number) =>
+    addressOf ? addressOf(index) : at ? [...at, from + index] : undefined;
   return (
     <ul className={className}>
-      {shown.map((item, index) => (
-        <li key={index}>{ranged(item)}</li>
-      ))}
+      {shown.map(({ item, index }) => {
+        const where = input ? address(index) : undefined;
+        return (
+          <li key={index} {...(input && where ? derivedMark(input, ...where) : {})}>
+            {ranged(item)}
+          </li>
+        );
+      })}
     </ul>
   );
 }

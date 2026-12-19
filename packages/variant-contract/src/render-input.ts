@@ -113,6 +113,12 @@ export interface VariantRenderInput {
     /** A number fixed by the visible content, for decoration that must not change between renders. */
     readonly seed: number;
   };
+  /**
+   * Set on a preview render alone (contract 2.2, Studio v1.1, §5.4.2): the composition marks each
+   * element whose text is one field's, through the kit's helpers, for Studio's click to edit.
+   * Absent on every public render, so public HTML carries no marker.
+   */
+  readonly marks?: true;
   readonly ids: {
     /** What every id the variant renders starts with, so a host page and a frame can share a document. */
     readonly prefix: string;
@@ -138,6 +144,8 @@ export interface RenderInputArgs {
   readonly idPrefix?: string;
   /** The page's resolved appearance packs, as @portfolio/appearance's appearanceCredits() gives them. */
   readonly appearance?: RenderAppearance;
+  /** A preview render's marks (contract 2.2): true on Studio's preview routes alone. */
+  readonly marks?: boolean;
 }
 
 const ID_PREFIX = /^(?:[a-z][a-z0-9-]*-)?$/;
@@ -212,6 +220,7 @@ export function buildRenderInput(args: RenderInputArgs): VariantRenderInput {
     media: view.media,
     appearance: args.appearance === undefined ? null : renderAppearance(args.appearance),
     env: { now: day.toISOString(), seed: viewSeed(view) },
+    ...(args.marks === true ? { marks: true as const } : {}),
     ids: { prefix, main: `${prefix}main` },
   };
 }

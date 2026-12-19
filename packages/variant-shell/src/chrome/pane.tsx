@@ -1,6 +1,7 @@
 import type { PageOutline } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { commandFor, KIND_LABELS, type TranscriptEntry } from '../model';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { uiLangOf, Words } from '../parts';
 
 // The index (SH-M3): `ls -R ~`, every section with an anchor, grouped by
@@ -21,6 +22,9 @@ export interface PaneRow {
   readonly count?: number;
   readonly lang?: string;
   readonly dir?: 'ltr' | 'rtl';
+  /** The section it lands on, and whether its title is the section's as written, for their marks. */
+  readonly section?: string;
+  readonly ownTitle?: boolean;
 }
 
 export interface PaneGroup {
@@ -56,6 +60,11 @@ export function paneGroups(
       count: section.count,
       ...(section.lang !== undefined ? { lang: section.lang } : {}),
       ...(section.dir !== undefined ? { dir: section.dir } : {}),
+      section: entry.section.id,
+      ownTitle:
+        section.title !== undefined &&
+        'title' in entry.section &&
+        section.title === entry.section.title,
     };
     const last = groups[groups.length - 1];
     if (last && last.cwd === entry.cwd) last.rows.push(row);
@@ -116,7 +125,10 @@ export function Pane({
             </p>
             <ul aria-label={group.cwd}>
               {group.rows.map((row) => (
-                <li key={row.href}>
+                <li
+                  key={row.href}
+                  {...(row.section ? itemMark(input, 'sections', row.section) : {})}
+                >
                   <a
                     className="sh-row"
                     href={row.href}
@@ -129,7 +141,12 @@ export function Pane({
                     <span className="sh-row__v" aria-hidden="true">
                       {row.verb}
                     </span>
-                    <span className="sh-row__ttl">
+                    <span
+                      className="sh-row__ttl"
+                      {...(row.section && row.ownTitle
+                        ? fieldMark(input, 'sections', row.section, 'title')
+                        : {})}
+                    >
                       {row.title ?? <Words lang={uiLang}>{row.label}</Words>}
                     </span>
                     <span className="sh-row__n" aria-hidden="true">

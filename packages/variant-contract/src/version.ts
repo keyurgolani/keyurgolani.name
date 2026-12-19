@@ -2,7 +2,9 @@
 // major up to its own minor, and additive fields bump the minor.
 
 /**
- * The variant contract this package defines. 2.1 (K-4) adds the render
+ * The variant contract this package defines. 2.2 (Studio v1.1, click to edit) adds the render
+ * input's `marks`, set on preview renders alone, which the kit's mark helpers read (./field-address);
+ * a 2.0 or 2.1 manifest still registers. 2.1 (K-4) adds the render
  * input's resolved appearance packs, `input.appearance`, and K-4's motion
  * slots; a 2.0 manifest still registers. K-4 (a) and (d), and K-5's
  * kitLayout, and scrollReserve, add manifest fields under 2.1 too, which a 2.1 host built
@@ -29,9 +31,9 @@
  * @container, @keyframes, and @import (./at-rules), and a @supports
  * selector() of one pseudo compound.
  */
-export const CONTRACT_VERSION = '2.1';
+export const CONTRACT_VERSION = '2.2';
 export const CONTRACT_MAJOR = 2;
-export const CONTRACT_MINOR: number = 1;
+export const CONTRACT_MINOR: number = 2;
 
 /**
  * The appearance token contract a variant or appearance pack builds against.

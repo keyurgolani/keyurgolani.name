@@ -6,13 +6,14 @@ import {
   type SectionOf,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
-import type { Work } from '@portfolio/schema';
+import type { Link, Placement, Work } from '@portfolio/schema';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import type { AddressSegment } from '@portfolio/variant-contract/field-address';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import {
   backPointer,
   formatNumber,
   linkText,
-  listAnd,
   minutesSeconds,
   PANEL_WORDS,
   planOf,
@@ -21,7 +22,101 @@ import {
   workLink,
 } from '../model';
 import { WorkMeta } from '../panels/more-work';
-import { hrefOf, ownId, Phrase, Prose, uiLang, urlHref, When, Words } from '../parts';
+import {
+  AndList,
+  hrefOf,
+  linkMarks,
+  listParts,
+  ownId,
+  Phrase,
+  presentKey,
+  Prose,
+  uiLang,
+  urlHref,
+  When,
+  Words,
+} from '../parts';
+
+/** A work's tracks, those with a title, each at its own index, linked where it has its own URL. */
+function Tracks({
+  input,
+  work,
+  tracks,
+}: {
+  input: VariantRenderInput;
+  work: Work;
+  tracks: readonly { track: NonNullable<Work['tracks']>[number]; index: number }[];
+}) {
+  return (
+    <ol className="sg-tracks">
+      {tracks.map(({ track, index }, i) => {
+        const at = ['works', work.id, 'tracks', index] as const;
+        return (
+          <li key={`${i}-${track.title}`} {...itemMark(input, ...at)}>
+            <span className="sg-num sg-tracks__n" aria-hidden="true">
+              {formatNumber(i + 1, input.portfolio.locale)}
+            </span>
+            <span
+              className="sg-tracks__title"
+              {...(track.url ? {} : fieldMark(input, ...at, 'title'))}
+            >
+              {track.url ? (
+                <a href={urlHref(track.url, input)} {...fieldMark(input, ...at, 'title')}>
+                  {squash(track.title)}
+                </a>
+              ) : (
+                squash(track.title)
+              )}
+            </span>
+            {track.durationSeconds ? (
+              <span className="sg-num sg-tracks__time">
+                {minutesSeconds(track.durationSeconds)}
+              </span>
+            ) : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A work's own links, each by linkText(), comma-separated, each with its marks. */
+function LinkRow({
+  input,
+  work,
+  links,
+}: {
+  input: VariantRenderInput;
+  work: Work;
+  links: readonly Link[];
+}) {
+  return (
+    <p className="sg-rec__links">
+      {links.map((link, i) => (
+        <span key={`${i}-${link.url}`}>
+          {i > 0 ? ', ' : null}
+          <a
+            href={urlHref(link.url, input)}
+            {...linkMarks(input, link, [
+              'works',
+              work.id,
+              'links',
+              (work.links ?? []).indexOf(link),
+            ])}
+          >
+            {linkText(link)}
+          </a>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** Where a placement is in its work: its cover, or one of its media. */
+const placementAt = (work: Work, placement: Placement): readonly AddressSegment[] =>
+  placement === work.cover
+    ? ['works', work.id, 'cover']
+    : ['works', work.id, 'media', (work.media ?? []).indexOf(placement)];
 import { Entries, Entry, Facts } from './entry';
 
 // The record's works (brief §5.7, step 5): a works section whose works the
@@ -47,7 +142,15 @@ function BackPointer({
   const anchorOf = (key: 'best' | 'more') => panels.find((panel) => panel.key === key)!.anchor;
   return (
     <p className="sg-rec__line sg-rec__back">
-      {listAnd(works.map((work) => squash(work.title)))}{' '}
+      <AndList
+        input={input}
+        parts={works.map((work) => [
+          squash(work.title),
+          ['works', work.id, 'title'],
+          ['works', work.id],
+        ])}
+        blanks
+      />{' '}
       <Words lang={lang}>{works.length > 1 ? 'are above, in' : 'is above, in'}</Words>{' '}
       {where.map((key, i) => (
         <span key={key}>
@@ -68,35 +171,53 @@ function Gallery({ input, work, level }: { input: VariantRenderInput; work: Work
     .map((placement) => ({ placement, image: placedImage(placement, input, placement.caption) }))
     .filter((frame) => frame.image !== undefined);
   return (
-    <div className="sg-gallery">
+    <div className="sg-gallery" {...itemMark(input, 'works', work.id)}>
       <p className="sg-rec__line">
-        <b>{squash(work.title)}</b>
+        <b {...fieldMark(input, 'works', work.id, 'title')}>{squash(work.title)}</b>
         {present(work.summary) ? (
           <>
             {' '}
-            <Phrase source={work.summary} input={input} />
+            <Phrase
+              source={work.summary}
+              input={input}
+              field={fieldMark(input, 'works', work.id, 'summary')}
+            />
           </>
         ) : null}
       </p>
       <ul className="sg-gallery__frames" role="list">
-        {frames.map(({ placement, image }) => (
-          <li key={placement.asset}>
-            <MediaFigure placed={image!} ctx={ctx} sizes="(min-width: 48rem) 30vw, 100vw" />
-            {present(placement.location) ||
-            placement.takenAt ||
-            (placement.tags ?? []).some(present) ? (
-              <p className="sg-gallery__where">
-                <Facts
-                  parts={[
-                    present(placement.location) ? squash(placement.location) : null,
-                    placement.takenAt ? <When raw={placement.takenAt} input={input} /> : null,
-                    ...(placement.tags ?? []).filter(present).map(squash),
-                  ]}
-                />
-              </p>
-            ) : null}
-          </li>
-        ))}
+        {frames.map(({ placement, image }) => {
+          const at = placementAt(work, placement);
+          return (
+            <li key={placement.asset}>
+              <MediaFigure placed={image!} ctx={ctx} sizes="(min-width: 48rem) 30vw, 100vw" />
+              {present(placement.location) ||
+              placement.takenAt ||
+              (placement.tags ?? []).some(present) ? (
+                <p className="sg-gallery__where">
+                  <Facts
+                    parts={[
+                      present(placement.location) ? (
+                        <Mark key="l" input={input} at={[...at, 'location']}>
+                          {squash(placement.location)}
+                        </Mark>
+                      ) : null,
+                      placement.takenAt ? <When raw={placement.takenAt} input={input} /> : null,
+                      ...(placement.tags ?? [])
+                        .map((tag, index) => ({ tag, index }))
+                        .filter(({ tag }) => present(tag))
+                        .map(({ tag, index }) => (
+                          <Mark key={`t${index}`} input={input} at={[...at, 'tags', index]}>
+                            {squash(tag)}
+                          </Mark>
+                        )),
+                    ]}
+                  />
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -109,28 +230,46 @@ function Album({ input, work, level }: { input: VariantRenderInput; work: Work; 
   const tracks = work.tracks ?? [];
   const Heading = `h${deeper(level)}` as 'h4';
   const lang = uiLang(input.portfolio.locale);
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
   return (
-    <div className="sg-album" lang={work.lang}>
+    <div className="sg-album" lang={work.lang} {...itemMark(input, ...at())}>
       {cover ? (
         <div className="sg-album__cover">
           <MediaFigure placed={cover} ctx={ctx} sizes="(min-width: 48rem) 15vw, 50vw" />
         </div>
       ) : null}
       <div className="sg-album__text">
-        <Heading className="sg-entry__title">
-          {link ? <a href={hrefOf(link, input)}>{squash(work.title)}</a> : squash(work.title)}
+        <Heading className="sg-entry__title" {...(link ? {} : fieldMark(input, ...at('title')))}>
+          {link ? (
+            <a href={hrefOf(link, input)} {...fieldMark(input, ...at('title'))}>
+              {squash(work.title)}
+            </a>
+          ) : (
+            squash(work.title)
+          )}
         </Heading>
         {present(work.description) || present(work.summary) ? (
           <p className="sg-rec__muted">
-            <Phrase source={(work.description ?? work.summary)!} input={input} />
+            <Phrase
+              source={(work.description ?? work.summary)!}
+              input={input}
+              field={fieldMark(
+                input,
+                ...at(work.description !== undefined ? 'description' : 'summary'),
+              )}
+            />
           </p>
         ) : null}
         <p className="sg-rec__muted">
           <Facts
             parts={[
-              present(work.role) ? squash(work.role) : null,
-              present(work.artist) ? squash(work.artist) : null,
-              present(work.label) ? squash(work.label) : null,
+              ...(['role', 'artist', 'label'] as const).map((key) =>
+                present(work[key]) ? (
+                  <Mark key={key} input={input} at={at(key)}>
+                    {squash(work[key])}
+                  </Mark>
+                ) : null,
+              ),
               work.releasedAt ? <When raw={work.releasedAt} input={input} /> : null,
               tracks.length > 0 ? (
                 <Words lang={lang}>
@@ -141,39 +280,18 @@ function Album({ input, work, level }: { input: VariantRenderInput; work: Work; 
           />
         </p>
         {tracks.length > 0 ? (
-          <ol className="sg-tracks">
-            {tracks.map((track, i) => (
-              <li key={`${i}-${track.title}`}>
-                <span className="sg-num sg-tracks__n" aria-hidden="true">
-                  {formatNumber(i + 1, input.portfolio.locale)}
-                </span>
-                <span className="sg-tracks__title">
-                  {track.url ? (
-                    <a href={urlHref(track.url, input)}>{squash(track.title)}</a>
-                  ) : (
-                    squash(track.title)
-                  )}
-                </span>
-                {track.durationSeconds ? (
-                  <span className="sg-num sg-tracks__time">
-                    {minutesSeconds(track.durationSeconds)}
-                  </span>
-                ) : null}
-              </li>
-            ))}
-          </ol>
+          <Tracks
+            input={input}
+            work={work}
+            tracks={tracks.map((track, index) => ({ track, index }))}
+          />
         ) : null}
         {(work.links ?? []).some((each) => present(each.url)) ? (
-          <p className="sg-rec__links">
-            {(work.links ?? [])
-              .filter((each) => present(each.url))
-              .map((each, i) => (
-                <span key={`${i}-${each.url}`}>
-                  {i > 0 ? ', ' : null}
-                  <a href={urlHref(each.url, input)}>{linkText(each)}</a>
-                </span>
-              ))}
-          </p>
+          <LinkRow
+            input={input}
+            work={work}
+            links={(work.links ?? []).filter((each) => present(each.url))}
+          />
         ) : null}
       </div>
     </div>
@@ -202,25 +320,29 @@ export function WorkDetail({
 }) {
   const lang = uiLang(input.portfolio.locale);
   const ctx = renderContext(input, { id: work.id, title: work.title }, deeper(level));
-  const words = [work.description, work.excerpt, work.showNotes].filter(
-    (text): text is string => present(text) && text !== summary,
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  const facts = (['role', 'organization', 'publication', 'series', 'artist', 'label'] as const)
+    .filter((key) => present(work[key]))
+    .map((key) => (
+      <Mark key={key} input={input} at={at(key)}>
+        {squash(work[key]!)}
+      </Mark>
+    ));
+  const words = (['description', 'excerpt', 'showNotes'] as const).filter(
+    (key) => present(work[key]) && work[key] !== summary,
   );
-  const facts = [
-    work.role,
-    work.organization,
-    work.publication,
-    work.series,
-    work.artist,
-    work.label,
-  ]
-    .filter(present)
-    .map(squash);
   const guests = (work.guests ?? []).filter(present).map(squash);
   const tags = (work.tags ?? []).filter(present).map(squash);
   const tools = (work.tools ?? []).filter(present).map(squash);
-  const tracks = (work.tracks ?? []).filter((track) => present(track.title));
+  const tracks = (work.tracks ?? [])
+    .map((track, index) => ({ track, index }))
+    .filter(({ track }) => present(track.title));
   const media = (work.media ?? [])
-    .map((placement) => ({ placement, image: placedImage(placement, input, placement.caption) }))
+    .map((placement, index) => ({
+      placement,
+      index,
+      image: placedImage(placement, input, placement.caption),
+    }))
     .filter((frame) => frame.image !== undefined);
   const links = (work.links ?? []).filter((link) => present(link.url));
   return (
@@ -230,71 +352,52 @@ export function WorkDetail({
           <Facts parts={facts} />
         </p>
       ) : null}
-      {words.map((text, i) => (
-        <Prose key={i} source={text} input={input} className="sg-rec__prose" />
+      {words.map((key, i) => (
+        <Prose
+          key={i}
+          source={work[key]!}
+          input={input}
+          className="sg-rec__prose"
+          field={fieldMark(input, ...at(key))}
+        />
       ))}
       {guests.length > 0 ? (
         <p className="sg-rec__muted">
-          <Words lang={lang}>With</Words> {listAnd(guests)}
+          <Words lang={lang}>With</Words>{' '}
+          <AndList input={input} parts={listParts(work.guests, at('guests'))} />
         </p>
       ) : null}
       {tools.length > 0 ? (
         <p className="sg-rec__muted">
-          <Words lang={lang}>Made with</Words> {listAnd(tools)}
+          <Words lang={lang}>Made with</Words>{' '}
+          <AndList input={input} parts={listParts(work.tools, at('tools'))} />
         </p>
       ) : null}
       {tags.length > 0 ? (
         <p className="sg-rec__muted">
-          <Words lang={lang}>On</Words> {listAnd(tags)}
+          <Words lang={lang}>On</Words>{' '}
+          <AndList input={input} parts={listParts(work.tags, at('tags'))} />
         </p>
       ) : null}
-      {tracks.length > 0 ? (
-        <ol className="sg-tracks">
-          {tracks.map((track, i) => (
-            <li key={`${i}-${track.title}`}>
-              <span className="sg-num sg-tracks__n" aria-hidden="true">
-                {formatNumber(i + 1, input.portfolio.locale)}
-              </span>
-              <span className="sg-tracks__title">
-                {track.url ? (
-                  <a href={urlHref(track.url, input)}>{squash(track.title)}</a>
-                ) : (
-                  squash(track.title)
-                )}
-              </span>
-              {track.durationSeconds ? (
-                <span className="sg-num sg-tracks__time">
-                  {minutesSeconds(track.durationSeconds)}
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      ) : null}
+      {tracks.length > 0 ? <Tracks input={input} work={work} tracks={tracks} /> : null}
       {media.length > 0 ? (
         <ul className="sg-gallery__frames sg-gallery__frames--small" role="list">
-          {media.map(({ placement, image }) => (
+          {media.map(({ placement, index, image }) => (
             <li key={placement.asset}>
               <MediaFigure placed={image!} ctx={ctx} sizes="(min-width: 48rem) 20vw, 50vw" />
               {(placement.tags ?? []).filter(present).length > 0 ? (
                 <p className="sg-gallery__where">
-                  {listAnd(placement.tags!.filter(present).map(squash))}
+                  <AndList
+                    input={input}
+                    parts={listParts(placement.tags, at('media', index, 'tags'))}
+                  />
                 </p>
               ) : null}
             </li>
           ))}
         </ul>
       ) : null}
-      {links.length > 0 ? (
-        <p className="sg-rec__links">
-          {links.map((link, i) => (
-            <span key={`${i}-${link.url}`}>
-              {i > 0 ? ', ' : null}
-              <a href={urlHref(link.url, input)}>{linkText(link)}</a>
-            </span>
-          ))}
-        </p>
-      ) : null}
+      {links.length > 0 ? <LinkRow input={input} work={work} links={links} /> : null}
     </>
   );
 }
@@ -313,6 +416,7 @@ export function WorkEntries({
       {works.map((work) => {
         const link = workLink(work);
         const summary = [work.summary, work.excerpt, work.description].find(present);
+        const summaryKey = presentKey(work, 'summary', 'excerpt', 'description');
         return (
           <Entry
             key={work.id}
@@ -321,10 +425,16 @@ export function WorkEntries({
             level={deeper(level)}
             lang={work.lang}
             meta={<WorkMeta work={work} input={input} />}
+            marks={itemMark(input, 'works', work.id)}
+            titleMarks={fieldMark(input, 'works', work.id, 'title')}
           >
             {summary ? (
               <p className="sg-rec__muted">
-                <Phrase source={summary} input={input} />
+                <Phrase
+                  source={summary}
+                  input={input}
+                  field={summaryKey ? fieldMark(input, 'works', work.id, summaryKey) : undefined}
+                />
               </p>
             ) : null}
             <WorkDetail input={input} work={work} level={level} summary={summary} />

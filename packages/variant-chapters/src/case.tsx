@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import { present, type CaseStudyPageProps } from '@portfolio/kit/sections';
 import { Book as BookPage, Folios, Page } from './chrome';
 import { chapterHalf, contentsHalf, DropCap, Turnstile, type TurnHalf } from './chapter';
@@ -6,14 +7,22 @@ import { documentHref, Picture } from './media';
 import { buildBook, headPage, listed, spelled } from './model/book';
 import {
   ANCHORS,
+  ChapterTitle,
   chapterHref,
   idOf,
+  joined,
+  Listed,
+  listParts,
   locatorHref,
   Md,
+  mk,
   Out,
+  partTitle,
   cite,
   Unbroken,
   When,
+  type At,
+  type FieldMarks,
   type Input,
 } from './text';
 
@@ -39,11 +48,14 @@ function RunIn({
   source,
   input,
   id,
+  field,
 }: {
   head: string;
   source: string | undefined;
   input: Input;
   id: string;
+  /** Its field's marker, in a preview render. */
+  field?: FieldMarks;
 }) {
   if (!present(source)) return null;
   return (
@@ -51,7 +63,7 @@ function RunIn({
       <h2 className="ri__h" data-type-role="title">
         {head}.
       </h2>{' '}
-      <Md source={source} input={input} className="ri__text" role="body" />
+      <Md source={source} input={input} className="ri__text" role="body" field={field} />
     </section>
   );
 }
@@ -71,11 +83,45 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
     const found = input.portfolio.evidence.find((e) => e.id === id);
     return found ? [found] : [];
   });
+  const own = (...rest: (string | number)[]): At => ['works', work.id, ...rest];
+  const studyField = (...rest: (string | number)[]) =>
+    fieldMark(input, 'works', work.id, 'caseStudy', ...rest);
+  // A plate's caption: its own, or the work's title; then its place.
+  const captionOf = (placement: (typeof more)[number] | undefined) => {
+    const index = placement ? (work.media ?? []).indexOf(placement) : -1;
+    const captioned = present(placement?.caption);
+    return {
+      text: captioned ? placement!.caption! : work.title,
+      node: captioned
+        ? mk(input, placement!.caption, own('media', index, 'caption'))
+        : mk(input, work.title, own('title')),
+      at: captioned ? own('media', index, 'caption') : own('title'),
+      place: (location: string | undefined) =>
+        location ? (
+          input.marks ? (
+            <>
+              {', '}
+              {mk(input, location, own('media', index, 'location'))}
+            </>
+          ) : (
+            `, ${location}`
+          )
+        ) : null,
+    };
+  };
   const facts: [string, ReactNode][] = [];
-  if (work.role) facts.push(['Role', work.role]);
+  if (work.role) facts.push(['Role', mk(input, work.role, own('role'))]);
   if (work.period?.start)
     facts.push(['Since', <When key="s" raw={work.period.start} input={input} />]);
-  if (work.tools?.length) facts.push(['Made with', listed(work.tools)]);
+  if (work.tools?.length)
+    facts.push([
+      'Made with',
+      input.marks ? (
+        <Listed input={input} parts={listParts(work.tools, own('tools'))} />
+      ) : (
+        listed(work.tools)
+      ),
+    ]);
   if (work.links?.length)
     facts.push([
       'Links',
@@ -83,7 +129,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         {work.links.map((link, i) => (
           <span key={link.url}>
             {i > 0 ? ', ' : null}
-            <Out url={link.url} input={input}>
+            <Out
+              url={link.url}
+              input={input}
+              item={own('links', i)}
+              {...(link.label !== undefined ? { at: own('links', i, 'label') } : {})}
+            >
               {link.label ?? link.platform ?? link.url}
             </Out>
           </span>
@@ -98,12 +149,21 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
         {evidence.map((e, i) => {
           const where = book.printed.get(e.id);
           return (
-            <span key={e.id}>
+            <span key={e.id} {...itemMark(input, 'evidence', e.id)}>
               {i > 0 ? '; ' : null}
-              {e.title ?? e.statement}
+              {mk(input, e.title ?? e.statement, [
+                'evidence',
+                e.id,
+                e.title !== undefined ? 'title' : 'statement',
+              ])}
               {e.publication || e.venue ? (
                 <>
-                  , <i>{e.publication ?? e.venue}</i>
+                  {', '}
+                  <i
+                    {...fieldMark(input, 'evidence', e.id, e.publication ? 'publication' : 'venue')}
+                  >
+                    {e.publication ?? e.venue}
+                  </i>
                 </>
               ) : null}
               {where ? (
@@ -130,9 +190,21 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           href: chapterHref(input, chapter, nextPart.key),
           dir: `Next in chapter ${spelled(chapter.n)}`,
           title: nextPart.title,
+          node: partTitle(input, nextPart),
           sub: book.options.folios ? `page ${headPage(nextPart)}` : chapter.title,
+          ...(book.options.folios
+            ? {}
+            : { subNode: <ChapterTitle input={input} chapter={chapter} /> }),
         }
       : undefined;
+  const fromTitle = chapter ? (
+    input.marks ? (
+      <ChapterTitle input={input} chapter={chapter} />
+    ) : (
+      chapter.title
+    )
+  ) : null;
+  const leadCaption = captionOf(lead);
   const story =
     [study.challenge, study.context, study.role, study.constraints].some(present) ||
     present(work.description);
@@ -149,15 +221,26 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             {chapter && at ? (
               <p className="cs-from ch-caps">
                 <a href={locatorHref(input, at)}>
-                  Chapter {chapter.n}: {chapter.title}
+                  Chapter {chapter.n}: {fromTitle}
                   {book.options.folios ? `, page ${at.page}` : null}
                 </a>
               </p>
             ) : null}
-            <h1 className="cs-title" id={idOf(input, `${ANCHORS.case}-h`)} data-type-role="display">
+            <h1
+              className="cs-title"
+              id={idOf(input, `${ANCHORS.case}-h`)}
+              data-type-role="display"
+              {...fieldMark(input, ...own('title'))}
+            >
               {work.title}
             </h1>
-            <Md source={work.summary} input={input} className="cs-lede" role="quote" />
+            <Md
+              source={work.summary}
+              input={input}
+              className="cs-lede"
+              role="quote"
+              field={fieldMark(input, ...own('summary'))}
+            />
             {facts.length > 0 ? (
               <dl className="ch-facts" data-type-role="body-compact">
                 {facts.map(([term, value], i) => (
@@ -182,8 +265,15 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 <figcaption className="pl__cap" data-type-role="caption">
                   {chapter ? <span className="pl__no">Plate {chapter.n}.1</span> : null}{' '}
                   <span>
-                    {present(lead?.caption) ? lead.caption : work.title}
-                    {present(lead?.caption) && lead.location ? `, ${lead.location}` : null}.
+                    {input.marks
+                      ? leadCaption.node
+                      : present(lead?.caption)
+                        ? lead.caption
+                        : work.title}
+                    {present(lead?.caption) && lead.location
+                      ? leadCaption.place(lead.location)
+                      : null}
+                    .
                   </span>
                 </figcaption>
               </figure>
@@ -200,6 +290,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                     </span>
                   ) : null;
                   const caption = present(placement.caption) ? placement.caption : work.title;
+                  const marked = captionOf(placement);
                   if (input.media[placement.asset]?.kind === 'image') {
                     return (
                       <figure key={placement.asset} className="pl pl--more">
@@ -207,8 +298,8 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                         <figcaption className="pl__cap" data-type-role="caption">
                           {no}{' '}
                           <span>
-                            {caption}
-                            {placement.location ? `, ${placement.location}` : null}.
+                            {input.marks ? marked.node : caption}
+                            {marked.place(placement.location)}.
                           </span>
                         </figcaption>
                       </figure>
@@ -218,7 +309,17 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   return (
                     <figure key={placement.asset} className="pl pl--doc">
                       <figcaption className="pl__cap" data-type-role="caption">
-                        {no} {href ? <a href={href}>{caption}</a> : caption}.
+                        {no}{' '}
+                        {href ? (
+                          <a href={href} {...fieldMark(input, ...marked.at)}>
+                            {caption}
+                          </a>
+                        ) : input.marks ? (
+                          marked.node
+                        ) : (
+                          caption
+                        )}
+                        .
                       </figcaption>
                     </figure>
                   );
@@ -228,7 +329,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             {work.highlights?.length ? (
               <ul className="pl__hl ch-bars" role="list" data-type-role="body-compact">
                 {work.highlights.map((h, i) => (
-                  <li key={i}>
+                  <li key={i} {...fieldMark(input, ...own('highlights', i))}>
                     <Unbroken text={h} />
                   </li>
                 ))}
@@ -243,7 +344,12 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             id={idOf(input, ANCHORS.story)}
           >
             <div className="fl fl--prose">
-              <DropCap source={work.description} input={input} className="cs-desc" />
+              <DropCap
+                source={work.description}
+                input={input}
+                className="cs-desc"
+                field={fieldMark(input, ...own('description'))}
+              />
               {(['challenge', 'context', 'role', 'constraints'] as const).map((key) => (
                 <RunIn
                   key={key}
@@ -251,6 +357,7 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   source={study[key]}
                   input={input}
                   id={anchor(key)}
+                  field={studyField(key)}
                 />
               ))}
             </div>
@@ -275,19 +382,34 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             </div>
             <ol className="dc__list" role="list">
               {study.decisions.map((decision, i) => (
-                <li key={i} className="dc">
+                <li
+                  key={i}
+                  className="dc"
+                  {...itemMark(input, 'works', work.id, 'caseStudy', 'decisions', i)}
+                >
                   <div className="dc__v">
                     <span className="dc__n" aria-hidden="true">
                       {i + 1}
                     </span>
                     <h3 className="dc__t" data-type-role="title">
-                      <Md source={decision.decision} input={input} inline />
+                      <Md
+                        source={decision.decision}
+                        input={input}
+                        inline
+                        field={studyField('decisions', i, 'decision')}
+                      />
                     </h3>
                   </div>
                   <div className="dc__r">
                     {present(decision.rationale) ? (
                       <div className="dc__why" data-type-role="body">
-                        <b>Why.</b> <Md source={decision.rationale} input={input} inline />
+                        <b>Why.</b>{' '}
+                        <Md
+                          source={decision.rationale}
+                          input={input}
+                          inline
+                          field={studyField('decisions', i, 'rationale')}
+                        />
                       </div>
                     ) : null}
                     {present(decision.alternatives) ? (
@@ -299,6 +421,19 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                           )}
                           input={input}
                           inline
+                          field={
+                            /^(A|An|The)\b/.test(decision.alternatives)
+                              ? derivedMark(
+                                  input,
+                                  'works',
+                                  work.id,
+                                  'caseStudy',
+                                  'decisions',
+                                  i,
+                                  'alternatives',
+                                )
+                              : studyField('decisions', i, 'alternatives')
+                          }
                         />
                       </p>
                     ) : null}
@@ -317,12 +452,14 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 source={study.evidence}
                 input={input}
                 id={anchor('evidence')}
+                field={studyField('evidence')}
               />
               <RunIn
                 head={HEADS.outcomes}
                 source={study.outcomes}
                 input={input}
                 id={anchor('outcomes')}
+                field={studyField('outcomes')}
               />
             </Page>
             <span className="ch-gutter" aria-hidden="true" />
@@ -336,16 +473,42 @@ export function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   <h2 className="aw__h ch-caps" id={idOf(input, 'ch--afterword-h')}>
                     Afterword
                   </h2>
-                  <Md source={study.reflection} input={input} className="aw__text" role="quote" />
+                  <Md
+                    source={study.reflection}
+                    input={input}
+                    className="aw__text"
+                    role="quote"
+                    field={studyField('reflection')}
+                  />
                 </section>
               ) : null}
               {praise.map((e) => (
-                <figure key={e.id} className="cs-praise">
+                <figure key={e.id} className="cs-praise" {...itemMark(input, 'evidence', e.id)}>
                   <blockquote data-type-role="quote">
-                    <Md source={e.excerpt ?? e.statement} input={input} />
+                    <Md
+                      source={e.excerpt ?? e.statement}
+                      input={input}
+                      field={fieldMark(
+                        input,
+                        'evidence',
+                        e.id,
+                        e.excerpt !== undefined ? 'excerpt' : 'statement',
+                      )}
+                    />
                   </blockquote>
                   <figcaption data-type-role="body-compact">
-                    {[e.author ?? e.source?.name, e.publication].filter(Boolean).join(', ')}
+                    {input.marks
+                      ? joined([
+                          e.author
+                            ? mk(input, e.author, ['evidence', e.id, 'author'])
+                            : e.source?.name
+                              ? mk(input, e.source.name, ['evidence', e.id, 'source', 'name'])
+                              : null,
+                          e.publication
+                            ? mk(input, e.publication, ['evidence', e.id, 'publication'])
+                            : null,
+                        ])
+                      : [e.author ?? e.source?.name, e.publication].filter(Boolean).join(', ')}
                     {e.publishedAt ? (
                       <>
                         , <When raw={e.publishedAt} input={input} />

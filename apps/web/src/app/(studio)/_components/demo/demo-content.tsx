@@ -108,10 +108,42 @@ export function ImportReport({
         </>
       ) : null}
       {result.kind === 'imported' && result.unchecked && result.unchecked.length > 0 ? (
-        <p>{`Not checked here: ${result.unchecked.join(', ')}.`}</p>
+        // In plain words, the check names behind a disclosure for whoever asks (the review's
+        // polish: internal names stay out of plain view).
+        <>
+          <p>{`Some of the published site's checks don't run in the demo: ${uncheckedWords(result.unchecked)}.`}</p>
+          <details className="studio-import__unchecked">
+            <summary>Which checks</summary>
+            <p>{result.unchecked.join(', ')}</p>
+          </details>
+        </>
       ) : null}
     </div>
   );
+}
+
+/** What each check the demo can't run is about, as the owner reads it. */
+function uncheckedWord(name: string): string {
+  if (name === 'origin.sample') return 'sample links';
+  if (name === 'origin.stale') return 'out-of-date links';
+  if (name.startsWith('site.appearanceInputs.')) return 'generated color schemes';
+  if (name.startsWith('site.appearance.')) return 'the appearance the site names';
+  if (name.startsWith('site.routes.')) return 'page settings';
+  if (name.startsWith('site.variantControls.')) return "the layout's own settings";
+  if (name === 'derived.unapproved') return 'changed images and data';
+  if (name === 'id.reused' || name === 'urls.vanished') return 'what the live site already has';
+  if (name.startsWith('validator:')) return "an extension's checks";
+  return 'a few others';
+}
+
+/** The checks the demo can't run, in words, each once, the catch-all last. */
+export function uncheckedWords(names: readonly string[]): string {
+  const words = [...new Set(names.map(uncheckedWord))];
+  const others = words.indexOf('a few others');
+  if (others >= 0) words.push(...words.splice(others, 1));
+  return words.length > 1
+    ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+    : (words[0] ?? '');
 }
 
 /** The export's disclosure, as text. */

@@ -80,22 +80,3 @@ export function withRecipe(
     AXES.map((axis) => [axis, kept.has(axis) ? current[axis] : recipe.selection[axis]]),
   ) as Selection;
 }
-
-/**
- * Surprise me: one of `recipes` that changes something, given the kept axes,
- * picked by `random` (0 to 1), or null when none would.
- */
-export function surprise(
-  recipes: readonly Recipe[],
-  current: Selection,
-  kept: ReadonlySet<CatalogAxis>,
-  random: number,
-): Recipe | null {
-  const changes = recipes.filter((recipe) => {
-    const next = withRecipe(current, recipe, kept);
-    return AXES.some((axis) => next[axis] !== current[axis]);
-  });
-  if (changes.length === 0) return null;
-  const at = Math.min(changes.length - 1, Math.floor(Math.max(0, random) * changes.length));
-  return changes[at]!;
-}

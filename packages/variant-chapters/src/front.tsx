@@ -5,25 +5,31 @@ import {
   present,
   type HomePageProps,
 } from '@portfolio/kit/sections';
-import type { CSSProperties } from 'react';
+import { Fragment, type CSSProperties, type ReactNode } from 'react';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { routeHref } from '@portfolio/variant-contract';
 import { Book as BookPage, Folios, Page } from './chrome';
-import { metricParts } from './entries';
+import { metricParts, MetricWords } from './entries';
 import { Picture } from './media';
 import { buildBook, listed, spelled, type Book, type BookRecord } from './model/book';
 import {
   ANCHORS,
   backHref,
   bookHref,
+  ChapterTitle,
   chapterHref,
+  Fields,
   homeHref,
   idOf,
   joined,
   locatorHref,
   longestWord,
   Md,
+  mk,
   Out,
+  partTitle,
   plain,
+  RoleLine,
   Sub,
   TITLE_FROM,
   titleFrom,
@@ -38,6 +44,62 @@ import { DropCap } from './chapter';
 // signature work as its frontispiece, with the imprint along their foot
 // (pages i and ii); then the contents facing the preface (iii and iv).
 
+/** Nodes joined as listed() joins names: "A, B and C". */
+function ListedNodes({ nodes }: { nodes: readonly ReactNode[] }) {
+  return (
+    <>
+      {nodes.map((node, index) => (
+        <Fragment key={index}>
+          {index === 0 ? null : index === nodes.length - 1 ? ' and ' : ', '}
+          {node}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The book's title and subtitle's fields (derivation 5): the thesis, the hero's tagline or the
+ * identity's, derived where a first sentence is cut from it, or the name; a rest cut from the
+ * lead is the lead's field too, derived.
+ */
+function titleFields(input: Input, book: Book) {
+  const { practice, identity } = input.portfolio;
+  const hero = book.front.hero;
+  const lead = [
+    [practice?.thesis, ['practice', 'thesis']],
+    [hero?.tagline, hero ? ['sections', hero.id, 'tagline'] : undefined],
+    [identity.tagline, ['identity', 'tagline']],
+  ].find(([text]) => present(text as string | undefined)) as
+    [string, readonly (string | number)[] | undefined] | undefined;
+  const whole = (text: string | undefined, value: string | undefined) =>
+    value !== undefined && text === value.replace(/\s+/g, ' ').trim();
+  const { title, subtitle } = book.front;
+  const titleMarks =
+    title === identity.name
+      ? fieldMark(input, 'identity', 'name')
+      : lead?.[1]
+        ? whole(title, lead[0])
+          ? fieldMark(input, ...(lead[1] as [string]))
+          : derivedMark(input, ...(lead[1] as [string]))
+        : {};
+  const subtitleMarks =
+    subtitle === undefined
+      ? {}
+      : hero && whole(subtitle, hero.tagline) && lead?.[0] !== hero.tagline
+        ? {
+            ...fieldMark(input, 'sections', hero.id, 'tagline'),
+            ...itemMark(input, 'sections', hero.id),
+          }
+        : lead?.[1] && whole(subtitle, lead[0])
+          ? fieldMark(input, ...(lead[1] as [string]))
+          : lead?.[1] && lead[0].replace(/\s+/g, ' ').includes(subtitle)
+            ? // The lead's rest after its first sentence: its field's, derived (the review's I5).
+              derivedMark(input, ...(lead[1] as [string]))
+            : {};
+  return { titleMarks, subtitleMarks };
+}
+
 function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?: string }) {
   const { identity } = input.portfolio;
   const { hero, thesisSection, title, subtitle, signature, proof, proofSections } = book.front;
@@ -45,15 +107,23 @@ function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?:
   const framedProof = new Set(proofSections.flatMap(({ records }) => records.map((r) => r.id)));
   const loose = proof.filter((record) => !framedProof.has(record.id));
   const proofItem = (record: BookRecord) => {
+    const item =
+      record.type === 'work'
+        ? itemMark(input, 'works', record.id)
+        : itemMark(input, 'evidence', record.id);
     if (record.type === 'evidence' && record.evidence.type === 'metric') {
       const { figure, rest } = metricParts(record.evidence, input);
       return (
-        <li key={record.id}>
+        <li key={record.id} {...item}>
           <span className="tp-proof__n" data-type-role="numeric">
             {figure}
           </span>
           <span>
-            <Unbroken text={rest} />
+            {input.marks ? (
+              <MetricWords evidence={record.evidence} input={input} rest={rest} />
+            ) : (
+              <Unbroken text={rest} />
+            )}
           </span>
         </li>
       );
@@ -68,16 +138,38 @@ function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?:
       record.type === 'work'
         ? record.work.title
         : [e?.title ?? plain(e?.statement), e?.organization].filter(present).join(', ');
+    const node =
+      record.type === 'work' ? (
+        mk(input, text, ['works', record.id, 'title'])
+      ) : input.marks && e ? (
+        <Fields
+          input={input}
+          parts={[
+            [
+              e.title ?? plain(e.statement),
+              ['evidence', e.id, e.title !== undefined ? 'title' : 'statement'],
+            ],
+            [e.organization, ['evidence', e.id, 'organization']],
+          ]}
+        />
+      ) : (
+        text
+      );
     return (
-      <li key={record.id}>
+      <li key={record.id} {...item}>
         <span className="tp-proof__n" data-type-role="numeric">
           {e?.receivedAt ? <When raw={e.receivedAt} input={input} /> : null}
         </span>
         <span>
-          {at ? <a href={locatorHref(input, at)}>{text}</a> : text}
+          {at ? <a href={locatorHref(input, at)}>{node}</a> : node}
           {said ? (
             <>
-              . <Words source={said} input={input} />
+              {'. '}
+              <Words
+                source={said}
+                input={input}
+                at={['evidence', e!.id, e!.statement !== undefined ? 'statement' : 'description']}
+              />
             </>
           ) : null}
         </span>
@@ -89,18 +181,22 @@ function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?:
   const thesisFromId = idOf(input, TITLE_FROM);
   const first = book.chapters[0];
   const heroFrame = hero ? frameAttributes(hero, input, true) : {};
-  const ctas = (hero?.ctas ?? []).filter((cta) => present(cta.label));
+  const ctas = (hero?.ctas ?? [])
+    .map((cta, index) => ({ cta, index }))
+    .filter(({ cta }) => present(cta.label));
+  const { titleMarks, subtitleMarks } = titleFields(input, book);
   const heading = (
     <>
       <h1
         className="tp-title"
         data-type-role="display"
         style={{ '--layout-ch-title-word': longestWord([title]) } as CSSProperties}
+        {...titleMarks}
       >
         {title}
       </h1>
       {present(subtitle) ? (
-        <p className="tp-sub" data-type-role="quote">
+        <p className="tp-sub" data-type-role="quote" {...subtitleMarks}>
           {subtitle}
         </p>
       ) : null}
@@ -127,9 +223,19 @@ function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?:
               chapter.
             </p>
           ) : null}
-          {present(hero?.title) ? <p className="ch-label ch-caps">{hero.title}</p> : null}
-          <Sub section={hero} className="ch-label" />
-          <p className="tp-author" data-type-role="body">
+          {present(hero?.title) ? (
+            <p className="ch-label ch-caps" {...fieldMark(input, 'sections', hero.id, 'title')}>
+              {hero.title}
+            </p>
+          ) : null}
+          <Sub section={hero} input={input} className="ch-label" />
+          <p
+            className="tp-author"
+            data-type-role="body"
+            {...(hero?.name !== undefined
+              ? fieldMark(input, 'sections', hero.id, 'name')
+              : fieldMark(input, 'identity', 'name'))}
+          >
             {hero?.name ?? identity.name}
           </p>
           {thesisSection ? (
@@ -153,8 +259,13 @@ function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?:
             ) : null}
             <span className="tp-more">
               <a href={homeHref(input, ANCHORS.contents)}>Contents</a>
-              {ctas.map((cta) => (
-                <a key={cta.url} href={bookHref(input, book, cta.url)}>
+              {ctas.map(({ cta, index }) => (
+                <a
+                  key={cta.url}
+                  href={bookHref(input, book, cta.url)}
+                  {...itemMark(input, 'sections', hero!.id, 'ctas', index)}
+                  {...fieldMark(input, 'sections', hero!.id, 'ctas', index, 'label')}
+                >
                   {cta.label}
                 </a>
               ))}
@@ -168,7 +279,7 @@ function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?:
           <span className="ch-gutter" aria-hidden="true" />
           <Page side="recto">
             {signature ? (
-              <figure className="fp">
+              <figure className="fp" {...itemMark(input, 'works', signature.id)}>
                 <Picture
                   placement={signature.cover ?? signature.media?.[0]}
                   input={input}
@@ -177,14 +288,34 @@ function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?:
                 />
                 <figcaption className="fp__cap">
                   <span className="fp__label ch-caps">Frontispiece</span>
-                  <span className="fp__t" data-type-role="title">
+                  <span
+                    className="fp__t"
+                    data-type-role="title"
+                    {...fieldMark(input, 'works', signature.id, 'title')}
+                  >
                     {signature.title}
                   </span>
                   <span className="fp__text" data-type-role="body-compact">
                     {signature.summary ? (
-                      <Md source={signature.summary} input={input} inline />
+                      <Md
+                        source={signature.summary}
+                        input={input}
+                        inline
+                        field={fieldMark(input, 'works', signature.id, 'summary')}
+                      />
                     ) : null}
-                    {signature.role ? ` ${signature.role}` : null}
+                    {signature.role ? (
+                      input.marks ? (
+                        <>
+                          {' '}
+                          <Mark input={input} at={['works', signature.id, 'role']}>
+                            {signature.role}
+                          </Mark>
+                        </>
+                      ) : (
+                        ` ${signature.role}`
+                      )
+                    ) : null}
                     {signature.period?.start ? (
                       <>
                         , since <When raw={signature.period.start} input={input} />
@@ -210,20 +341,66 @@ function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?:
       <div className="tp-band">
         <div className="tp-band__v">
           {present(hero?.subtagline) ? (
-            <p className="tp-now" data-type-role="body">
+            <p
+              className="tp-now"
+              data-type-role="body"
+              {...itemMark(input, 'sections', hero.id)}
+              {...fieldMark(input, 'sections', hero.id, 'subtagline')}
+            >
               {hero.subtagline}
             </p>
           ) : null}
-          {thesisFrom ? <Sub section={thesisSection} className="tp-from" /> : null}
+          {thesisFrom ? (
+            <Sub section={thesisSection} input={input} className="tp-from" item />
+          ) : null}
           <p className="tp-who" data-type-role="body-compact">
-            {[
-              identity.tagline,
-              identity.location,
-              identity.pronouns ? `Pronouns ${identity.pronouns}` : undefined,
-            ]
-              .filter(present)
-              .map((part) => `${part.replace(/\.$/, '')}.`)
-              .join(' ')}
+            {input.marks
+              ? joined(
+                  [
+                    present(identity.tagline)
+                      ? mk(
+                          input,
+                          `${identity.tagline.replace(/\.$/, '')}.`,
+                          ['identity', 'tagline'],
+                          {
+                            derived: true,
+                          },
+                        )
+                      : null,
+                    present(identity.location)
+                      ? mk(
+                          input,
+                          `${identity.location.replace(/\.$/, '')}.`,
+                          ['identity', 'location'],
+                          {
+                            derived: true,
+                          },
+                        )
+                      : null,
+                    identity.pronouns ? (
+                      <Fragment key="p">
+                        {'Pronouns '}
+                        {mk(
+                          input,
+                          `${identity.pronouns.replace(/\.$/, '')}.`,
+                          ['identity', 'pronouns'],
+                          {
+                            derived: true,
+                          },
+                        )}
+                      </Fragment>
+                    ) : null,
+                  ],
+                  ' ',
+                )
+              : [
+                  identity.tagline,
+                  identity.location,
+                  identity.pronouns ? `Pronouns ${identity.pronouns}` : undefined,
+                ]
+                  .filter(present)
+                  .map((part) => `${part.replace(/\.$/, '')}.`)
+                  .join(' ')}
           </p>
         </div>
         <div className="tp-band__r">
@@ -243,7 +420,11 @@ function TitlePage({ input, book, notice }: { input: Input; book: Book; notice?:
                 aria-labelledby={titled ? headId : undefined}
               >
                 {titled ? (
-                  <p className="tp-proof__h ch-caps" id={headId}>
+                  <p
+                    className="tp-proof__h ch-caps"
+                    id={headId}
+                    {...fieldMark(input, 'sections', section.id, 'title')}
+                  >
                     {section.title}
                   </p>
                 ) : null}
@@ -271,10 +452,13 @@ function Contents({ input, book }: { input: Input; book: Book }) {
   ].filter((bit): bit is string => bit !== undefined);
   // The owner's chronology sections the chapters are made from, by their own titles: the
   // book splits their entries across its chapters, so the contents names where they came from.
-  const sources = input.portfolio.sections
-    .filter((section) => section.kind === 'chronology' && chronologyOf(section, input).length > 0)
-    .map((section) => section.title)
-    .filter(present);
+  const sourceSections = input.portfolio.sections.filter(
+    (section) =>
+      section.kind === 'chronology' &&
+      chronologyOf(section, input).length > 0 &&
+      present(section.title),
+  );
+  const sources = sourceSections.map((section) => section.title!);
   const count = book.chapters.length;
   const list = (
     <>
@@ -288,7 +472,23 @@ function Contents({ input, book }: { input: Input; book: Book }) {
             {spelled(count).replace(/^./, (c) => c.toUpperCase())}{' '}
             {count === 1 ? 'chapter' : 'chapters'}
             {/* P2-17: the owner named the chapters, so there is no derivation to name. */}
-            {book.derivedFrom === 'owner' ? '.' : `, from ${listed(sources)}.`}
+            {book.derivedFrom === 'owner' ? (
+              '.'
+            ) : input.marks ? (
+              <>
+                {', from '}
+                <ListedNodes
+                  nodes={sourceSections.map((section) =>
+                    mk(input, section.title, ['sections', section.id, 'title'], {
+                      item: ['sections', section.id],
+                    }),
+                  )}
+                />
+                {'.'}
+              </>
+            ) : (
+              `, from ${listed(sources)}.`
+            )}
           </p>
         ) : null}
       </div>
@@ -306,8 +506,12 @@ function Contents({ input, book }: { input: Input; book: Book }) {
         }
       >
         {preface ? (
-          <li className="toc__fm">
-            <a href={`#${idOf(input, ANCHORS.preface)}`} data-type-role="title">
+          <li className="toc__fm" {...itemMark(input, 'sections', preface.id)}>
+            <a
+              href={`#${idOf(input, ANCHORS.preface)}`}
+              data-type-role="title"
+              {...(present(preface.title) ? fieldMark(input, 'sections', preface.id, 'title') : {})}
+            >
               {present(preface.title) ? preface.title : 'Preface'}
             </a>
             {book.options.folios ? (
@@ -326,6 +530,20 @@ function Contents({ input, book }: { input: Input; book: Book }) {
             parts.length > 7
               ? `${parts.slice(0, 6).join(', ')}, and ${spelled(parts.length - 6)} more`
               : listed(parts);
+          // The same line in a preview render, each part's title in its Mark.
+          const nodes = chapter.parts
+            .slice(1)
+            .filter((part) => present(part.title))
+            .map((part) => partTitle(input, part));
+          const shownNode =
+            nodes.length > 7 ? (
+              <>
+                {joined(nodes.slice(0, 6))}
+                {`, and ${spelled(nodes.length - 6)} more`}
+              </>
+            ) : (
+              <ListedNodes nodes={nodes} />
+            );
           const pages = chapter.lastPage - chapter.firstPage + 1;
           return (
             <li key={chapter.slug} className="toc__ch" data-n={chapter.n} data-ink={chapter.ink}>
@@ -335,7 +553,7 @@ function Contents({ input, book }: { input: Input; book: Book }) {
                 </span>
                 <span className="toc__t" data-type-role="headline">
                   <span className="ch-sr">Chapter {chapter.n}: </span>
-                  {chapter.title}
+                  <ChapterTitle input={input} chapter={chapter} />
                 </span>
                 {book.options.folios ? (
                   <span className="toc__pg" data-type-role="numeric">
@@ -348,7 +566,21 @@ function Contents({ input, book }: { input: Input; book: Book }) {
                 {joined(
                   [chapter.span, listed(chapter.roles)].filter(present).map((part) => (
                     <span key={part} className="toc__run">
-                      {part}.
+                      {input.marks && part !== chapter.span ? (
+                        <ListedNodes
+                          nodes={chapter.roles.map((role, i) => (
+                            <RoleLine
+                              key={i}
+                              input={input}
+                              entry={chapter.entries[i]!}
+                              text={role}
+                            />
+                          ))}
+                        />
+                      ) : (
+                        part
+                      )}
+                      .
                     </span>
                   )),
                   ' ',
@@ -361,7 +593,7 @@ function Contents({ input, book }: { input: Input; book: Book }) {
               ) : null}
               {shown ? (
                 <p className="toc__in" data-type-role="body-compact">
-                  {shown}.
+                  {input.marks ? shownNode : shown}.
                 </p>
               ) : null}
               <span className="toc__ticks" aria-hidden="true">
@@ -382,7 +614,27 @@ function Contents({ input, book }: { input: Input; book: Book }) {
             </span>
           ) : null}
           <p className="toc__yr" data-type-role="body-compact">
-            {listed(backBits)}.
+            {input.marks ? (
+              <ListedNodes
+                nodes={backBits.map((bit) =>
+                  bit === `Also by ${input.portfolio.identity.name}` ? (
+                    <Fragment key={bit}>
+                      {'Also by '}
+                      {mk(input, input.portfolio.identity.name, ['identity', 'name'])}
+                    </Fragment>
+                  ) : book.back.services && bit === book.back.services.title ? (
+                    mk(input, bit, ['sections', book.back.services.id, 'title'], {
+                      item: ['sections', book.back.services.id],
+                    })
+                  ) : (
+                    bit
+                  ),
+                )}
+              />
+            ) : (
+              listed(backBits)
+            )}
+            .
           </p>
         </li>
       </ol>
@@ -408,19 +660,30 @@ function Contents({ input, book }: { input: Input; book: Book }) {
           <Page side="recto">
             {quote ? (
               <article className="epi" {...frameAttributes(quote, input, true)}>
-                {present(quote.title) ? <p className="ch-label ch-caps">{quote.title}</p> : null}
-                <Sub section={quote} className="ch-label" />
+                {present(quote.title) ? (
+                  <p
+                    className="ch-label ch-caps"
+                    {...fieldMark(input, 'sections', quote.id, 'title')}
+                  >
+                    {quote.title}
+                  </p>
+                ) : null}
+                <Sub section={quote} input={input} className="ch-label" />
                 <figure>
                   <blockquote data-type-role="quote">
-                    <p>{quote.text}</p>
+                    <p {...fieldMark(input, 'sections', quote.id, 'text')}>{quote.text}</p>
                   </blockquote>
                   {quote.attribution || quote.source ? (
                     <figcaption data-type-role="body-compact">
-                      {quote.attribution}
+                      {mk(input, quote.attribution, ['sections', quote.id, 'attribution'])}
                       {quote.attribution && quote.source ? ', ' : null}
                       {quote.source ? (
                         <cite>
-                          <Out url={quote.sourceUrl} input={input}>
+                          <Out
+                            url={quote.sourceUrl}
+                            input={input}
+                            at={['sections', quote.id, 'source']}
+                          >
                             {quote.source}
                           </Out>
                         </cite>
@@ -436,16 +699,33 @@ function Contents({ input, book }: { input: Input; book: Book }) {
                 {...frameAttributes(preface, input, true)}
                 aria-labelledby={idOf(input, ANCHORS.preface)}
               >
-                <h2 className="pf__h" id={idOf(input, ANCHORS.preface)} data-type-role="headline">
+                <h2
+                  className="pf__h"
+                  id={idOf(input, ANCHORS.preface)}
+                  data-type-role="headline"
+                  {...(present(preface.title)
+                    ? fieldMark(input, 'sections', preface.id, 'title')
+                    : {})}
+                >
                   {present(preface.title) ? preface.title : 'Preface'}
                 </h2>
-                <Sub section={preface} />
+                <Sub section={preface} input={input} />
                 {present(hero?.tagline) ? (
-                  <p className="pf__lead" data-type-role="quote">
+                  <p
+                    className="pf__lead"
+                    data-type-role="quote"
+                    {...itemMark(input, 'sections', hero.id)}
+                    {...fieldMark(input, 'sections', hero.id, 'tagline')}
+                  >
                     {hero.tagline}
                   </p>
                 ) : null}
-                <DropCap source={preface.body} input={input} className="pf__text" />
+                <DropCap
+                  source={preface.body}
+                  input={input}
+                  className="pf__text"
+                  field={fieldMark(input, 'sections', preface.id, 'body')}
+                />
               </article>
             ) : null}
           </Page>

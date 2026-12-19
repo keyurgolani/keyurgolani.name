@@ -217,6 +217,7 @@ export function HistoryTask({
   canRollback,
   onMoved,
   catalog,
+  held = null,
 }: {
   /** The owner's backend: only it has publication history and pointer moves. */
   backend: OwnerBackend;
@@ -227,6 +228,11 @@ export function HistoryTask({
   onMoved: () => Promise<void>;
   /** What the build offers, so a compare reads each retired id as its survivor (LANG-1). */
   catalog?: AppearanceCatalog;
+  /**
+   * Why the draft can't go yet beyond the session's own reasons (Studio v1.1's autosave): a Look
+   * change still saving, or one that didn't save. Publish holds, with it as the reason.
+   */
+  held?: string | null;
 }) {
   // The lists as the store last answered, or null before it has.
   const [lists, setLists] = useState<HistoryLists | null>(null);
@@ -333,8 +339,8 @@ export function HistoryTask({
     await list();
   }
 
-  const request = publishRequest(session);
-  const blocker = publishBlocker(session);
+  const request = held === null ? publishRequest(session) : null;
+  const blocker = held ?? publishBlocker(session);
 
   return (
     <div className="studio-history">

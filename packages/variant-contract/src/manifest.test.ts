@@ -315,7 +315,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: 'a newer contract minor, reported alone',
-    change: (m) => Object.assign(m, { contract: '2.2', budget: {} }),
+    change: (m) => Object.assign(m, { contract: '2.3', budget: {} }),
     expect: [['manifest.contract-newer', '/contract']],
   },
   {
@@ -801,10 +801,10 @@ test("each first-party composition declares its approved animation count, and Fl
   );
 });
 
-test('this host reads contract 2.0 and 2.1 manifests, and refuses 2.2 (K-4)', () => {
-  for (const contract of ['2.0', '2.1'])
+test('this host reads contract 2.0, 2.1 and 2.2 manifests, and refuses 2.3 (K-4; 2.2, Studio v1.1)', () => {
+  for (const contract of ['2.0', '2.1', '2.2'])
     assert.deepEqual(records(manifest((m) => (m.contract = contract))), [], contract);
-  assert.deepEqual(records(manifest((m) => (m.contract = '2.2'))), [
+  assert.deepEqual(records(manifest((m) => (m.contract = '2.3'))), [
     ['manifest.contract-newer', '/contract'],
   ]);
 });

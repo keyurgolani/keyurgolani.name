@@ -4,7 +4,7 @@ import { DEFAULT_PORTFOLIO } from '../harness/app-server.mjs';
 import { expect, test } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft, signIn } from '../harness/preview-grants';
-import { openTask, optionsIn, pick, picker } from '../harness/studio-tasks';
+import { openTask, optionsIn, pick, picker, reveal } from '../harness/studio-tasks';
 import { ownerApp } from '../harness/profile-matrix';
 
 // Studio's Publish history task (#8, Slice 6), against the built server
@@ -23,11 +23,15 @@ test.use({ appOptions: ownerApp(secret.hash) });
 test.use({ studioLastTask: 'content' });
 test.describe.configure({ mode: 'serial' });
 
-const line = (page: Page, label: string) =>
-  page
-    .locator('.studio-state__line')
-    .filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) })
-    .locator('dd');
+/** The working draft's version, or null with none, read as Studio reads it. */
+const workingVersion = (page: Page) =>
+  page.evaluate(async () => {
+    const response = await fetch('/api/studio/draft.getWorking');
+    return (
+      ((await response.json()) as { data: { draft: { version: number } | null } }).data.draft
+        ?.version ?? null
+    );
+  });
 
 const short = (id: string) => id.slice(0, 16);
 
@@ -59,7 +63,8 @@ const eventsOf = (page: Page) =>
       .events;
   });
 
-const history = (page: Page) => page.getByRole('region', { name: 'Publish history' });
+/** History's section (Studio v1.1), which holds the publish timeline. */
+const history = (page: Page) => page.getByRole('region', { name: 'History', exact: true });
 
 /**
  * Makes the working draft publishable the owner's way: the harness's site
@@ -69,8 +74,8 @@ const history = (page: Page) => page.getByRole('region', { name: 'Publish histor
  */
 async function choosePublishable(page: Page, version: number): Promise<number> {
   await openTask(page, 'Appearance');
-  const form = page.getByRole('form', { name: 'Appearance' });
-  const composition = picker(form, 'Composition the site shows');
+  const composition = picker(page, 'Composition the site shows');
+  await reveal(composition);
   // The workspace renders its options once the draft is in: wait for one, as #124 does.
   await expect(
     composition.locator('label[data-option]:not([data-option="missing-variant"])').first(),
@@ -80,8 +85,10 @@ async function choosePublishable(page: Page, version: number): Promise<number> {
   );
   expect(offered.length, 'a composition this build offers').toBeGreaterThan(0);
   await pick(composition, offered[0]!);
-  await page.getByRole('button', { name: 'Save draft' }).click();
-  await expect(line(page, 'Draft')).toHaveText(`Saved draft, version ${version + 1}.`);
+  // Studio v1.1 autosaves the pick: the save state says the version it made.
+  await expect(page.locator('[data-slot="save"]')).toContainText(
+    `Draft saved, version ${version + 1}`,
+  );
   return version + 1;
 }
 
@@ -145,11 +152,8 @@ test(
         `^Published: .* Revision ${short(after.liveRevisionId!)}, number ${after.seq}, is live now\\.$`,
       ),
     );
-    await expect(line(page, 'Live')).toHaveText(
-      `Revision ${short(after.liveRevisionId!)}, number ${after.seq}, is live.`,
-    );
     // Publishing closes the draft, and the new revision heads the list as live.
-    await expect(line(page, 'Draft')).toHaveText('No saved draft yet.');
+    await expect.poll(() => workingVersion(page)).toBeNull();
     await expect(history(page).locator('.studio-history__revision').first()).toContainText(
       `Revision ${short(after.liveRevisionId!)}`,
     );
@@ -292,10 +296,13 @@ test(
       `Revision ${short(target)}, number ${after.seq}, is live now.`,
     );
     // The working draft is the one seeded, at its version, and now starts from a revision that isn't live.
-    await expect(line(page, 'Draft')).toHaveText(`Saved draft, version ${draft.version}.`);
-    await expect(line(page, 'Publish')).toHaveText(
-      'Not ready to publish: the live revision changed since the draft started.',
+    expect(await workingVersion(page)).toBe(draft.version);
+    // Publish holds it, in its dialog: the draft started from a revision that isn't live now.
+    await page.locator('[data-slot="publish"] button').click();
+    await expect(page.locator('dialog.studio-publish')).toContainText(
+      'the live revision changed since the draft started',
     );
+    await page.keyboard.press('Escape');
     const kept = await page.evaluate(async () => {
       const response = await fetch('/api/studio/draft.getWorking');
       return ((await response.json()) as { data: { draft: { draftId: string; version: number } } })

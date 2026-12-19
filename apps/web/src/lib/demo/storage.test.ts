@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_PREFIX, demoStore, MEMORY_ONLY_NOTICE, SELECTION_KEY, WORKING_KEY } from './storage';
+import {
+  DEMO_LOCKS_KEY,
+  DEMO_PREFIX,
+  demoStore,
+  MEMORY_ONLY_NOTICE,
+  SELECTION_KEY,
+  WORKING_KEY,
+} from './storage';
 import { FakeStorage } from './test-support';
 
 // Demo Studio's storage (#9): `portfolio-demo:` keys alone, the selection
@@ -115,4 +122,18 @@ test("a full reset deletes every portfolio-demo: key in both stores, any version
   }
   assert.equal(store.read(SELECTION_KEY), null);
   assert.equal(store.read(WORKING_KEY), null);
+});
+
+test("a full reset clears Demo's locks with every portfolio-demo: key", () => {
+  assert.equal(DEMO_LOCKS_KEY, 'portfolio-demo:v1:locks');
+  const local = new FakeStorage();
+  local.setItem(DEMO_LOCKS_KEY, '["variant"]');
+  local.setItem('studio.locks', '["colorScheme"]');
+  demoStore(local, new FakeStorage()).clearAll();
+  assert.equal(local.getItem(DEMO_LOCKS_KEY), null);
+  assert.equal(
+    local.getItem('studio.locks'),
+    '["colorScheme"]',
+    "the owner's locks are the owner's",
+  );
 });

@@ -1,7 +1,8 @@
 import type { Section } from '@portfolio/schema';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import { githubSnapshot, hrefFor, type SectionRendererProps } from '@portfolio/kit/sections';
 import { addressOf, contactLinks, contactRow, formatNumber, present } from '../model';
-import { Out, Paren, Phrase, uiLang, Words } from '../parts';
+import { Out, Paren, Phrase, titleMarks, uiLang, Words } from '../parts';
 import { RuledTable } from './ruled-table';
 
 // The page's end (brief §5.1, components 17 and 8): the contact finale,
@@ -41,21 +42,35 @@ export function ContactRenderer({ input }: SectionRendererProps<Of<'contact'>>) 
       {email ? (
         <p className="ss-email" data-fit={fitOf(email)} data-type-role="display">
           {/* Where an address can't hold the line, it breaks after its @, never inside a word. */}
-          <a href={`mailto:${email}`}>{atBreak(email)}</a>
+          <a href={`mailto:${email}`} {...fieldMark(input, 'identity', 'email')}>
+            {atBreak(email)}
+          </a>
         </p>
       ) : null}
       {present(contact?.message) ? (
         <p className="ss-contact__msg" data-type-role="quote">
-          <Phrase source={contact.message} input={input} />
+          <Phrase source={contact.message} input={input} at={['contact', 'message']} />
         </p>
       ) : null}
       {links.length > 0 ? (
         <dl className="ss-contact__links" data-type-role="body">
           {links.map((link) => {
             const row = contactRow(link);
+            // Its place in its own list: the contact record's links, else the portfolio's.
+            const own = input.portfolio.contact?.links?.length
+              ? (['contact', 'links'] as const)
+              : (['links'] as const);
+            const list = own.length === 2 ? input.portfolio.contact!.links! : input.portfolio.links;
+            const at = [...own, list.indexOf(link)] as const;
             return (
-              <div key={link.url}>
-                <dt data-type-role="body-compact">
+              <div key={link.url} {...itemMark(input, ...at)}>
+                <dt
+                  data-type-role="body-compact"
+                  // The owner's label, where the row names it word for word.
+                  {...(row.label !== undefined && row.label === link.label
+                    ? fieldMark(input, ...at, 'label')
+                    : {})}
+                >
                   {row.label ?? <Words lang={lang}>Link</Words>}
                 </dt>
                 <dd>
@@ -75,14 +90,21 @@ export function ContactRenderer({ input }: SectionRendererProps<Of<'contact'>>) 
 }
 
 export function CtaRenderer({ section, input }: SectionRendererProps<Of<'cta'>>) {
-  const actions = [section.primaryAction, section.secondaryAction].filter(
-    (action): action is NonNullable<typeof action> => action !== undefined,
-  );
+  const actions = (
+    [
+      ['primaryAction', section.primaryAction],
+      ['secondaryAction', section.secondaryAction],
+    ] as const
+  ).flatMap(([key, action]) => (action ? [{ ...action, key }] : []));
   return (
     <div className="ss-cta-row">
       {present(section.description) ? (
         <p data-type-role="body">
-          <Phrase source={section.description} input={input} />
+          <Phrase
+            source={section.description}
+            input={input}
+            at={['sections', section.id, 'description']}
+          />
         </p>
       ) : null}
       {actions.length > 0 ? (
@@ -93,6 +115,7 @@ export function CtaRenderer({ section, input }: SectionRendererProps<Of<'cta'>>)
               className={index === 0 ? 'ss-cta' : undefined}
               href={hrefFor(action.url, input)}
               data-type-role={index === 0 ? 'title' : 'body'}
+              {...fieldMark(input, 'sections', section.id, action.key, 'label')}
             >
               {action.label}
             </a>
@@ -155,6 +178,7 @@ export function GithubRenderer({ section, input }: SectionRendererProps<Of<'gith
       {repos.length > 0 ? (
         <RuledTable
           caption={section.title ?? 'GitHub'}
+          captionMarks={titleMarks(input, section).text}
           lang={lang}
           columns={[
             { label: 'Repository', span: 6 },

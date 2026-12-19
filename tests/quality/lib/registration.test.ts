@@ -243,6 +243,58 @@ test("a unit's contentRuled names each field once, each with its reason; one wit
   }
 });
 
+test("a unit's marksRuled names each field once for each kind of problem, each with its reason, as contentRuled does (Studio v1.1, §5.4.2)", () => {
+  const file = 'quality/units/shell.ts';
+  const good = {
+    field: 'work(*).tags',
+    kind: 'unmarked',
+    reason: 'The tag line joins every tag into one run of text, which no marker splits.',
+    on: 'academic /',
+  };
+  assert.deepEqual(validateUnit({ marksRuled: [good] }, file).marksRuled, [good]);
+  assert.equal(validateUnit({ notApplicable: [] }, file).marksRuled, undefined);
+  const bad: [unknown, RegExp][] = [
+    [[], /marksRuled lists at least one \{ field, reason \}/],
+    [[{ field: good.field }], /marksRuled\[0\]\.reason says why/],
+    [[good, good], /marksRuled\[1\]\.field work\(\*\)\.tags is ruled twice/],
+    [[{ ...good, why: 'x' }], /marksRuled\[0\] has unknown fields: why/],
+    [[{ ...good, on: 'nowhere' }], /marksRuled\[0\]\.on names a pair and a route/],
+    // The kind of problem it silences, one of the mark sweep's (the review's I4).
+    [[{ field: good.field, reason: good.reason }], /marksRuled\[0\]\.kind is the kind of problem/],
+    [[{ ...good, kind: 'typo' }], /marksRuled\[0\]\.kind is the kind of problem/],
+    // An unmarked ruling names its page (the fix-pass check's N3).
+    [
+      [{ field: good.field, kind: 'unmarked', reason: good.reason }],
+      /marksRuled\[0\]\.on names the page an unmarked ruling holds on/,
+    ],
+  ];
+  // One field may be ruled for two kinds.
+  assert.deepEqual(
+    validateUnit({ marksRuled: [good, { ...good, kind: 'verbatim' }] }, file).marksRuled,
+    [good, { ...good, kind: 'verbatim' }],
+  );
+  // Another kind may hold on every page.
+  const everywhere = { field: good.field, kind: 'mismatch', reason: good.reason };
+  assert.deepEqual(validateUnit({ marksRuled: [everywhere] }, file).marksRuled, [everywhere]);
+  // One page each, the same field may be ruled twice; a content ruling names no page.
+  const onPage = { ...good, on: 'academic /work/canopy' };
+  assert.deepEqual(
+    validateUnit({ marksRuled: [onPage, { ...good, on: 'sample /' }] }, file).marksRuled,
+    [onPage, { ...good, on: 'sample /' }],
+  );
+  assert.throws(
+    () =>
+      validateUnit(
+        { contentRuled: [{ field: good.field, reason: good.reason, on: 'sample /' }] },
+        file,
+      ),
+    /contentRuled\[0\] has unknown fields: on/,
+  );
+  for (const [value, message] of bad) {
+    assert.throws(() => validateUnit({ marksRuled: value }, file), message, JSON.stringify(value));
+  }
+});
+
 test('a signed-in Studio surface may say it needs its script, with why; nothing else may', async () => {
   const file = 'quality/surfaces/studio.ts';
   const studio = {

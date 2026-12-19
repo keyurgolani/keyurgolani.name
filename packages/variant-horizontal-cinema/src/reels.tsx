@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { ChronologyEntry, Work } from '@portfolio/schema';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import {
   anchorSection,
   chronologyOf,
@@ -7,7 +8,6 @@ import {
   Heading,
   hrefFor,
   isRoutedWork,
-  LinkText,
   MaybeLink,
   MediaFigure,
   PeriodText,
@@ -24,9 +24,9 @@ import {
 } from '@portfolio/kit/sections';
 import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
 import { mediumLabel } from './model';
-import { ownId, uiLang, Words, yearOf } from './parts';
+import { After, Joined, ownId, uiLang, Words, yearOf } from './parts';
 import { anchorOfScene, SceneFrame } from './scene';
-import { SectionHead } from './words';
+import { OwnLink, SectionHead } from './words';
 import {
   homeScenes,
   isReservedAnchor,
@@ -82,7 +82,13 @@ function captionOf(placement: Placement, work: Work | undefined, ctx: RenderCont
   return (
     <span className="hc-cap">
       <span className="hc-cap__words">
-        {present(placement.caption) ? words : <strong>{words}</strong>}
+        {present(placement.caption) ? (
+          words
+        ) : (
+          <strong {...(work ? fieldMark(ctx.input, 'works', work.id, 'title') : {})}>
+            {words}
+          </strong>
+        )}
         {where ? <span className="hc-cap__where">{`, ${where}`}</span> : null}
       </span>
       {placement.takenAt !== undefined ? (
@@ -134,8 +140,18 @@ function WorkFacts({
   if (work.number !== undefined)
     parts.push(<Words key="number" lang={lang}>{`Episode ${work.number}`}</Words>);
   else if (mediumLabel(work) && work.period) parts.push(mediumLabel(work));
-  if (present(work.publication)) parts.push(work.publication);
-  if (present(work.series) && work.number === undefined) parts.push(work.series);
+  if (present(work.publication))
+    parts.push(
+      <Mark key="publication" input={ctx.input} at={['works', work.id, 'publication']}>
+        {work.publication}
+      </Mark>,
+    );
+  if (present(work.series) && work.number === undefined)
+    parts.push(
+      <Mark key="series" input={ctx.input} at={['works', work.id, 'series']}>
+        {work.series}
+      </Mark>,
+    );
   const when = work.publishedAt ?? work.releasedAt;
   if (when !== undefined) parts.push(<DateText key="when" raw={when} ctx={ctx} />);
   else if (work.period)
@@ -189,14 +205,42 @@ function WorkLinks({
   const video = present(work.videoUrl) ? work.videoUrl : undefined;
   const by = [work.role, work.artist, work.organization].filter(present).join(', ');
   const tools = work.tools?.length ? work.tools.join(', ') : undefined;
+  const { input } = ctx;
+  const toolsLine = (
+    <Joined
+      input={input}
+      blanks
+      parts={(work.tools ?? []).map((tool, index) => [tool, ['works', work.id, 'tools', index]])}
+    />
+  );
   if (!study && !own && links.length === 0 && !audio && !video && !by && !tools) return null;
   return (
     <div className="hc-work__links" data-type-role="body-compact">
       {by || tools ? (
         <p className="hc-work__by">
-          {by}
+          <Joined
+            input={input}
+            parts={[
+              [work.role, ['works', work.id, 'role']],
+              [work.artist, ['works', work.id, 'artist']],
+              [work.organization, ['works', work.id, 'organization']],
+            ]}
+          />
           {by && tools ? '. ' : null}
-          {tools ? <Words lang={lang}>{`In ${tools}`}</Words> : null}
+          {tools ? (
+            input.marks ? (
+              // "In" and the tools, each in its Mark: the public render's one string, apart.
+              lang ? (
+                <span lang={lang} dir="ltr">
+                  In {toolsLine}
+                </span>
+              ) : (
+                <>In {toolsLine}</>
+              )
+            ) : (
+              <Words lang={lang}>{`In ${tools}`}</Words>
+            )
+          ) : null}
         </p>
       ) : null}
       {study || own || links.length > 0 || audio || video ? (
@@ -223,7 +267,7 @@ function WorkLinks({
             </a>
           ) : null}
           {links.map((link, index) => (
-            <LinkText key={index} link={link} ctx={ctx} />
+            <OwnLink key={index} link={link} ctx={ctx} at={['works', work.id, 'links', index]} />
           ))}
         </p>
       ) : null}
@@ -252,7 +296,10 @@ function WorkWords({
     <div className="hc-work__words">
       <WorkFacts work={work} ctx={ctx} lang={lang} />
       <Heading level={ctx.itemLevel} className={hidden ? 'hc-visually-hidden' : 'hc-work__title'}>
-        <span data-type-role={full ? 'headline' : 'title'}>
+        <span
+          data-type-role={full ? 'headline' : 'title'}
+          {...fieldMark(ctx.input, 'works', work.id, 'title')}
+        >
           {/* A heading that reads for assistive technology alone holds no link to tab to. */}
           <MaybeLink url={!hidden && present(work.url) ? work.url : undefined} ctx={ctx}>
             {work.title}
@@ -264,15 +311,25 @@ function WorkWords({
           source={summary}
           className={full ? 'hc-work__summary' : 'hc-work__body'}
           input={ctx.input}
+          field={fieldMark(ctx.input, 'works', work.id, 'summary')}
         />
       ) : null}
       {present(work.excerpt) ? (
         <blockquote className="hc-work__excerpt" data-type-role="title">
-          <RichText source={work.excerpt} input={ctx.input} />
+          <RichText
+            source={work.excerpt}
+            input={ctx.input}
+            field={fieldMark(ctx.input, 'works', work.id, 'excerpt')}
+          />
         </blockquote>
       ) : null}
       {body && (full || !summary) ? (
-        <RichText source={body} className="hc-work__body" input={ctx.input} />
+        <RichText
+          source={body}
+          className="hc-work__body"
+          input={ctx.input}
+          field={fieldMark(ctx.input, 'works', work.id, 'description')}
+        />
       ) : null}
       <WorkLinks work={work} ctx={ctx} lang={lang} site={hidden} />
     </div>
@@ -303,17 +360,30 @@ function WorkPiece({
     'data-work-id': work.id,
     'data-medium': work.medium,
     lang: work.lang,
+    ...itemMark(ctx.input, 'works', work.id),
   };
   if (item.role === 'note') {
     const lead = scenes.find((scene) => scene.kind === 'lead');
     const href = lead ? `#${ctx.input.ids.prefix}${anchorOfScene(lead, scenes)}` : undefined;
     return (
       <li {...common}>
-        <Heading level={ctx.itemLevel} className="hc-visually-hidden">
+        <Heading
+          level={ctx.itemLevel}
+          className="hc-visually-hidden"
+          field={fieldMark(ctx.input, 'works', work.id, 'title')}
+        >
           {work.title}
         </Heading>
         <p className="hc-work__note" data-type-role="body-compact">
-          {href ? <a href={href}>{work.title}</a> : work.title}
+          {href ? (
+            <a href={href} {...fieldMark(ctx.input, 'works', work.id, 'title')}>
+              {work.title}
+            </a>
+          ) : (
+            <Mark input={ctx.input} at={['works', work.id, 'title']}>
+              {work.title}
+            </Mark>
+          )}
           <Words lang={lang}>
             {lead ? `, the signature work, opens the film in scene ${lead.number}.` : ''}
           </Words>
@@ -358,8 +428,8 @@ function WorkPiece({
       {item.role === 'release' && work.tracks?.length ? (
         <ol className="hc-tracks" data-type-role="body-compact">
           {work.tracks.map((track, index) => (
-            <li key={index}>
-              <span>
+            <li key={index} {...itemMark(ctx.input, 'works', work.id, 'tracks', index)}>
+              <span {...fieldMark(ctx.input, 'works', work.id, 'tracks', index, 'title')}>
                 <MaybeLink url={present(track.url) ? track.url : undefined} ctx={ctx}>
                   {track.title}
                 </MaybeLink>
@@ -394,7 +464,7 @@ export function WorksReel({ section, input, level }: SectionRendererProps<Sectio
     const items = recordItems([...works.values()], homeScenes(input).lead);
     return (
       <>
-        <SectionHead section={section} level={ctx.level} subtitleRole="title" />
+        <SectionHead input={input} section={section} level={ctx.level} subtitleRole="title" />
         <ul className="hc-reel hc-record__entries" role="list" data-count={items.length}>
           {items.map((item) => (
             <WorkPiece
@@ -422,7 +492,7 @@ export function WorksReel({ section, input, level }: SectionRendererProps<Sectio
           creditsId={creditsId}
         >
           {part.part === 0 ? (
-            <SectionHead section={section} level={ctx.level} subtitleRole="title" />
+            <SectionHead input={input} section={section} level={ctx.level} subtitleRole="title" />
           ) : null}
           <ul
             className="hc-reel"
@@ -463,7 +533,17 @@ function EntryColumn({
   ctx: RenderContext;
   columns: number;
 }) {
-  const notes = [...(entry.highlights ?? []), ...(entry.achievements ?? [])];
+  const notes = [
+    ...(entry.highlights ?? []).map((text, index) => ({
+      text,
+      at: ['highlights', index] as const,
+    })),
+    ...(entry.achievements ?? []).map((text, index) => ({
+      text,
+      at: ['achievements', index] as const,
+    })),
+  ];
+  const { input } = ctx;
   // The works it produced, each that has a place on the page.
   const produced = worksByIds(entry.works, ctx.input).filter(
     (work) => anchorSection(work, ctx.input) !== undefined && !isReservedAnchor(work.id),
@@ -478,49 +558,84 @@ function EntryColumn({
       data-branches-from={entry.branchesFrom}
       data-merges-into={entry.mergesInto}
       lang={entry.lang}
+      {...itemMark(input, 'chronology', entry.id)}
     >
       <p className="hc-entry__when" data-type-role="label">
         <PeriodText period={entry.period} ctx={ctx} />
-        {present(entry.location) ? `, ${entry.location}` : null}
+        {present(entry.location) ? (
+          <After
+            input={input}
+            separator=", "
+            text={entry.location}
+            at={['chronology', entry.id, 'location']}
+          />
+        ) : null}
       </p>
       <Heading level={ctx.itemLevel} className="hc-entry__title">
-        <span data-type-role="title">{entry.title}</span>
+        <span data-type-role="title" {...fieldMark(input, 'chronology', entry.id, 'title')}>
+          {entry.title}
+        </span>
       </Heading>
       {present(entry.organization) || present(entry.field) ? (
         <p className="hc-entry__org" data-type-role="body-compact">
           {present(entry.organization) ? (
-            <MaybeLink
-              url={present(entry.organizationUrl) ? entry.organizationUrl : undefined}
-              ctx={ctx}
-            >
-              {entry.organization}
-            </MaybeLink>
+            <Mark input={input} at={['chronology', entry.id, 'organization']}>
+              <MaybeLink
+                url={present(entry.organizationUrl) ? entry.organizationUrl : undefined}
+                ctx={ctx}
+              >
+                {entry.organization}
+              </MaybeLink>
+            </Mark>
           ) : null}
           {present(entry.organization) && present(entry.field) ? ', ' : null}
-          {present(entry.field) ? entry.field : null}
+          {present(entry.field) ? (
+            <Mark input={input} at={['chronology', entry.id, 'field']}>
+              {entry.field}
+            </Mark>
+          ) : null}
         </p>
       ) : null}
       {present(entry.description) ? (
-        <RichText source={entry.description} className="hc-entry__body" input={ctx.input} />
+        <RichText
+          source={entry.description}
+          className="hc-entry__body"
+          input={ctx.input}
+          field={fieldMark(input, 'chronology', entry.id, 'description')}
+        />
       ) : null}
       {notes.length > 0 ? (
         <ul className="hc-rules hc-entry__notes" role="list" data-type-role="body-compact">
           {notes.map((note, index) => (
-            <li key={index}>{note}</li>
+            <li key={index} {...fieldMark(input, 'chronology', entry.id, ...note.at)}>
+              {note.text}
+            </li>
           ))}
         </ul>
       ) : null}
       {entry.skills?.length ? (
         <p className="hc-entry__skills" data-type-role="body-compact">
-          {entry.skills.join(', ')}
+          <Joined
+            input={input}
+            blanks
+            parts={entry.skills.map((skill, index) => [
+              skill,
+              ['chronology', entry.id, 'skills', index],
+            ])}
+          />
         </p>
       ) : null}
       {produced.length > 0 ? (
         <p className="hc-entry__works" data-type-role="body-compact">
           {produced.map((work, index) => (
-            <span key={work.id}>
+            <span key={work.id} {...itemMark(input, 'works', work.id)}>
               {index > 0 ? ', ' : null}
-              <a href={`#${ctx.input.ids.prefix}${work.id}`}>{work.title}</a>
+              <a
+                href={`#${ctx.input.ids.prefix}${work.id}`}
+                {...fieldMark(input, 'works', work.id, 'title')}
+              >
+                {work.title}
+              </a>
             </span>
           ))}
         </p>
@@ -542,7 +657,7 @@ export function ChronologyReel({
   if (parts.length === 0) {
     return (
       <>
-        <SectionHead section={section} level={ctx.level} subtitleRole="title" />
+        <SectionHead input={input} section={section} level={ctx.level} subtitleRole="title" />
         <ol className="hc-reel hc-timeline hc-record__entries" role="list">
           {[...entries.values()].map((entry) => (
             <EntryColumn key={entry.id} entry={entry} section={section} ctx={ctx} columns={1} />
@@ -562,7 +677,7 @@ export function ChronologyReel({
           creditsId={creditsId}
         >
           {part.part === 0 ? (
-            <SectionHead section={section} level={ctx.level} subtitleRole="title" />
+            <SectionHead input={input} section={section} level={ctx.level} subtitleRole="title" />
           ) : null}
           <ol
             className="hc-reel hc-timeline"

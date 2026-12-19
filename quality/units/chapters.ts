@@ -272,3 +272,77 @@ export const outlineKnown = {
     'chapters writing /back-matter outline.frame readers',
   ],
 };
+
+// The mark sweep's rulings (apps/web/src/server/mark-sweep-run.test.tsx): a short value the
+// book's own words, a handle, a folio or the media repeat, unmarked, each on its page.
+const repeats = (on: string, field: string, reason: string) => ({
+  field,
+  kind: 'unmarked',
+  on,
+  reason,
+});
+/** One coincidence, ruled on each page it happens on. */
+const repeatsOn = (pages: readonly string[], field: string, reason: string) =>
+  pages.map((on) => repeats(on, field, reason));
+const BOOK_WORDS =
+  "The book's own words (About the author, the endpaper's 'Elsewhere:', the index's kind heads such as Writing, Talks and 'Sound and episodes') are the composition's, which this value repeats.";
+const GITHUB =
+  "The close's GitHub line links '@' and the username, a handle the owner's name spells, which this value repeats.";
+const FOLIOS =
+  "A folio or an index locator, the book's own page number, which this short value repeats.";
+const MEDIA =
+  "A photograph's credit, the media's own, names the owner, which this value repeats; the name is marked where the page shows it.";
+export const marksRuled = [
+  ...repeatsOn(
+    ['engineering /back-matter', 'sample /', 'sample /back-matter'],
+    'work(software).role',
+    BOOK_WORDS,
+  ),
+  ...repeatsOn(
+    [
+      'engineering /back-matter',
+      'sample /',
+      'sample /back-matter',
+      'sparse /back-matter',
+      'writing /',
+      'writing /back-matter',
+    ],
+    'section(lede).title',
+    BOOK_WORDS,
+  ),
+  ...repeatsOn(
+    [
+      'photography /',
+      'photography /back-matter',
+      'photography /chapters/go-teborgs-posten',
+      'photography /work/harbors',
+      'sample /',
+      'sample /back-matter',
+      'sample /chapters/mosaic-search',
+      'sample /chapters/nit-karnataka-and-iit-bombay',
+      'sample /chapters/solstice-payments',
+      'sample /work/postmortem-template-kit',
+    ],
+    'section(evidence).title',
+    BOOK_WORDS,
+  ),
+  repeats('long-text /back-matter', 'practice.skills.items', BOOK_WORDS),
+  repeats('sample /back-matter', 'practice.skills.name', BOOK_WORDS),
+  repeats('sample /back-matter', 'work(writing).tags', BOOK_WORDS),
+  repeats('sample /back-matter', 'evidence(external-work).highlights.sub', BOOK_WORDS),
+  ...repeatsOn(
+    ['complete /chapters/experience-organization', 'hidden-canary /chapters/calm-co'],
+    'identity.name',
+    GITHUB,
+  ),
+  ...repeatsOn(
+    ['sample /back-matter', 'sample /chapters/mosaic-search', 'sample /chapters/solstice-payments'],
+    'evidence(external-work).highlights.label',
+    FOLIOS,
+  ),
+  ...repeatsOn(
+    ['photography /', 'photography /chapters/go-teborgs-posten', 'photography /work/harbors'],
+    'identity.name',
+    MEDIA,
+  ),
+];

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AppearanceCatalog } from '~/lib/studio/appearance';
 import type { OwnerBackend } from '~/lib/studio/backend';
 import type { DraftSession } from '~/lib/studio/draft-session';
@@ -11,14 +11,18 @@ import {
   newIdempotencyKey,
   publishBlocker,
   publishRequest,
+  draftFindings,
 } from '~/lib/studio/publication';
+import { fileNameOf } from '~/lib/studio/documents';
+import { plainWords } from '~/lib/studio/findings';
+import { checksOf } from '../dock/checks-panel';
 import { publishSummary } from '~/lib/studio/publish-summary';
 import { Icon } from '../split/icons';
 
 // The workspace's publish confirmation (the round 4 design review's P1-9, the
 // Studio mockup's studio-owner-publish, brief §3.2 and dossier 3.7): Publish
-// in the top bar asks here first, over the split, rather than leaving for the
-// Publish history task. It names the draft version, the live revision, and
+// in the top bar asks here first, over the stage, rather than leaving for
+// History. It names the draft version, the live revision, and
 // what replaces it, what visitors will see change, and the checks on that
 // version, and its Publish stays off, with the reason, until they pass. The
 // move is the history task's: one idempotency key for this confirmation, the
@@ -32,6 +36,9 @@ export function PublishDialog({
   catalog,
   onClose,
   onMoved,
+  blockingFirst = false,
+  onSeeAllChecks,
+  held: heldBy = null,
 }: {
   open: boolean;
   backend: OwnerBackend;
@@ -40,6 +47,18 @@ export function PublishDialog({
   onClose: () => void;
   /** After the move: what to say, then the shell reads the draft and live state again. */
   onMoved: (report: string) => Promise<void>;
+  /**
+   * Studio v1.1 (§5.6): the findings that block publishing, one line each, first under the
+   * checks, since Publish stays available while one holds it.
+   */
+  blockingFirst?: boolean;
+  /** Studio v1.1's See all checks: the full findings list, after the dialog closes. */
+  onSeeAllChecks?: () => void;
+  /**
+   * Why the draft can't go yet beyond the session's own reasons (Studio v1.1's autosave): a Look
+   * change still saving, or one that didn't save. Publish holds, with it as the reason.
+   */
+  held?: string | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
@@ -92,17 +111,25 @@ export function PublishDialog({
         : "Reading what's live…";
 
   const draft = session.draft;
-  const request = publishRequest(session);
+  const request = heldBy === null ? publishRequest(session) : null;
   const summary = draft
     ? publishSummary({
         draft,
         live: session.live,
         liveSite: liveSite?.id === liveId ? liveSite.model : null,
         catalog,
-        blocker: publishBlocker(session),
+        blocker: heldBy ?? publishBlocker(session),
       })
     : null;
   const held = !request || !summary || !summary.passes || busy;
+  // The findings, blocking ones first (Studio v1.1, §5.6), for the list under the checks: read
+  // once a draft and an open dialog ask for them, never on every render of a closed one.
+  const checks = useMemo(
+    () => (open && blockingFirst && draft ? checksOf(draft, fileNameOf) : []),
+    [open, blockingFirst, draft],
+  );
+  const blocking = checks.filter(({ view }) => view.finding.severity !== 'warning');
+  const checkCount = draft ? draftFindings(draft).length : 0;
 
   async function publish() {
     if (held || !request) return;
@@ -164,6 +191,33 @@ export function PublishDialog({
           {summary.reason ? (
             <p id={`${ids}-why`} className="studio-publish__why">
               {summary.reason}
+            </p>
+          ) : null}
+          {blockingFirst && draft && blocking.length > 0 ? (
+            <ul className="studio-publish__blocking" aria-label="What blocks publishing">
+              {blocking.map(({ view, data }, index) => {
+                const plain = plainWords(view, data);
+                return (
+                  <li key={`${view.finding.document}${view.finding.pointer}${index}`}>
+                    <strong>{plain.where}:</strong> {plain.what}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {onSeeAllChecks && draft && checkCount > 0 ? (
+            <p className="studio-publish__all">
+              <button
+                type="button"
+                className="studio-textbutton"
+                onClick={() => {
+                  if (busy) return;
+                  onClose();
+                  onSeeAllChecks();
+                }}
+              >
+                See all checks
+              </button>
             </p>
           ) : null}
           <p className="studio-publish__progress" role="status">

@@ -31,6 +31,11 @@ export interface FieldSpec {
   readonly options?: readonly { readonly value: string; readonly label: string }[];
   /** For `text`, values the browser suggests, though any is accepted. */
   readonly suggestions?: readonly string[];
+  /**
+   * Most-used (Studio v1.1, §5.4.1): text a visitor sees, which the drawer shows first; every
+   * other field is under More fields.
+   */
+  readonly primary?: true;
 }
 
 /** One field as the document holds it now. */
@@ -76,6 +81,8 @@ const long = (key: string, label: string, required = false): FieldSpec => ({
   kind: 'long',
   ...(required ? { required } : {}),
 });
+/** `spec`, shown first in the drawer: text a visitor sees. */
+const seen = (spec: FieldSpec): FieldSpec => ({ ...spec, primary: true });
 
 const DOCUMENT_FIELDS: readonly FieldSpec[] = [
   text('locale', 'Language tag', true),
@@ -92,8 +99,8 @@ const DOCUMENT_FIELDS: readonly FieldSpec[] = [
 ];
 
 const IDENTITY_FIELDS: readonly FieldSpec[] = [
-  text('name', 'Name', true),
-  text('tagline', 'Tagline'),
+  seen(text('name', 'Name', true)),
+  seen(text('tagline', 'Tagline')),
   text('pronouns', 'Pronouns'),
   text('location', 'Location'),
   text('email', 'Email'),
@@ -105,19 +112,19 @@ const META_FIELDS: readonly FieldSpec[] = [
 ];
 
 const WORK_FIELDS: readonly FieldSpec[] = [
-  text('title', 'Title', true),
+  seen(text('title', 'Title', true)),
   { ...text('medium', 'Medium', true), suggestions: WORK_MEDIA },
   {
     key: 'visibility',
     label: 'Visibility',
     kind: 'choice',
     options: [
-      { value: '', label: 'Left out (public)' },
+      { value: '', label: 'Default (public)' },
       { value: 'public', label: 'Public' },
       { value: 'private', label: 'Private' },
     ],
   },
-  long('summary', 'Summary'),
+  seen(long('summary', 'Summary')),
   long('description', 'Description'),
   text('role', 'Role'),
   text('organization', 'Organization'),
@@ -127,21 +134,21 @@ const WORK_FIELDS: readonly FieldSpec[] = [
 /** The fields each section kind adds to its title and subtitle. */
 const SECTION_FIELDS: Readonly<Record<string, readonly FieldSpec[]>> = {
   hero: [
-    text('greeting', 'Greeting'),
-    text('name', 'Name'),
-    text('tagline', 'Tagline'),
-    text('subtagline', 'Subtagline'),
+    seen(text('greeting', 'Greeting')),
+    seen(text('name', 'Name')),
+    seen(text('tagline', 'Tagline')),
+    seen(text('subtagline', 'Subtagline')),
   ],
-  lede: [long('body', 'Body', true)],
-  now: [text('asOf', 'As of'), long('body', 'Body', true)],
+  lede: [seen(long('body', 'Body', true))],
+  now: [text('asOf', 'As of'), seen(long('body', 'Body', true))],
   quote: [
-    long('text', 'Quote', true),
-    text('attribution', 'Attribution'),
+    seen(long('text', 'Quote', true)),
+    seen(text('attribution', 'Attribution')),
     text('source', 'Source'),
     text('sourceUrl', 'Source link'),
   ],
-  custom: [long('body', 'Body')],
-  cta: [long('description', 'Description')],
+  custom: [seen(long('body', 'Body'))],
+  cta: [seen(long('description', 'Description'))],
   github: [text('username', 'GitHub username', true)],
 };
 
@@ -248,8 +255,8 @@ export function fieldGroups(data: unknown): readonly FieldGroup[] {
     const kind = typeof value.kind === 'string' ? value.kind : '';
     const specs: FieldSpec[] = [
       // A custom section's title is what shows, so it's required there.
-      text('title', 'Title', kind === 'custom'),
-      text('subtitle', 'Subtitle'),
+      seen(text('title', 'Title', kind === 'custom')),
+      seen(text('subtitle', 'Subtitle')),
       ...(SECTION_FIELDS[kind] ?? []),
     ];
     groups.push({
@@ -290,7 +297,7 @@ export function readDocument(document: SourceDocument): ReadDocument {
 
 /** Why a field edit refuses a JSON document rewritesJson() finds. */
 export const JSON_REWRITE =
-  'This document has formatting a field edit would rewrite, such as how a number, an escape, a list, or a line break is written. Make the change in source mode.';
+  'This document has formatting a field edit would rewrite, such as how a number, an escape, a list, or a line break is written. Make the change in Edit as file.';
 
 /**
  * Whether a field edit would rewrite more of a JSON document than its value:
@@ -322,7 +329,10 @@ export type FieldEdit =
  */
 export function editField(document: SourceDocument, field: BoundField, value: string): FieldEdit {
   if (!field.editable) {
-    return { ok: false, message: "This field holds a value fields can't edit. Use source mode." };
+    return {
+      ok: false,
+      message: "This field holds a value fields can't edit. Change it in Edit as file.",
+    };
   }
   if (rewritesJson(document)) return { ok: false, message: JSON_REWRITE };
   if (value === field.value) return { ok: true, sourceText: document.sourceText };
@@ -342,7 +352,7 @@ export function editField(document: SourceDocument, field: BoundField, value: st
   } catch {
     return {
       ok: false,
-      message: "This change couldn't be made here. Make it in source mode.",
+      message: "This change couldn't be made here. Make it in Edit as file.",
     };
   }
 }

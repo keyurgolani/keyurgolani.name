@@ -6,6 +6,7 @@ import {
   type CaseStudyPageProps,
 } from '@portfolio/kit/sections';
 import { Enhancement } from '@portfolio/kit/enhancements';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { Bar } from './chrome/bar';
 import { Colophon } from './chrome/colophon';
@@ -15,7 +16,6 @@ import {
   caseActionOf,
   caseStopsOf,
   hostOf,
-  listAnd,
   NOTES_ANCHOR,
   present,
   proofOf,
@@ -25,9 +25,21 @@ import {
   type Stop,
 } from './model';
 import { Band } from './panels/action-band';
+import { proofMarks } from './panels/best-work';
 import { Entries } from './renderers/entry';
 import { EvidenceItem } from './renderers/evidence';
-import { ownId, Phrase, Prose, uiLang, urlHref, When, Words } from './parts';
+import {
+  AndList,
+  linkMarks,
+  listParts,
+  ownId,
+  Phrase,
+  Prose,
+  uiLang,
+  urlHref,
+  When,
+  Words,
+} from './parts';
 
 // A work's own page (brief §5.7, "Case stops"; routes.work bespoke): the
 // home's panel grammar, one question per screen. Brief always, with a fact
@@ -114,16 +126,55 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
   const tags = (work.tags ?? []).filter(present).map(squash);
   const ctx = renderContext(input, { id: work.id, title: work.title }, 2);
   const proof = proofOf(input, work);
+  const proofAt = proofMarks(input, work);
+  const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+  const linkAt = (link: (typeof links)[number]) => at('links', (work.links ?? []).indexOf(link));
   const facts: [string, ReactNode][] = [];
-  if (present(work.role)) facts.push(['Role', squash(work.role)]);
-  if (present(work.organization)) facts.push(['For', squash(work.organization)]);
+  if (present(work.role)) {
+    facts.push([
+      'Role',
+      <Mark key="role" input={input} at={at('role')}>
+        {squash(work.role)}
+      </Mark>,
+    ]);
+  }
+  if (present(work.organization)) {
+    facts.push([
+      'For',
+      <Mark key="for" input={input} at={at('organization')}>
+        {squash(work.organization)}
+      </Mark>,
+    ]);
+  }
   if (work.period?.start)
     facts.push(['Since', <When key="since" raw={work.period.start} input={input} />]);
-  if (tools.length > 0) facts.push(['Made with', listAnd(tools)]);
-  if (tags.length > 0) facts.push(['On', listAnd(tags)]);
+  if (tools.length > 0) {
+    facts.push([
+      'Made with',
+      <AndList key="tools" input={input} parts={listParts(work.tools, at('tools'))} />,
+    ]);
+  }
+  if (tags.length > 0) {
+    facts.push([
+      'On',
+      <AndList key="tags" input={input} parts={listParts(work.tags, at('tags'))} />,
+    ]);
+  }
   if (award) {
     const year = yearOf(award.receivedAt);
-    facts.push(['Recognition', `${squash(award.title!)}${year ? `, ${year}` : ''}`]);
+    facts.push([
+      'Recognition',
+      input.marks ? (
+        <>
+          <Mark input={input} at={['evidence', award.id, 'title']} item={['evidence', award.id]}>
+            {squash(award.title!)}
+          </Mark>
+          {year ? `, ${year}` : null}
+        </>
+      ) : (
+        `${squash(award.title!)}${year ? `, ${year}` : ''}`
+      ),
+    ]);
   }
   if (links.length > 0) {
     facts.push([
@@ -131,7 +182,7 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
       links.map((link, i) => (
         <span key={link.url}>
           {i > 0 ? ', ' : null}
-          <a href={urlHref(link.url, input)}>
+          <a href={urlHref(link.url, input)} {...linkMarks(input, link, linkAt(link))}>
             {present(link.label) ? squash(link.label) : hostOf(link.url)}
           </a>
         </span>
@@ -168,17 +219,27 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             data-type-role="display"
             lang={work.lang}
             data-sg-rise="lead"
+            {...fieldMark(input, ...at('title'))}
           >
             {squash(work.title)}
           </h1>
           {present(work.summary) ? (
             <p className="sg-case-brief__sum" data-type-role="title" data-sg-rise="support">
-              <Phrase source={work.summary} input={input} />
+              <Phrase
+                source={work.summary}
+                input={input}
+                field={fieldMark(input, ...at('summary'))}
+              />
             </p>
           ) : null}
           {!exhibit && present(work.description) ? (
             <div className="sg-case-prose sg-case-brief__more" data-sg-rise="support">
-              <Prose source={work.description} input={input} className="sg-rec__prose" />
+              <Prose
+                source={work.description}
+                input={input}
+                className="sg-rec__prose"
+                field={fieldMark(input, ...at('description'))}
+              />
             </div>
           ) : null}
           {facts.length > 0 ? (
@@ -200,7 +261,12 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
               <Label input={input} stop={exhibit} text="The work" />
               {present(work.description) ? (
                 <div className="sg-case-prose" data-sg-rise="support">
-                  <Prose source={work.description} input={input} className="sg-rec__prose" />
+                  <Prose
+                    source={work.description}
+                    input={input}
+                    className="sg-rec__prose"
+                    field={fieldMark(input, ...at('description'))}
+                  />
                 </div>
               ) : null}
               {proof.length > 0 ? (
@@ -210,8 +276,10 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   data-type-role="title"
                   data-sg-rise="support"
                 >
-                  {proof.map((line) => (
-                    <li key={line}>{line}</li>
+                  {proof.map((line, index) => (
+                    <li key={line} {...proofAt[index]}>
+                      {line}
+                    </li>
                   ))}
                 </ul>
               ) : null}
@@ -246,7 +314,11 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             <Label input={input} stop={problem} text="The problem" />
             {present(study.challenge) ? (
               <div className="sg-case-statement__big" data-type-role="title" data-sg-rise="lead">
-                <Prose source={study.challenge} input={input} />
+                <Prose
+                  source={study.challenge}
+                  input={input}
+                  field={fieldMark(input, ...at('caseStudy', 'challenge'))}
+                />
               </div>
             ) : null}
             {present(study.context) ? (
@@ -255,7 +327,11 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   <h3>
                     <Words lang={lang}>Where</Words>
                   </h3>
-                  <Prose source={study.context} input={input} />
+                  <Prose
+                    source={study.context}
+                    input={input}
+                    field={fieldMark(input, ...at('caseStudy', 'context'))}
+                  />
                 </div>
               </div>
             ) : null}
@@ -266,22 +342,34 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             <Label input={input} stop={choices} text="The choices" />
             {present(study.role) ? (
               <div className="sg-choices__role" data-type-role="body" data-sg-rise="support">
-                <Prose source={study.role} input={input} />
+                <Prose
+                  source={study.role}
+                  input={input}
+                  field={fieldMark(input, ...at('caseStudy', 'role'))}
+                />
               </div>
             ) : null}
             {(study.decisions?.length ?? 0) > 0 ? (
               <ol className="sg-choices__list" data-sg-rise="lead">
                 {study.decisions!.map((decision, i) => (
-                  <li key={i}>
+                  <li key={i} {...itemMark(input, ...at('caseStudy', 'decisions', i))}>
                     <h3 data-type-role="title">
                       <span className="sg-num" aria-hidden="true">
                         {i + 1}
                       </span>
-                      <Phrase source={decision.decision} input={input} />
+                      <Phrase
+                        source={decision.decision}
+                        input={input}
+                        field={fieldMark(input, ...at('caseStudy', 'decisions', i, 'decision'))}
+                      />
                     </h3>
                     {present(decision.rationale) ? (
                       <p data-type-role="body">
-                        <Phrase source={decision.rationale} input={input} />
+                        <Phrase
+                          source={decision.rationale}
+                          input={input}
+                          field={fieldMark(input, ...at('caseStudy', 'decisions', i, 'rationale'))}
+                        />
                       </p>
                     ) : null}
                     {present(decision.alternatives) ? (
@@ -289,7 +377,14 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                         <b>
                           <Words lang={lang}>Rather than</Words>
                         </b>{' '}
-                        <Phrase source={decision.alternatives} input={input} />
+                        <Phrase
+                          source={decision.alternatives}
+                          input={input}
+                          field={fieldMark(
+                            input,
+                            ...at('caseStudy', 'decisions', i, 'alternatives'),
+                          )}
+                        />
                       </p>
                     ) : null}
                   </li>
@@ -302,7 +397,11 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   <h3>
                     <Words lang={lang}>Within</Words>
                   </h3>
-                  <Prose source={study.constraints} input={input} />
+                  <Prose
+                    source={study.constraints}
+                    input={input}
+                    field={fieldMark(input, ...at('caseStudy', 'constraints'))}
+                  />
                 </div>
               </div>
             ) : null}
@@ -313,7 +412,11 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
             <Label input={input} stop={result} text="The result" />
             {present(study.outcomes) ? (
               <div className="sg-case-statement__big" data-type-role="title" data-sg-rise="lead">
-                <Prose source={study.outcomes} input={input} />
+                <Prose
+                  source={study.outcomes}
+                  input={input}
+                  field={fieldMark(input, ...at('caseStudy', 'outcomes'))}
+                />
               </div>
             ) : null}
             {present(study.evidence) ? (
@@ -322,7 +425,11 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                   <h3>
                     <Words lang={lang}>The evidence</Words>
                   </h3>
-                  <Prose source={study.evidence} input={input} />
+                  <Prose
+                    source={study.evidence}
+                    input={input}
+                    field={fieldMark(input, ...at('caseStudy', 'evidence'))}
+                  />
                 </div>
               </div>
             ) : null}
@@ -332,7 +439,11 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
           <StopShell input={input} stop={hindsight} stops={stops} className="sg-case-hindsight">
             <Label input={input} stop={hindsight} text="In hindsight" />
             <div className="sg-hindsight" data-type-role="title" data-sg-rise="lead">
-              <Prose source={study.reflection!} input={input} />
+              <Prose
+                source={study.reflection!}
+                input={input}
+                field={fieldMark(input, ...at('caseStudy', 'reflection'))}
+              />
             </div>
           </StopShell>
         ) : null}
@@ -384,8 +495,17 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 <div className="sg-rec__body">
                   <ul className="sg-notes" role="list">
                     {links.map((link) => (
-                      <li key={link.url} className="sg-notes__row">
-                        <a href={urlHref(link.url, input)}>
+                      <li
+                        key={link.url}
+                        className="sg-notes__row"
+                        {...itemMark(input, ...linkAt(link))}
+                      >
+                        <a
+                          href={urlHref(link.url, input)}
+                          {...(present(link.label)
+                            ? fieldMark(input, ...linkAt(link), 'label')
+                            : {})}
+                        >
                           {present(link.label) ? squash(link.label) : hostOf(link.url)}
                         </a>
                         <span className="sg-rec__muted">{hostOf(link.url)}</span>
@@ -405,8 +525,14 @@ function CaseStudyPage({ input, work, outline }: CaseStudyPageProps) {
                 <div className="sg-rec__body">
                   <ul className="sg-notes" role="list">
                     {related.slice(0, 3).map((each) => (
-                      <li key={each.id} className="sg-notes__row">
-                        <a href={each.href}>{squash(each.title)}</a>
+                      <li
+                        key={each.id}
+                        className="sg-notes__row"
+                        {...itemMark(input, 'works', each.id)}
+                      >
+                        <a href={each.href} {...fieldMark(input, 'works', each.id, 'title')}>
+                          {squash(each.title)}
+                        </a>
                       </li>
                     ))}
                   </ul>

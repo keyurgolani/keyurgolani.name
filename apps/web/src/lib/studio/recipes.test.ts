@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppearanceCatalog } from './appearance';
-import { offeredRecipes, RECIPES, surprise, withRecipe, type Recipe } from './recipes';
+import { offeredRecipes, RECIPES, withRecipe, type Recipe } from './recipes';
 
 const option = (id: string) => ({
   id,
@@ -100,17 +100,7 @@ test('only recipes this build can show in full, and that the rules allow, are of
   );
 });
 
-test('a recipe applies to every axis but the kept ones, and Surprise me picks one that changes something', () => {
+test('a recipe applies to every axis but the kept ones', () => {
   const kept = new Set(['typography'] as const);
   assert.deepEqual(withRecipe(A.selection, B, kept), { ...B.selection, typography: 't1' });
-  assert.equal(surprise([A, B], A.selection, new Set(), 0), B, 'the current look is no surprise');
-  assert.equal(surprise([A], A.selection, new Set(), 0.9), null);
-  const all = new Set([
-    'variant',
-    'designLanguage',
-    'colorScheme',
-    'typography',
-    'displayMode',
-  ] as const);
-  assert.equal(surprise([A, B], A.selection, all, 0.5), null, 'every axis kept');
 });

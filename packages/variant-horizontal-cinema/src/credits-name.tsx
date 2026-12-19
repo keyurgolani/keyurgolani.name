@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useBoundary } from '@portfolio/appearance/react';
+import { markProps } from '@portfolio/kit/studio-marks';
 
 // The credits' name, at the display size, set smaller wherever its widest word, kept whole, is
 // wider than its line: with large text on a phone the display size, twice what it is at 100%, ran
@@ -10,7 +11,16 @@ import { useBoundary } from '@portfolio/appearance/react';
 // change of text size, which moves the page's margins and the name's own size. Unscripted, or in a
 // plate, it's the role's size, and a word too wide for its line still breaks rather than run out.
 
-export function CreditsName({ id, name }: { id: string; name: string }) {
+export function CreditsName({
+  id,
+  name,
+  field = null,
+}: {
+  id: string;
+  name: string;
+  /** The name's field address, in a preview render (Studio's click to edit); null in a public one. */
+  field?: string | null;
+}) {
   const { plate } = useBoundary();
   const root = useRef<HTMLParagraphElement | null>(null);
 
@@ -48,7 +58,13 @@ export function CreditsName({ id, name }: { id: string; name: string }) {
   }, [plate]);
 
   return (
-    <p ref={root} id={id} className="hc-credits__name" data-type-role="display">
+    <p
+      ref={root}
+      id={id}
+      className="hc-credits__name"
+      data-type-role="display"
+      {...markProps(field)}
+    >
       {name}
     </p>
   );

@@ -1,8 +1,19 @@
 import type { Placement, Section, Work } from '@portfolio/schema';
 import { recordAnchor } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
+import { derivedMark, fieldMark, itemMark } from '@portfolio/kit';
 import { formatNumber, present, squash } from '../model';
-import { Img, Out, Phrase, readyImage, uiLang, Words } from '../parts';
+import {
+  firstKey,
+  Img,
+  type Marks,
+  Out,
+  Phrase,
+  placementAt,
+  readyImage,
+  uiLang,
+  Words,
+} from '../parts';
 import { workHref } from './work-href';
 
 // The Looking stage (brief §5.2): image series and photography as the one
@@ -15,9 +26,9 @@ import { workHref } from './work-href';
 type Works = Extract<Section, { kind: 'works' }>;
 
 /** The place a photograph was taken, as a caption line under it. */
-function Where({ place }: { place: string | undefined }) {
+function Where({ place, marks }: { place: string | undefined; marks?: Marks }) {
   return present(place) ? (
-    <p className="ag-looking__where" data-type-role="caption">
+    <p className="ag-looking__where" data-type-role="caption" {...marks}>
       {place}
     </p>
   ) : null;
@@ -51,6 +62,12 @@ export function Looking({
             .filter((each) => present(each.location))
             .map((each) => [each.asset, each.location!]),
         );
+        const whereMarks = (asset: string) => {
+          const placement = placements.find((each) => each.asset === asset);
+          return placement ? fieldMark(input, ...placementAt(work, placement), 'location') : {};
+        };
+        const at = (...rest: (string | number)[]) => ['works', work.id, ...rest] as const;
+        const summaryKey = firstKey(work, 'summary', 'description');
         // A photograph that isn't ready to show still has the owner's words: its caption and place, as text.
         const unshown = placements.filter(
           (each) => !readyImage(each, input) && (present(each.caption) || present(each.location)),
@@ -75,12 +92,17 @@ export function Looking({
             className="ag-looking"
             id={recordAnchor(section, work, input)}
             lang={work.lang}
+            {...itemMark(input, ...at())}
           >
             <header className="ag-looking__note">
               {echoes ? null : (
-                <h4 className="ag-row__title" data-type-role="title">
+                <h4
+                  className="ag-row__title"
+                  data-type-role="title"
+                  {...(href ? {} : fieldMark(input, ...at('title')))}
+                >
                   {href ? (
-                    <a href={href}>
+                    <a href={href} {...fieldMark(input, ...at('title'))}>
                       {work.title}
                       <Out href={href} />
                     </a>
@@ -91,17 +113,23 @@ export function Looking({
               )}
               {present(summary) ? (
                 <p className="ag-row__sum" data-type-role="body-compact">
-                  <Phrase source={summary} input={input} />
+                  <Phrase
+                    source={summary}
+                    input={input}
+                    field={summaryKey ? fieldMark(input, ...at(summaryKey)) : undefined}
+                  />
                 </p>
               ) : null}
               {count || (echoes && href) ? (
                 <p className="ag-row__foot" data-type-role="caption">
                   {echoes && href ? (
-                    <a href={href}>
+                    <a href={href} {...(count ? {} : fieldMark(input, ...at('title')))}>
                       {/* The link says what it opens: the series' title, hidden since the heading shows it, then the count. */}
                       {count ? (
                         <>
-                          <span className="ag-hidden">{`${work.title}, `}</span>
+                          <span className="ag-hidden" {...derivedMark(input, ...at('title'))}>
+                            {`${work.title}, `}
+                          </span>
                           {count}
                         </>
                       ) : (
@@ -124,7 +152,7 @@ export function Looking({
                   inline={false}
                   className="ag-looking__img"
                 />
-                <Where place={whereOf.get(lead.asset)} />
+                <Where place={whereOf.get(lead.asset)} marks={whereMarks(lead.asset)} />
               </div>
             ) : null}
             {frames.length > 0 ? (
@@ -138,7 +166,7 @@ export function Looking({
                       inline={false}
                       className="ag-looking__img"
                     />
-                    <Where place={whereOf.get(placed.asset)} />
+                    <Where place={whereOf.get(placed.asset)} marks={whereMarks(placed.asset)} />
                   </div>
                 ))}
               </div>
@@ -154,7 +182,7 @@ export function Looking({
                       inline={false}
                       className="ag-looking__img"
                     />
-                    <Where place={whereOf.get(placed.asset)} />
+                    <Where place={whereOf.get(placed.asset)} marks={whereMarks(placed.asset)} />
                   </div>
                 ))}
               </div>
@@ -164,12 +192,20 @@ export function Looking({
                 {unshown.map((placement, index) => (
                   <li key={`${placement.asset}-${index}`} className="ag-row">
                     {present(placement.caption) ? (
-                      <p className="ag-row__title" data-type-role="body-compact">
+                      <p
+                        className="ag-row__title"
+                        data-type-role="body-compact"
+                        {...fieldMark(input, ...placementAt(work, placement), 'caption')}
+                      >
                         {placement.caption}
                       </p>
                     ) : null}
                     {present(placement.location) ? (
-                      <p className="ag-row__where" data-type-role="caption">
+                      <p
+                        className="ag-row__where"
+                        data-type-role="caption"
+                        {...fieldMark(input, ...placementAt(work, placement), 'location')}
+                      >
                         {placement.location}
                       </p>
                     ) : null}

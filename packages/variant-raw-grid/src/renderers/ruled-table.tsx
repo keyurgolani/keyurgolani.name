@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Words } from '../parts';
+import { Words, type Marks } from '../parts';
 
 // The ruled table: episodes, roles, study, talks. One cell of the band,
 // holding a real <table> with its caption, so dated lists read as rows and
@@ -30,10 +30,16 @@ export function RuledTable<T>({
   rowLang,
   uiLang,
   variant,
+  rowMarks,
+  captionMarks,
 }: {
   rows: readonly T[];
   columns: readonly Column<T>[];
   caption: string;
+  /** Each row's item mark, in a preview render (Studio's click to edit). */
+  rowMarks?: (row: T) => Marks;
+  /** The caption's field marks, where it's the section's title. */
+  captionMarks?: Marks;
   rowId: (row: T) => string | undefined;
   rowLang?: (row: T) => string | undefined;
   uiLang: 'en' | undefined;
@@ -46,7 +52,9 @@ export function RuledTable<T>({
   return (
     <div className="rg-cell rg-tablecell">
       <table className={`rg-table rg-table--${variant}`}>
-        <caption className="rg-hidden">{caption}</caption>
+        <caption className="rg-hidden" {...captionMarks}>
+          {caption}
+        </caption>
         <thead>
           <tr>
             {kept.map(({ column }) => (
@@ -64,7 +72,7 @@ export function RuledTable<T>({
         </thead>
         <tbody>
           {rows.map((row, r) => (
-            <tr key={r} id={rowId(row)} lang={rowLang?.(row)}>
+            <tr key={r} id={rowId(row)} lang={rowLang?.(row)} {...rowMarks?.(row)}>
               {kept.map(({ column, index }) => (
                 <td key={column.key} className={column.className}>
                   {cells[r]![index]}

@@ -2,7 +2,8 @@ import type { CSSProperties, ReactNode } from 'react';
 import { renderSection, RichText, type SectionFrameProps } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { Seal } from './field/seal';
-import { chromeIds, said, type HomeModel } from './model';
+import { derivedMark, fieldMark, itemMark, Mark } from '@portfolio/kit';
+import { chromeIds, currentRole, said, type HomeModel } from './model';
 import { Hidden, Words } from './parts';
 
 // The opening (TF-M3): the masthead's field continues down into the hero,
@@ -18,48 +19,135 @@ function OpeningBody({ input, model }: { input: VariantRenderInput; model: HomeM
   const ids = chromeIds(input.ids.prefix);
   const { line, kicker, lede, action, seal } = model;
   const name = said(model.hero?.name) ? model.hero.name : input.portfolio.identity.name;
+  const hero = model.hero;
+  const nameAt =
+    hero && said(hero.name)
+      ? (['sections', hero.id, 'name'] as const)
+      : (['identity', 'name'] as const);
+  const role = currentRole(input);
+  const thesis = input.portfolio.practice?.thesis;
+  // The display line's field: the thesis's first sentence (derived unless whole), the tagline, the name.
+  const lineMarks =
+    line.source === 'thesis'
+      ? line.text === thesis
+        ? fieldMark(input, 'practice', 'thesis')
+        : derivedMark(input, 'practice', 'thesis')
+      : line.source === 'tagline' && hero
+        ? fieldMark(input, 'sections', hero.id, 'tagline')
+        : fieldMark(input, ...nameAt);
+  const ctaIndex = hero?.ctas?.findIndex((cta) => said(cta.label) && said(cta.url)) ?? -1;
   return (
     <>
       <div className="tf-page" data-ui-surface={model.quiet ? undefined : 'accent'}>
         <div className="tf-hero__inner">
           {model.hero && said(model.hero.title) ? (
-            <p className="tf-label tf-hero__title">{model.hero.title}</p>
+            <p
+              className="tf-label tf-hero__title"
+              {...fieldMark(input, 'sections', model.hero.id, 'title')}
+            >
+              {model.hero.title}
+            </p>
           ) : null}
           {kicker ? (
             <p className="tf-kicker tf-label tf-hero__kicker" lang={kicker.lang}>
-              {kicker.name !== undefined ? <span className="tf-strong">{kicker.name}</span> : null}
+              {kicker.name !== undefined ? (
+                <span className="tf-strong" {...fieldMark(input, ...nameAt)}>
+                  {kicker.name}
+                </span>
+              ) : null}
               {kicker.name !== undefined && kicker.role !== undefined ? ', ' : null}
-              {kicker.role !== undefined ? <span>{kicker.role}</span> : null}
+              {kicker.role !== undefined ? (
+                <span
+                  {...(role
+                    ? {
+                        ...fieldMark(input, 'chronology', role.id, 'title'),
+                        ...itemMark(input, 'chronology', role.id),
+                      }
+                    : {})}
+                >
+                  {kicker.role}
+                </span>
+              ) : null}
               {kicker.organization !== undefined ? (
                 <>
                   {' '}
                   {/* The role's own language may differ from the page's; the word is English. */}
                   <Words lang={kicker.lang !== undefined ? 'en' : model.uiLang}>at</Words>{' '}
-                  <span>{kicker.organization}</span>
+                  <span
+                    {...(role
+                      ? {
+                          ...fieldMark(input, 'chronology', role.id, 'organization'),
+                          ...itemMark(input, 'chronology', role.id),
+                        }
+                      : {})}
+                  >
+                    {kicker.organization}
+                  </span>
                 </>
               ) : null}
             </p>
           ) : null}
           <h1 className="tf-display tf-hero__line" id={ids.heroTitle}>
-            {line.source !== 'name' ? <Hidden>{`${name}: `}</Hidden> : null}
+            {line.source !== 'name' ? (
+              <Hidden>
+                {input.marks ? (
+                  <>
+                    <Mark input={input} at={nameAt}>
+                      {name}
+                    </Mark>
+                    {': '}
+                  </>
+                ) : (
+                  `${name}: `
+                )}
+              </Hidden>
+            ) : null}
             {line.source === 'thesis' ? (
-              <RichText source={line.text} inline input={input} />
+              <RichText source={line.text} inline input={input} field={lineMarks} />
             ) : (
-              line.text
+              <Mark
+                input={input}
+                at={line.source === 'tagline' && hero ? ['sections', hero.id, 'tagline'] : nameAt}
+              >
+                {line.text}
+              </Mark>
             )}
           </h1>
-          {lede.lede !== undefined ? <p className="tf-quote tf-hero__lede">{lede.lede}</p> : null}
+          {lede.lede !== undefined && hero ? (
+            <p
+              className="tf-quote tf-hero__lede"
+              {...fieldMark(input, 'sections', hero.id, 'tagline')}
+            >
+              {lede.lede}
+            </p>
+          ) : null}
           {action ? (
             <p className="tf-hero__acts">
-              <a className="tf-act tf-act--canvas" href={action.href}>
+              <a
+                className="tf-act tf-act--canvas"
+                href={action.href}
+                {...(!action.own && hero && ctaIndex >= 0
+                  ? {
+                      ...fieldMark(input, 'sections', hero.id, 'ctas', ctaIndex, 'label'),
+                      ...itemMark(input, 'sections', hero.id, 'ctas', ctaIndex),
+                    }
+                  : {})}
+              >
                 {action.own ? <Words lang={model.uiLang}>{action.label}</Words> : action.label}
               </a>
             </p>
           ) : null}
-          {lede.sub !== undefined ? <p className="tf-compact tf-hero__sub">{lede.sub}</p> : null}
+          {lede.sub !== undefined && hero ? (
+            <p
+              className="tf-compact tf-hero__sub"
+              {...fieldMark(input, 'sections', hero.id, 'subtagline')}
+            >
+              {lede.sub}
+            </p>
+          ) : null}
         </div>
       </div>
-      {seal ? <Seal seal={seal} /> : null}
+      {seal ? <Seal seal={seal} input={input} /> : null}
     </>
   );
 }

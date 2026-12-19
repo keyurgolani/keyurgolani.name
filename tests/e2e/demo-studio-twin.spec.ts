@@ -12,6 +12,7 @@ import {
   pick,
   picker,
   reveal,
+  startCompare,
 } from '../harness/studio-tasks';
 import { decodePng, type Image } from '../quality/lib/pixels';
 
@@ -179,7 +180,7 @@ async function openSettled(page: Page): Promise<Locator> {
   const response = await page.goto('/studio');
   expect(response?.status()).toBe(200);
   await openTask(page, 'Appearance');
-  const stage = page.locator('.studio-split__stage .preview-surface__stage');
+  const stage = page.locator('.studio-dock-shell__stage .preview-surface__stage');
   await expect(stage).toHaveAttribute('data-phase', 'ready');
   await expect(stage.locator('iframe')).toHaveCount(1);
   await expect(stage.locator(DEMO_FRAME)).toBeVisible();
@@ -310,7 +311,7 @@ test(
     await holdSample(page);
     await page.goto('/studio');
     await openTask(page, 'Appearance');
-    const stage = page.locator('.studio-split__stage .preview-surface__stage');
+    const stage = page.locator('.studio-dock-shell__stage .preview-surface__stage');
     await expect(stage.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample\?/);
     const samples = await sampleStage(
       page,
@@ -322,40 +323,6 @@ test(
       SETTLE_MS,
     );
     await expect(stage.locator('iframe[data-twin]')).toHaveCount(0);
-  },
-);
-
-test(
-  "Compare's frames still load in their one frame each: the same held load blanks B's pane, so the stage's sampling sees a blank when there is one (negative control)",
-  { annotation: [STUDIO, DEMO] },
-  async ({ page }) => {
-    await openSettled(page);
-    await page.getByRole('button', { name: 'Compare', exact: true }).click();
-    // Side by side from the start, so the pick below changes B's document and not the layout.
-    await page
-      .getByRole('radiogroup', { name: 'Compare layout' })
-      .locator('label[data-option="side"]')
-      .click();
-    const pane = page.locator('.studio-compare__pane[data-side="b"] .preview-surface__stage');
-    await expect(pane).toHaveAttribute('data-phase', 'ready');
-    await expect.poll(() => blankNow(page, pane)).toBe(false);
-    const most = await countFrames(page);
-    const next = await another(page);
-    await holdSample(page);
-    const sampled = sampleStage(page, pane, async () => {
-      const src = (await pane.locator('iframe').getAttribute('src')) ?? '';
-      return (
-        new RegExp(`[?&]variant=${next}(?:&|#|$)`).test(src) &&
-        (await pane.getAttribute('data-phase')) === 'ready' &&
-        !(await blankNow(page, pane))
-      );
-    });
-    await pick(composition(page), next);
-    const samples = await sampled;
-    expect(longestBlank(samples), 'B blanks while its document is held').toBeGreaterThan(SETTLE_MS);
-    // A and B: two frames, and the twin never adds a third to Compare's.
-    expect(await most()).toBe(MAX_LIVE);
-    await expect(page.locator('iframe[data-twin]')).toHaveCount(0);
   },
 );
 
@@ -374,7 +341,7 @@ test(
     await expect(page.locator('iframe')).toHaveCount(0);
     const most = await countFrames(page);
     await reveal(composition(page));
-    await page.locator('.studio-compare-phone').click();
+    await startCompare(page);
     await expect(page.getByRole('group', { name: 'Compare A and B' })).toBeVisible();
     await expect(ask).toHaveCount(0);
     const frame = page.locator(`.studio-compare ${DEMO_FRAME}`);
@@ -398,7 +365,7 @@ test(
     ).toBeAttached();
     const most = await countFrames(page);
     await reveal(composition(page));
-    await page.getByRole('button', { name: 'Compare compositions' }).first().click();
+    await startCompare(page);
     await page
       .getByRole('radiogroup', { name: 'Vary' })
       .locator('label[data-option="colorScheme"]')

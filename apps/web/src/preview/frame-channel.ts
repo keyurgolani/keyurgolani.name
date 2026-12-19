@@ -1,6 +1,8 @@
+import { startEditMode } from './frame-edit';
 import {
   envelope,
   FRAME_HANDSHAKE,
+  GRANT_ONLY,
   isRoute,
   LIMITS,
   LOCAL_ONLY,
@@ -592,6 +594,8 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
     if (LOCAL_ONLY.has(message.type) && mode !== 'local') return drop('type', message.type);
     if (sample && !SAMPLE_TAKES.has(message.type)) return drop('type', message.type);
     if (!sample && SAMPLE_ONLY.has(message.type)) return drop('type', message.type);
+    // Click to edit is the owner's alone: a local or sample frame never takes it (§5.7).
+    if (mode !== 'server' && GRANT_ONLY.has(message.type)) return drop('type', message.type);
     // A sample frame shows only what its server rendered as this build's own packs.
     if (sample && message.type === 'appearance') {
       if (!registeredAppearance(message.payload, options.registered)) {
@@ -663,6 +667,17 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
       case 'asset':
         if (!take(message.payload.blob.size)) return drop('size', 'asset');
         return;
+      case 'edit':
+        return edit?.set(message.payload.on);
+      case 'track':
+        return edit?.track(message.payload.target);
+      case 'focus':
+        return edit?.focus(message.payload.target);
+      case 'show': {
+        const { field, was, text } = message.payload;
+        send('shown', { field, ok: edit?.show(field, was, text) ?? false });
+        return;
+      }
     }
   };
 
@@ -779,6 +794,13 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
     for (const delay of [0, ...HELLO_AGAIN_MS]) helloTimers.push(setTimeout(hello, delay));
   };
 
+  // A grant's frame has click to edit's mode (Studio v1.1, §5.4.2), off until Studio turns it on.
+  // It listens before the link guard, so a pick is cancelled before the guard reads the click.
+  const edit =
+    mode === 'server'
+      ? startEditMode(win, send, { isLink: (event) => linkOf(event) !== null })
+      : null;
+
   win.addEventListener('message', fromWindow);
   // A sample frame reports no scroll, and guards only a plain click to another of its own pages.
   if (sample) win.addEventListener('click', onSampleClick, true);
@@ -798,6 +820,7 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
 
   return () => {
     stopped = true;
+    edit?.stop();
     switching();
     readerQuery?.removeEventListener?.('change', onReaderReduce);
     if (trailing !== undefined) clearTimeout(trailing);

@@ -15,6 +15,10 @@ import type { JournalEntry } from './journal';
 // base, so the next save goes on top of it with its version; take theirs
 // puts the newer version in the editor and lets this tab's text go. Until
 // then both versions stay recoverable.
+//
+// With no draft, the editor holds the live revision's documents (Studio
+// v1.1, §5.4.4): the first edit starts the draft with it, so nothing is
+// written until there's something to write.
 
 export type SessionPhase = 'loading' | 'ready' | 'expired';
 
@@ -38,6 +42,15 @@ export interface DraftSession {
   /** The last request's failure, in words, or null. */
   readonly error: string | null;
   readonly live: LiveState | null;
+  /** The live revision's documents, which the editor starts from while there's no draft. */
+  readonly liveDocuments: SourceDocuments | null;
+  /** The revision `liveDocuments` came from: a draft the first edit starts must start from it. */
+  readonly liveFrom: string | null;
+  /**
+   * With no draft, whether reading the live revision failed, which isn't the same as nothing
+   * being live: Studio says so, with Try again (the Phase 2 review's M10).
+   */
+  readonly liveFailed: boolean;
 }
 
 export const INITIAL_SESSION: DraftSession = Object.freeze({
@@ -50,6 +63,9 @@ export const INITIAL_SESSION: DraftSession = Object.freeze({
   saving: false,
   error: null,
   live: null,
+  liveDocuments: null,
+  liveFrom: null,
+  liveFailed: false,
 });
 
 export type SessionAction =
@@ -59,6 +75,12 @@ export type SessionAction =
       readonly draft: StudioDraft | null;
       readonly live: LiveState | null;
       readonly journal: JournalEntry | null;
+      /** With no draft, the live revision's documents, to edit until the first edit starts one. */
+      readonly liveDocuments?: SourceDocuments | null;
+      /** The revision those documents came from. */
+      readonly liveFrom?: string | null;
+      /** Whether reading the live revision failed. */
+      readonly liveFailed?: boolean;
     }
   | { readonly type: 'edited'; readonly name: DocumentName; readonly sourceText: string }
   | { readonly type: 'save-started' }
@@ -80,10 +102,11 @@ export type SessionAction =
   | { readonly type: 'live'; readonly live: LiveState | null }
   | { readonly type: 'expired' };
 
-/** Whether the editor holds text the store's draft doesn't. */
+/** Whether the editor holds text the store's draft doesn't, or, with no draft, the live revision. */
 export function isDirty(session: DraftSession): boolean {
   if (session.local === null) return false;
-  if (session.draft === null) return true;
+  if (session.draft === null)
+    return session.liveDocuments === null || !sameDocuments(session.local, session.liveDocuments);
   return !sameDocuments(session.local, sourceOf(session.draft));
 }
 
@@ -111,12 +134,16 @@ export function draftSession(session: DraftSession, action: SessionAction): Draf
       // saved since, so it's the same conflict a save would meet, and the
       // owner resolves it before anything saves.
       const behind = kept !== null && kept.baseVersion !== draft?.version;
+      const liveDocuments = draft ? null : (action.liveDocuments ?? null);
       return {
         ...INITIAL_SESSION,
         phase: 'ready',
         draft,
         live,
-        local: kept ? kept.documents : saved,
+        liveDocuments,
+        liveFrom: liveDocuments ? (action.liveFrom ?? null) : null,
+        liveFailed: draft === null && action.liveFailed === true,
+        local: kept ? kept.documents : (saved ?? liveDocuments),
         restored: kept !== null,
         conflict: behind ? draft : null,
         orphan: journal && journal.draftId !== draft?.draftId ? journal : null,
@@ -207,4 +234,14 @@ export function draftSession(session: DraftSession, action: SessionAction): Draf
       // Protected data leaves the view: the draft, the editor, and the live state.
       return { ...INITIAL_SESSION, phase: 'expired' };
   }
+}
+
+/**
+ * Whether the draft the first edit just started began from another revision than the one the
+ * editor's text came from (the Phase 2 review's I4): another tab published or rolled back since
+ * this tab loaded. Saving the text over it would undo that without a word, so it's met as a
+ * conflict, the text kept, nothing written.
+ */
+export function startedOver(session: DraftSession, started: StudioDraft): boolean {
+  return session.liveFrom !== null && started.baseRevisionId !== session.liveFrom;
 }

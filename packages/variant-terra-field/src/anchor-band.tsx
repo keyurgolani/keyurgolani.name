@@ -7,6 +7,7 @@ import {
 } from '@portfolio/kit/sections';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { chromeIds, figureOf, said, type Companion, type HomeModel } from './model';
+import { fieldMark, itemMark, Mark } from '@portfolio/kit';
 import { Words } from './parts';
 
 // The anchor band (TF-M4): the report's 2fr 1fr 1fr grid under the arc.
@@ -48,21 +49,35 @@ function Plate({
         data-plate={index + 1}
         lang={work.lang}
         aria-labelledby={`${id}-title`}
+        {...itemMark(input, 'works', work.id)}
       >
         {kicker ? (
           <p className="tf-label tf-kicker">
             {ownKicker ? <Words lang={uiLang}>{kicker}</Words> : kicker}
           </p>
         ) : null}
-        <h3 className="tf-title tf-plate__title" id={`${id}-title`}>
+        <h3
+          className="tf-title tf-plate__title"
+          id={`${id}-title`}
+          {...fieldMark(input, 'works', work.id, 'title')}
+        >
           {companion.href ? <a href={companion.href}>{work.title}</a> : work.title}
         </h3>
         {present(work.summary) ? (
-          <RichText source={work.summary} className="tf-compact tf-second" input={input} />
+          <RichText
+            source={work.summary}
+            className="tf-compact tf-second"
+            input={input}
+            field={fieldMark(input, 'works', work.id, 'summary')}
+          />
         ) : null}
         {said(work.role) || since ? (
           <p className="tf-compact tf-muted">
-            {said(work.role) ? work.role : null}
+            {said(work.role) ? (
+              <Mark input={input} at={['works', work.id, 'role']}>
+                {work.role}
+              </Mark>
+            ) : null}
             {said(work.role) && since ? ', ' : null}
             {since ? (
               <>
@@ -78,6 +93,13 @@ function Plate({
   const metric =
     record.type === 'metric' && record.metric?.value !== undefined ? record.metric : undefined;
   const words = said(record.title) ? record.title : record.statement;
+  const wordsMarks = fieldMark(
+    input,
+    'evidence',
+    record.id,
+    said(record.title) ? 'title' : 'statement',
+  );
+  const home = anchorSection(record, input);
   return (
     <figure
       className="tf-plate"
@@ -85,22 +107,41 @@ function Plate({
       data-plate={index + 1}
       lang={record.lang}
       data-figure={metric ? '' : undefined}
+      {...itemMark(input, 'evidence', record.id)}
     >
       <figcaption className="tf-plate__cap">
-        {kicker ? <span className="tf-label tf-kicker">{kicker}</span> : null}
+        {kicker ? (
+          // Its section's title, outside the section's frame: the section's item goes with it.
+          <span
+            className="tf-label tf-kicker"
+            {...(home
+              ? {
+                  ...fieldMark(input, 'sections', home.id, 'title'),
+                  ...itemMark(input, 'sections', home.id),
+                }
+              : {})}
+          >
+            {kicker}
+          </span>
+        ) : null}
         {said(words) ? (
           <span className="tf-title tf-plate__title">
             {!metric && companion.href ? (
               <a href={companion.href}>
-                <RichText source={words} inline input={input} />
+                <RichText source={words} inline input={input} field={wordsMarks} />
               </a>
             ) : (
-              <RichText source={words} inline input={input} />
+              <RichText source={words} inline input={input} field={wordsMarks} />
             )}
           </span>
         ) : null}
         {said(record.description) ? (
-          <span className="tf-compact tf-second">{record.description}</span>
+          <span
+            className="tf-compact tf-second"
+            {...fieldMark(input, 'evidence', record.id, 'description')}
+          >
+            {record.description}
+          </span>
         ) : null}
       </figcaption>
       {metric ? (
@@ -156,8 +197,16 @@ export function AnchorBand({ input, model }: { input: VariantRenderInput; model:
             {present(photo.placement.caption) ? (
               <span className="tf-caption">{photo.placement.caption}</span>
             ) : null}{' '}
-            <span>
-              {photo.href ? <a href={photo.href}>{photo.work.title}</a> : photo.work.title}
+            <span {...itemMark(input, 'works', photo.work.id)}>
+              {photo.href ? (
+                <a href={photo.href} {...fieldMark(input, 'works', photo.work.id, 'title')}>
+                  {photo.work.title}
+                </a>
+              ) : (
+                <Mark input={input} at={['works', photo.work.id, 'title']}>
+                  {photo.work.title}
+                </Mark>
+              )}
               {photo.count > 1 ? (
                 <>
                   {', '}

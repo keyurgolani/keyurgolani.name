@@ -1,5 +1,6 @@
 import type { VariantRenderInput } from '@portfolio/variant-contract';
 import { homeStopsOf, type Stop } from '../model';
+import { stopMarks } from '../panels/panel';
 import { ownId, uiLang, Words } from '../parts';
 
 // The pager rail (brief §5.7, step 3; N8: "Singular: labelled dot rail
@@ -29,14 +30,18 @@ export function Rail({
       </span>
       <ol className="sg-rail__list" role="list">
         {stops.map((stop) => (
-          <li key={stop.anchor}>
+          <li key={stop.anchor} {...stopMarks(input, stop).item}>
             <a
               className={`sg-rail__stop${stop.n === undefined ? ' sg-rail__stop--record' : ''}`}
               href={`#${ownId(prefix, stop.anchor)}`}
               data-sg-rail={stop.anchor}
             >
               <span className="sg-rail__mark" aria-hidden="true" />
-              <span className="sg-rail__label" data-type-role="body">
+              <span
+                className="sg-rail__label"
+                data-type-role="body"
+                {...stopMarks(input, stop).text}
+              >
                 {stop.label.own ? stop.label.text : <Words lang={lang}>{stop.label.text}</Words>}
               </span>
             </a>

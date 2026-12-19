@@ -1,3 +1,4 @@
+import { fieldMark } from '@portfolio/kit';
 import { Heading, present, type RenderContext } from '@portfolio/kit/sections';
 
 // A section's title inside a gallery (redesign, stream C): the owner's
@@ -9,20 +10,26 @@ export function SectionTitle({
   section,
   ctx,
 }: {
-  section: { readonly title?: string; readonly subtitle?: string };
+  section: { readonly id?: string; readonly title?: string; readonly subtitle?: string };
   ctx: RenderContext;
 }) {
+  const own = (key: string) =>
+    section.id !== undefined ? fieldMark(ctx.input, 'sections', section.id, key) : {};
   const title = present(section.title) ? section.title : undefined;
   const subtitle = present(section.subtitle) ? section.subtitle : undefined;
   if (title === undefined && subtitle === undefined) return null;
   return (
     <>
       {title !== undefined ? (
-        <Heading level={ctx.level} className="oa-h3">
+        <Heading level={ctx.level} className="oa-h3" field={own('title')}>
           {title}
         </Heading>
       ) : null}
-      {subtitle !== undefined ? <p className="oa-note">{subtitle}</p> : null}
+      {subtitle !== undefined ? (
+        <p className="oa-note" {...own('subtitle')}>
+          {subtitle}
+        </p>
+      ) : null}
     </>
   );
 }

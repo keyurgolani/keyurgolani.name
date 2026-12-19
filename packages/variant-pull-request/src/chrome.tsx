@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { fieldMark, itemMark } from '@portfolio/kit';
 import {
   footerOutline,
   present,
@@ -11,6 +12,7 @@ import { commitMessage, hashOf, PANELS, type DiffFile, type PanelId } from './mo
 import {
   Avatar,
   Message,
+  mk,
   PANEL_LABELS,
   recordHref,
   Sr,
@@ -41,6 +43,14 @@ export function Header({
   const name = input.portfolio.identity.name;
   const hero = input.portfolio.sections.find((section) => section.kind === 'hero');
   const shown = hero?.kind === 'hero' && present(hero.name) ? hero.name : name;
+  // The name's marker: the hero's, with its item, where the hero names the owner.
+  const shownMarks =
+    hero?.kind === 'hero' && present(hero.name)
+      ? {
+          ...itemMark(input, 'sections', hero.id),
+          ...fieldMark(input, 'sections', hero.id, 'name'),
+        }
+      : fieldMark(input, 'identity', 'name');
   return (
     <header className="pr-head">
       <p className="pr-ref">
@@ -54,7 +64,7 @@ export function Header({
       </p>
       {title ?? (
         <h1 className="pr-title" data-type-role="display">
-          <Words lang={lang}>Add</Words> <span>{shown}</span>{' '}
+          <Words lang={lang}>Add</Words> <span {...shownMarks}>{shown}</span>{' '}
           <Words lang={lang}>to your team</Words>
         </h1>
       )}
@@ -226,11 +236,26 @@ export function Side({
         <div className="pr-side__b">
           <p className="pr-side__h">Labels</p>
           <ul className="pr-labels" role="list" lang={input.portfolio.locale}>
-            {labels.names.map((name) => (
-              <li key={name} className="pr-label">
-                <a href={labels.href}>{name}</a>
-              </li>
-            ))}
+            {labels.names.map((name) => {
+              const g = (input.portfolio.practice?.skills ?? []).findIndex(
+                (group) => group.name === name,
+              );
+              return (
+                <li key={name} className="pr-label">
+                  <a
+                    href={labels.href}
+                    {...(g >= 0
+                      ? {
+                          ...itemMark(input, 'practice', 'skills', g),
+                          ...fieldMark(input, 'practice', 'skills', g, 'name'),
+                        }
+                      : {})}
+                  >
+                    {name}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}
@@ -239,13 +264,25 @@ export function Side({
           Author
         </p>
         <p className="pr-side__who">
-          <b>{identity.name}</b>
+          <b {...fieldMark(input, 'identity', 'name')}>{identity.name}</b>
           {present(identity.pronouns) ? (
-            <span className="pr-quiet"> ({identity.pronouns})</span>
+            <span className="pr-quiet">
+              {' ('}
+              {mk(input, identity.pronouns, ['identity', 'pronouns'])}
+              {')'}
+            </span>
           ) : null}
         </p>
-        {present(identity.tagline) ? <p className="pr-quiet">{identity.tagline}</p> : null}
-        {present(identity.location) ? <p className="pr-quiet">{identity.location}</p> : null}
+        {present(identity.tagline) ? (
+          <p className="pr-quiet" {...fieldMark(input, 'identity', 'tagline')}>
+            {identity.tagline}
+          </p>
+        ) : null}
+        {present(identity.location) ? (
+          <p className="pr-quiet" {...fieldMark(input, 'identity', 'location')}>
+            {identity.location}
+          </p>
+        ) : null}
       </div>
     </div>
   );
@@ -300,7 +337,7 @@ export function NotesEvent({
           >{`left ${review.notes} ${review.notes === 1 ? 'note' : 'notes'} on the diff`}</Words>
         </Who>
       </p>
-      <div className="pr-excerpt">
+      <div className="pr-excerpt" {...itemMark(input, 'works', file.id)}>
         <p className="pr-excerpt__h">
           <a href={href}>
             <code>{file.path}</code>
@@ -312,7 +349,7 @@ export function NotesEvent({
           </caption>
           <Cols />
           <tbody>
-            <Rows lines={excerpt} review={review} input={input} />
+            <Rows lines={excerpt} review={review} input={input} work={file.id} />
           </tbody>
         </table>
       </div>
@@ -346,16 +383,21 @@ export function CommitsEvent({
         {first.map((entry) => {
           const href = recordHref(input, entry, review);
           return (
-            <li key={entry.id}>
+            <li key={entry.id} {...itemMark(input, 'chronology', entry.id)}>
               <code className="pr-hash" aria-hidden="true">
                 {hashOf(entry.id)}
               </code>{' '}
               {href ? (
                 <a href={href}>
-                  <Message segments={commitMessage(entry)} lang={lang} />
+                  <Message
+                    segments={commitMessage(entry)}
+                    lang={lang}
+                    input={input}
+                    entry={entry}
+                  />
                 </a>
               ) : (
-                <Message segments={commitMessage(entry)} lang={lang} />
+                <Message segments={commitMessage(entry)} lang={lang} input={input} entry={entry} />
               )}
             </li>
           );
@@ -472,10 +514,18 @@ export function Footer({ input }: { input: VariantRenderInput }) {
   return (
     <footer className="pr-foot">
       <div className="pr-foot__c">
-        {colophon.title ? <p className="pr-foot__t">{colophon.title}</p> : null}
-        {colophon.description ? <p className="pr-quiet">{colophon.description}</p> : null}
+        {colophon.title ? (
+          <p className="pr-foot__t" {...fieldMark(input, 'meta', 'title')}>
+            {colophon.title}
+          </p>
+        ) : null}
+        {colophon.description ? (
+          <p className="pr-quiet" {...fieldMark(input, 'meta', 'description')}>
+            {colophon.description}
+          </p>
+        ) : null}
         <p className="pr-quiet">
-          © {footer.year} {footer.name}
+          © {footer.year} {mk(input, footer.name, ['identity', 'name'])}
         </p>
       </div>
       <div className="pr-foot__slot">

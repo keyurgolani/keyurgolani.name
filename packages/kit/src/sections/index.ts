@@ -19,6 +19,7 @@ export type { RenderSectionOptions } from './render-section';
 export {
   CASE_STUDY_FIELDS,
   caseStudyOutline,
+  footerLinkMarks,
   footerOutline,
   KIND_FAMILIES,
   pageOutline,

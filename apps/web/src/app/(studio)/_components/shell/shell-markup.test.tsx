@@ -7,8 +7,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CATALOG } from '~/lib/demo/test-support';
-import type { StudioDraft } from '~/lib/studio/documents';
-import { draft } from '~/lib/studio/test-support';
 
 // tsx compiles JSX to React.createElement calls, so the test supplies React.
 Object.assign(globalThis, { React });
@@ -25,10 +23,8 @@ registerHooks({
       : nextResolve(specifier, context),
 });
 
-// The owner's Studio, as it renders before any script runs, held against a
-// snapshot taken before #9 moved the shell's frame and one appearance axis
-// into components Demo Studio shares (studio-frame.tsx, axis-field.tsx).
-// The owner's markup, and so its accessibility tree, mustn't change.
+// The owner's Studio, as it renders before any script runs: since Studio v1.1, the dock shell.
+// Its markup, and so its accessibility tree, is held against a snapshot.
 // UPDATE_SHELL_SNAPSHOT=1 writes the snapshot again, for a change to the
 // owner's markup that's meant.
 
@@ -49,52 +45,24 @@ const OWNER = {
   ],
 };
 
-/** A saved draft whose site selects a value on every axis, one of them a value the build lacks. */
-function appearanceDraft(): StudioDraft {
-  const base = draft(3);
-  return {
-    ...base,
-    documents: {
-      ...base.documents,
-      site: {
-        ...base.documents.site,
-        model: {
-          appearance: {
-            variant: 'acme-default',
-            designLanguage: 'platform-neutral',
-            colorScheme: 'night-only',
-            typography: 'humanist-ui',
-            displayMode: 'dark',
-          },
-          visitorControls: { colorScheme: 'selectable', displayMode: 'selectable' },
-        },
-      },
-    },
-  };
-}
+/** No content shape: the shell's markup before a draft loads draws no list. */
+const NO_CONTENT = { portfolio: { kind: 'object' as const, fields: [] }, sections: {} };
 
 async function markup(): Promise<string> {
-  const { AppearanceWorkspace } = await import('./appearance-workspace');
   const { StudioShell } = await import('./studio-shell');
   const shell = renderToStaticMarkup(
-    <StudioShell csrfToken="csrf-token" policy={OWNER} appearance={CATALOG} preview={null} />,
-  );
-  const workspace = renderToStaticMarkup(
-    <AppearanceWorkspace
-      draft={appearanceDraft()}
-      dirty={false}
-      saving={false}
-      canWrite
-      catalog={CATALOG}
+    <StudioShell
       csrfToken="csrf-token"
+      policy={OWNER}
+      appearance={CATALOG}
+      content={NO_CONTENT}
       preview={null}
-      onApply={() => {}}
     />,
   );
-  return `${shell}\n${workspace}\n`;
+  return `${shell}\n`;
 }
 
-test("the owner shell's and Appearance workspace's markup is the snapshot's, so its accessibility tree is too", async () => {
+test("the owner shell's dock markup is the snapshot's, so its accessibility tree is too", async () => {
   const now = await markup();
   if (process.env.UPDATE_SHELL_SNAPSHOT === '1') writeFileSync(SNAPSHOT, now);
   assert.equal(now, readFileSync(SNAPSHOT, 'utf8'));
@@ -106,7 +74,13 @@ const signOutForm = (html: string) =>
 test('Sign out is a form post to auth.logout from the first byte, so it signs out before the shell hydrates and without JavaScript, its discard choice for no-JS alone (row 88c-RC2)', async () => {
   const { StudioShell } = await import('./studio-shell');
   const shell = renderToStaticMarkup(
-    <StudioShell csrfToken="csrf-token" policy={OWNER} appearance={CATALOG} preview={null} />,
+    <StudioShell
+      csrfToken="csrf-token"
+      policy={OWNER}
+      appearance={CATALOG}
+      content={NO_CONTENT}
+      preview={null}
+    />,
   );
   const form = signOutForm(shell);
   assert.notEqual(form, '', 'the shell renders Sign out as a form');
@@ -129,39 +103,4 @@ test('Sign out is a form post to auth.logout from the first byte, so it signs ou
     !/name="choice"/.test(form.replace(/<noscript>[\s\S]*?<\/noscript>/, '')),
     'keep is the default',
   );
-});
-
-/** The Appearance workspace's form alone, as a session with no preview has it. */
-async function workspaceWith(options: { dirty: boolean; content: boolean }): Promise<string> {
-  const { AppearanceWorkspace } = await import('./appearance-workspace');
-  return renderToStaticMarkup(
-    <AppearanceWorkspace
-      draft={appearanceDraft()}
-      dirty={options.dirty}
-      saving={false}
-      canWrite
-      catalog={CATALOG}
-      csrfToken="csrf-token"
-      preview={null}
-      content={options.content ? { rail: <p>Fields</p>, onSave: () => {} } : null}
-      onApply={() => {}}
-    />,
-  );
-}
-
-const saveDraft = (html: string) => /<button[^>]*>Save draft<\/button>/.exec(html)?.[0] ?? '';
-
-test('Save draft saves unsaved text from Appearance too, and says so, never holding on the other task (OWN-5)', async () => {
-  const appearance = await workspaceWith({ dirty: true, content: false });
-  assert.ok(saveDraft(appearance) !== '');
-  assert.ok(!saveDraft(appearance).includes('aria-disabled'));
-  assert.ok(appearance.includes('Save draft keeps your content changes as draft version 4.'));
-  assert.ok(!appearance.includes('resolve your unsaved source changes first'));
-  const content = await workspaceWith({ dirty: true, content: true });
-  assert.ok(!saveDraft(content).includes('aria-disabled'));
-  assert.ok(!saveDraft(content).includes('title='));
-  assert.ok(content.includes('Save draft keeps your changes as draft version 4.'));
-  // Nothing unsaved: held, as before.
-  const clean = await workspaceWith({ dirty: false, content: true });
-  assert.ok(saveDraft(clean).includes('aria-disabled="true"'));
 });
