@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from 'react';
 import type { VariantRenderInput } from '@portfolio/variant-contract';
-import { COPY_ATTRIBUTE, FIELD_ATTRIBUTE } from '@portfolio/variant-contract/field-address';
 
 // Pull Request's one enhancement (issue #270, contract): a small island on a
 // page complete without it. It reads the server's markup, never the content:
@@ -20,6 +19,12 @@ import { COPY_ATTRIBUTE, FIELD_ATTRIBUTE } from '@portfolio/variant-contract/fie
 // scroll listener. Print shows every panel, fold and disclosure.
 
 const NARROW = '(width < 48rem)';
+
+// Studio's field and copy attributes (contract 2.2), named here rather than imported: the contract's
+// field-address module would come along, its address parser and all, which a public page has no use
+// for (pnpm check:budgets). review-imports.test.ts holds them to the contract's.
+const FIELD_ATTRIBUTE = 'data-studio-field';
+const COPY_ATTRIBUTE = 'data-studio-copy';
 
 /** The panel an element is in, or the panel it is. */
 export function panelOf(target: Element | null): HTMLElement | null {

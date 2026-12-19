@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from 'react';
 import { ENHANCEMENT_PENDING } from '@portfolio/variant-contract/settle';
-import { COPY_ATTRIBUTE, FIELD_ATTRIBUTE } from '@portfolio/variant-contract/field-address';
 import { useBoundary } from '@portfolio/appearance/react';
 
 // The running head (N2, N4), one of the composition's two client islands:
@@ -24,6 +23,12 @@ import { useBoundary } from '@portfolio/appearance/react';
 // that offset changes. It costs nothing while the page is still. Without
 // it the running head names the first chapter, and every link still
 // works. In a plate it attaches nothing.
+
+// Studio's field and copy attributes (contract 2.2), named here rather than imported: the contract's
+// field-address module would come along, its address parser and all, which a public page has no use
+// for (pnpm check:budgets). scroll-spy-imports.test.tsx holds them to the contract's.
+const FIELD_ATTRIBUTE = 'data-studio-field';
+const COPY_ATTRIBUTE = 'data-studio-copy';
 
 /**
  * Whether a delivery of the rail's dock observer leaves the rail docked at its sticky top, `stick`:
