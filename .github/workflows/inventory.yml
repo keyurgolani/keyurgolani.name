@@ -89,10 +89,45 @@ jobs:
       # The image this job runs in, so the visual cells know they're in it.
       QUALITY_CONTAINER: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A git-transport blip fails a shard before any test, and a candidate can't re-run one
+      # (timing-rerun, tests/quality/lib/perf/timing.ts): on 12-18 at 20:00-20:04Z, HTTP/2
+      # CANCELs, early EOFs, bad pack headers and a 503 outlasted the checkout's own three tries,
+      # about a minute, and failed shards 292, 293, 294 and 296 of v1.0.2-rc.5. So a failed
+      # checkout is tried once more in the same attempt five minutes later, and a failed
+      # setup-node a minute later: the same action and inputs, and the second try isn't quiet, so
+      # when it fails too, so does the shard. A healthy checkout takes about 10 seconds and a
+      # setup-node under 10, so each try stops at 10 and 5 minutes: a stalled download, like the
+      # one that held setup-node in quality-pr (16/16) of ci run 50384695018 to its 30-minute
+      # timeout on 12-18, fails and is tried again rather than holding the shard.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 10
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 5
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -173,10 +208,45 @@ jobs:
       # The image this job runs in, so the visual cells know they're in it.
       QUALITY_CONTAINER: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A git-transport blip fails a shard before any test, and a candidate can't re-run one
+      # (timing-rerun, tests/quality/lib/perf/timing.ts): on 12-18 at 20:00-20:04Z, HTTP/2
+      # CANCELs, early EOFs, bad pack headers and a 503 outlasted the checkout's own three tries,
+      # about a minute, and failed shards 292, 293, 294 and 296 of v1.0.2-rc.5. So a failed
+      # checkout is tried once more in the same attempt five minutes later, and a failed
+      # setup-node a minute later: the same action and inputs, and the second try isn't quiet, so
+      # when it fails too, so does the shard. A healthy checkout takes about 10 seconds and a
+      # setup-node under 10, so each try stops at 10 and 5 minutes: a stalled download, like the
+      # one that held setup-node in quality-pr (16/16) of ci run 50384695018 to its 30-minute
+      # timeout on 12-18, fails and is tried again rather than holding the shard.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 10
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 5
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
@@ -253,10 +323,45 @@ jobs:
       # The image this job runs in, so the visual cells know they're in it.
       QUALITY_CONTAINER: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A git-transport blip fails a shard before any test, and a candidate can't re-run one
+      # (timing-rerun, tests/quality/lib/perf/timing.ts): on 12-18 at 20:00-20:04Z, HTTP/2
+      # CANCELs, early EOFs, bad pack headers and a 503 outlasted the checkout's own three tries,
+      # about a minute, and failed shards 292, 293, 294 and 296 of v1.0.2-rc.5. So a failed
+      # checkout is tried once more in the same attempt five minutes later, and a failed
+      # setup-node a minute later: the same action and inputs, and the second try isn't quiet, so
+      # when it fails too, so does the shard. A healthy checkout takes about 10 seconds and a
+      # setup-node under 10, so each try stops at 10 and 5 minutes: a stalled download, like the
+      # one that held setup-node in quality-pr (16/16) of ci run 50384695018 to its 30-minute
+      # timeout on 12-18, fails and is tried again rather than holding the shard.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 10
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 5
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
