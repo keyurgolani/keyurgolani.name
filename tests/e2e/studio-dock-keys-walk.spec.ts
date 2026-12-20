@@ -121,6 +121,12 @@ async function open(page: Page, app: Parameters<typeof seedDraft>[0], variant: s
   const frame = await grantFrame(page);
   await expect(stage(page)).toHaveAttribute('data-phase', 'ready');
   await expect(frame.locator('[tabindex="0"]')).toHaveCount(1, { timeout: 15_000 });
+  // The walk reads the stops of a settled page, as the shots and the quality cells do
+  // (@portfolio/variant-contract/settle). Until each enhancement's first pass has run, a
+  // composition can still swap one stop for another. Aurora Glass's sky swaps the Index's
+  // no-script link for its popover button, and when that comes while focus is on the link, the
+  // page hides it from under focus (main's push run 50546301753).
+  await expect(frame.locator('[data-enhancement-pending]')).toHaveCount(0, { timeout: 15_000 });
   return frame;
 }
 
