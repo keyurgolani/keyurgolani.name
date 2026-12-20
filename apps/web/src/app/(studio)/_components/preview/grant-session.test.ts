@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createGrantSession,
+  NEWEST_WAIT_MS,
   renewalDelay,
   type GrantSessionOptions,
   type GrantState,
@@ -41,7 +42,7 @@ function tabStore() {
   return { left, log, kept: () => kept };
 }
 
-type Reply = { status: number; data?: unknown } | Error;
+type Reply = { status: number; data?: unknown; error?: { code: string } } | Error;
 
 /** A session over a stand-in studioFetch that answers each operation from `replies`, in turn. */
 function setup(
@@ -82,9 +83,13 @@ function setup(
       }
       reply ??= { status: 200, data: { revoked: true } };
       if (reply instanceof Error) throw reply;
-      return new Response(JSON.stringify(reply.data === undefined ? {} : { data: reply.data }), {
-        status: reply.status,
-      });
+      return new Response(
+        JSON.stringify({
+          ...(reply.data === undefined ? {} : { data: reply.data }),
+          ...(reply.error === undefined ? {} : { error: reply.error }),
+        }),
+        { status: reply.status },
+      );
     },
     onState: (state) => states.push(state),
     now: () => AT,
@@ -500,4 +505,78 @@ test("a mint again, after a grant is superseded or expires, asks for what the fr
   await beat();
   const mints = sent.filter(({ name }) => name === 'preview.grant.mint').map(({ body }) => body);
   assert.deepEqual(mints, [REQUEST, newest]);
+});
+
+/** The store's answer to a mint for a version the draft has moved on from. */
+const CONFLICT: Reply = { status: 409, error: { code: 'version_conflict' } };
+/** REQUEST at the draft's next version, as the page has it once the save that made it answers. */
+const NEXT: MintRequest = { ...REQUEST, subject: { draft: `drf_${'a'.repeat(32)}`, version: 4 } };
+const mintsOf = (sent: Array<{ name: string; body: unknown }>) =>
+  sent.filter(({ name }) => name === 'preview.grant.mint').map(({ body }) => body);
+
+test("a mint the store answers version_conflict, a save having moved the draft on while it was out, stays loading and mints the newest version as the page has it (Studio v1.1, PR #337's run 50578113542)", async () => {
+  let newest = REQUEST;
+  const { session, sent, states, timers } = setup({ 'preview.grant.mint': [CONFLICT] }, undefined, {
+    latest: () => newest,
+  });
+  await session.mint(REQUEST);
+  // Loading, not failed: the frame waits for the version the save made.
+  assert.deepEqual(states, [{ kind: 'minting' }]);
+  assert.equal(timers.at(-1)?.ms, NEWEST_WAIT_MS);
+  // Nothing newer yet: nothing goes.
+  session.moved();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(mintsOf(sent), [REQUEST]);
+  // The save answered: the page has version 4, and the mint for it goes.
+  newest = NEXT;
+  session.moved();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(mintsOf(sent), [REQUEST, NEXT]);
+  assert.deepEqual(states.at(-1), { kind: 'active', grant: grantOf(1), nonce: nonceOf(1) });
+  assert.ok(timers.filter(({ ms }) => ms === NEWEST_WAIT_MS).every(({ cleared }) => cleared));
+  // Once it has its grant, a newer version mints nothing more: a save never reloads a frame.
+  newest = { ...REQUEST, subject: { draft: `drf_${'a'.repeat(32)}`, version: 5 } };
+  session.moved();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(mintsOf(sent).length, 2);
+});
+
+test('a mint the store answers version_conflict mints the newest version at once when the page has it already, as the answer comes', async () => {
+  const { session, sent, states } = setup({ 'preview.grant.mint': [CONFLICT] }, undefined, {
+    latest: () => NEXT,
+  });
+  await session.mint(REQUEST);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(mintsOf(sent), [REQUEST, NEXT]);
+  assert.deepEqual(states, [
+    { kind: 'minting' },
+    { kind: 'minting' },
+    { kind: 'active', grant: grantOf(1), nonce: nonceOf(1) },
+  ]);
+});
+
+test('a mint the store answers version_conflict fails as any failed mint does once no newer version comes in NEWEST_WAIT_MS, and stop ends the wait', async () => {
+  let newest = REQUEST;
+  const { session, sent, states, beat } = setup({ 'preview.grant.mint': [CONFLICT] }, undefined, {
+    latest: () => newest,
+  });
+  await session.mint(REQUEST);
+  await beat();
+  assert.deepEqual(states.at(-1), { kind: 'failed' });
+  // It waits no more: a newer version now is Retry's to mint.
+  newest = NEXT;
+  session.moved();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(mintsOf(sent), [REQUEST]);
+
+  // Another refusal fails at once, as before.
+  const refused = setup({ 'preview.grant.mint': [{ status: 404, error: { code: 'not_found' } }] });
+  await refused.session.mint(REQUEST);
+  assert.deepEqual(refused.states.at(-1), { kind: 'failed' });
+
+  // A frame that goes while it waits ends the wait.
+  const gone = setup({ 'preview.grant.mint': [CONFLICT] }, undefined, { latest: () => REQUEST });
+  await gone.session.mint(REQUEST);
+  gone.session.stop();
+  assert.ok(gone.timers.every(({ cleared }) => cleared));
 });

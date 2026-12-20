@@ -629,6 +629,60 @@ test(
 );
 
 test(
+  "a Compare frame made while a pick's save is on its way loads: the store refuses its mint for the version the save replaced, and it mints the newest as the save answers (PR #337's run 50578113542)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    test.setTimeout(120_000);
+    await open(page, app, 'Rowan Compare Saving');
+    await startCompare(page);
+    await layoutOf(page, 'wipe');
+    await expect(bar(page)).toContainText('No differences yet');
+    // The pick's save is held in the browser, then the side layout's mints, so the save reaches the
+    // store after the page sent them and before the store reads them: they ask for the version the
+    // save replaces, as on a server slower than the page.
+    let saveGoes = () => {};
+    const saveHeld = new Promise<void>((resolve) => (saveGoes = resolve));
+    await page.route('**/api/studio/draft.applyEdits**', async (route) => {
+      await saveHeld;
+      await route.continue();
+    });
+    const colors = await openTray(page, 'Colors');
+    const chosen = await checkedIn(colors.getByRole('radiogroup'));
+    const scheme = (await optionsIn(colors.getByRole('radiogroup'))).find((id) => id !== chosen)!;
+    const saving = page.waitForRequest(/\/api\/studio\/draft\.applyEdits/);
+    await pickInTray(colors, scheme);
+    await page.keyboard.press('Escape');
+    await expect(bar(page)).toContainText('1 difference');
+    await saving;
+    let mintsGo = () => {};
+    const mintsHeld = new Promise<void>((resolve) => (mintsGo = resolve));
+    await page.route('**/api/studio/preview.grant.mint', async (route) => {
+      await mintsHeld;
+      await route.continue();
+    });
+    const minting = page.waitForRequest(/\/api\/studio\/preview\.grant\.mint/);
+    await layoutOf(page, 'side');
+    await minting;
+    const saved = page.waitForResponse(/\/api\/studio\/draft\.applyEdits/);
+    saveGoes();
+    expect((await saved).ok()).toBe(true);
+    const refused = page.waitForResponse(
+      (response) =>
+        /\/api\/studio\/preview\.grant\.mint/.test(response.url()) && response.status() === 409,
+    );
+    mintsGo();
+    expect(await (await refused).json()).toMatchObject({ error: { code: 'version_conflict' } });
+    // Both frames load, never failed: each mints again, for the version the save made.
+    await expect(frameElement(page)).toHaveCount(2);
+    for (const index of [0, 1]) {
+      await expect(stage(page).nth(index)).toHaveAttribute('data-phase', 'ready', {
+        timeout: 15_000,
+      });
+    }
+  },
+);
+
+test(
   'Grid of 4 varying the scheme is A and three schemes, four frames at most, only plate 1 lettered A, Next 3, and Use this a pick, said without Save draft, that Undo takes back',
   { annotation: [STUDIO] },
   async ({ page, app }) => {
