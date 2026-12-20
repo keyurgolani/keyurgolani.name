@@ -622,12 +622,16 @@ test(
     expect((await axeFor(page).exclude('iframe').analyze()).violations).toEqual([]);
 
     // Swap: B takes A's look, and A B's; Stop: one frame again.
+    const swapSaved = page.waitForResponse(/\/api\/studio\/draft\.applyEdits/);
     await page.getByRole('button', { name: 'Swap A and B' }).click();
     await expect(status(page)).toContainText('Swapped A and B.');
     await expect.poll(() => inFrame(page, 'data-color-scheme')).toBeTruthy();
     await page.getByRole('button', { name: /^Stop comparing/ }).click();
     await expect(frameElement(page)).toHaveCount(1);
     await expect(bar(page)).toHaveCount(0);
+    // Swap is a pick, which autosave saves: the test waits for it, as the worker's next test
+    // shares the store.
+    expect((await swapSaved).ok(), 'the swap saved').toBe(true);
   },
 );
 
