@@ -78,7 +78,8 @@ export interface PreviewSurfaceProps {
   /**
    * The subject every mint asks for, where it isn't `request`'s: the draft at its newest version,
    * while the frame keeps showing an older one over this tab's own saves (Studio v1.1). `request`
-   * still decides when the frame mints again, so a save alone never reloads it.
+   * still decides when the frame mints again, so a save alone never reloads it, save a mint the
+   * store answered version_conflict, which mints again as this moves on.
    */
   readonly mintSubject?: MintRequest['subject'] | undefined;
   /** The frame's sandbox, which the page decided: '' when JavaScript is off. */
@@ -743,6 +744,14 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
     refreshed.current = props.refresh;
     throttle.current?.request();
   }, [key, props.refresh]);
+
+  // A mint the store answered version_conflict, a save having moved the draft on while it was out,
+  // waits for the page's newest version, which comes as that save answers: it mints again then
+  // (grant-session's moved()). A newest version alone never mints, so a save never reloads a frame.
+  const newest = JSON.stringify(props.mintSubject ?? request.subject);
+  useEffect(() => {
+    session.current?.moved();
+  }, [newest]);
 
   // The display mode, contrast, and motion change in place.
   const { displayMode, contrast, motion } = request.environment;
