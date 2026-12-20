@@ -371,8 +371,9 @@ test(
       [390, 844],
     ] as const) {
       await page.setViewportSize({ width, height });
-      // A load on the list: no entry open, so no findings list yet.
-      await page.goto('/studio#content');
+      // A load on the list: no entry open, so no findings list yet. A page of its own, as
+      // loadStudio's: signing in left /studio hydrating, where a hash set now can be lost.
+      await loadStudio(page, '#content');
       await page.reload();
       await expect(page.getByRole('complementary', { name: 'Content' })).toBeVisible();
       await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
@@ -415,7 +416,9 @@ test(
     await seedDraft(app, 'Rowan Back', SITE, BLANK_BODY('Rowan Back'));
     await signIn(page, app, secret.password);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/studio#look');
+    // A page of its own, as loadStudio's: on the /studio signing in left still hydrating, Next's
+    // history update can drop a hash set meanwhile, and Back then lands on the kept section.
+    await loadStudio(page, '#look');
     await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
     const { writes, mints } = record(page);
     await showProblems(page, true).click();

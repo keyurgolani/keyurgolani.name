@@ -4,7 +4,7 @@ import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
 import { openTask } from '../harness/studio-tasks';
-import { editAsFile, shellReady } from '../harness/studio-dock';
+import { editAsFile, loadStudio, shellReady } from '../harness/studio-dock';
 
 // Studio's Sign out (#8, Slice 1) can't lose a click (row 88), against the
 // built server with the password provider. The server renders the button,
@@ -373,7 +373,7 @@ test(
   { annotation: [STUDIO] },
   async ({ page, context, app }) => {
     await signIn(page, app, secret.password);
-    await page.goto('/studio#appearance');
+    await loadStudio(page, '#appearance');
     // Loaded: the state lines come once the owner adapter has read the draft.
     await shellReady(page);
     // Another tab of the site, which hears nothing on the channel and says what it's told.
