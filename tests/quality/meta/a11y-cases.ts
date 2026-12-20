@@ -1622,6 +1622,25 @@ const glidesClear = (to: number) =>
     `<p><a href="#first">A link in the clear</a></p><a id="under" href="#under">A link under it</a><header></header>
   <script>document.getElementById('under').addEventListener('focus', ({ target }) => { let step = 0; const glide = () => { target.style.top = 40 + ((${to} - 40) * ++step) / 5 + 'px'; if (step < 5) requestAnimationFrame(glide); }; setTimeout(glide, 200); }, { once: true });</script>`,
   );
+/**
+ * A link a band of the page covers as it takes focus, the band 85% opaque, so the check reads the
+ * pixels under it. Half a second on, the page either moves focus to the link after it and scrolls
+ * the band 80px up off the link's place (`moves`), or takes the band away and sets the link swaying
+ * for good (`sways`): the read after the wait is of another stop's box, or of a page still moving.
+ */
+const LEFT_UNDER = (then: 'moves' | 'sways') =>
+  built(
+    'A link a band covers as it takes focus',
+    'body { margin: 0; } main { height: 3000px; } .band { position: absolute; inset: 280px 0 auto; height: 80px; background: rgb(34 34 34 / 0.85); } #under { position: absolute; top: 300px; left: 48px; color: #222; } #after { position: absolute; top: 600px; left: 48px; color: #222; }',
+    `<a id="under" href="#under">A link under the band</a><a id="after" href="#after">The link after it</a><div class="band"></div>
+  <script>document.getElementById('under').addEventListener('focus', ({ target }) => setTimeout(() => {
+    ${
+      then === 'moves'
+        ? "scrollBy(0, 80); document.getElementById('after').focus({ preventScroll: true });"
+        : "document.querySelector('.band').remove(); let at = 0; const step = () => { at = (at + 1) % 120; target.style.translate = (at < 60 ? at : 120 - at) + 'px'; requestAnimationFrame(step); }; step();"
+    }
+  }, 500), { once: true });</script>`,
+  );
 /** A link under a grain at 3%, whose own stripes run for half a second once it takes focus. */
 const GRAIN_OVER_MOTION = built(
   'A link whose stripes run',
@@ -1708,24 +1727,47 @@ const scrolledPanel = (title: string, when: 'top' | 'away', height: string) =>
 const PANEL_GOES = scrolledPanel('A panel that goes with the scroll', 'top', '90vh');
 /** It comes with the scroll, over the middle of the viewport, with room under it. */
 const PANEL_COMES = scrolledPanel('A panel that comes with the scroll', 'away', '60vh');
-/** A paragraph below the fold, on a page that notes, each frame, where the frame before it stood. */
+/**
+ * A paragraph below the fold, on a page that notes, each frame, where the frame before it stood,
+ * and the furthest down a frame has stood.
+ */
 const NOTES_SCROLL = built(
   'A page that notes its scroll',
   '.band { margin: 1600px 0; background: linear-gradient(90deg, #fff, #f6f6f6); color: #222; }',
-  '<p class="band">A paragraph below the fold.</p><script>let last = 0; globalThis.noted = 0; const note = () => { globalThis.noted = last; last = scrollY; requestAnimationFrame(note); }; note();</script>',
+  '<p class="band">A paragraph below the fold.</p><script>let last = 0; globalThis.noted = 0; globalThis.furthest = 0; const note = () => { globalThis.noted = last; globalThis.furthest = Math.max(globalThis.furthest, last); last = scrollY; requestAnimationFrame(note); }; note();</script>',
 );
-/** The sampler, `check`, with a finding when it hands the page back before the page has painted where it put it. */
+/**
+ * The sampler, `check`, with a finding when it hands the page back before the page has painted
+ * where it put it, and one when no frame it painted had the paragraph in view: a sampler that
+ * never scrolls leaves the page at its top, where it painted, so the hand-back alone proves
+ * nothing (Sourcery on #331, item (e) after 1.0.2).
+ */
 const handedBackPainted =
   (check: (page: Page) => Promise<Finding[]>) =>
   async (page: Page): Promise<Finding[]> => {
     const findings = await check(page);
-    const { at, noted } = await page.evaluate(() => ({
+    const { at, noted, furthest, top } = await page.evaluate(() => ({
       at: scrollY,
       noted: (globalThis as unknown as { noted: number }).noted,
+      furthest: (globalThis as unknown as { furthest: number }).furthest,
+      // How far down the page must stand for the paragraph's top to be in view.
+      top: document.querySelector('.band')!.getBoundingClientRect().top + scrollY - innerHeight,
     }));
-    return at === noted
-      ? findings
-      : [...findings, { gate: 'meta', rule: 'unpainted', actual: `at ${at}, painted at ${noted}` }];
+    return [
+      ...findings,
+      ...(at === noted
+        ? []
+        : [{ gate: 'meta', rule: 'unpainted', actual: `at ${at}, painted at ${noted}` }]),
+      ...(furthest > top
+        ? []
+        : [
+            {
+              gate: 'meta',
+              rule: 'unscrolled',
+              actual: `no frame was painted with the paragraph in view: the furthest stood at ${furthest}, and it shows past ${Math.round(top)}`,
+            },
+          ]),
+    ];
   };
 
 /** contrast-stuck.html with text at 1.00:1 that nothing covers. */
@@ -3097,6 +3139,25 @@ export const A11Y_CASES: readonly MetaCase[] = [
     /^occlusion obscured: /,
     onePerStop(occlusion, ['#under']),
   ),
+  // The second read clears a stop only when the page held still and focus is still on it. One whose
+  // page moves focus on, and the band off its place, keeps its first read, as does one whose page
+  // never holds still once the band has gone: each fails, never passing on a read of another box.
+  builtCase(
+    'focus-moves-on',
+    'occlusion',
+    'a page of its own: a link an 85% band covers as it takes focus, after which the page moves focus on and scrolls the band 80px off its place',
+    LEFT_UNDER('moves'),
+    /^occlusion obscured: .* focus left it before it could be read again$/,
+    onePerStop(occlusion, ['#under']),
+  ),
+  builtCase(
+    'never-rests-under',
+    'occlusion',
+    'a page of its own: a link an 85% band covers as it takes focus, after which the band goes and the link sways for good',
+    LEFT_UNDER('sways'),
+    /^occlusion obscured: .* the page didn't hold still within \d+ ms for it to be read again$/,
+    onePerStop(occlusion, ['#under']),
+  ),
   {
     id: 'occlusion/grain-over-motion',
     gate: 'occlusion',
@@ -4083,6 +4144,21 @@ export const A11Y_CASES: readonly MetaCase[] = [
     expect: 'pass',
     browser: true,
     run: () => onPage(NOTES_SCROLL, handedBackPainted(contrastAlone)),
+  },
+  // The hand-back cases above pass only a sampler that read the paragraph where it scrolled it: one
+  // that never scrolls, its page at the top where it painted, fails them.
+  {
+    id: 'contrast/put-back-unscrolled',
+    gate: 'contrast',
+    input: 'the same page, under a sampler that reads nothing and never scrolls',
+    expect: 'fail',
+    reason: /^meta unscrolled: /,
+    browser: true,
+    run: () =>
+      onPage(
+        NOTES_SCROLL,
+        handedBackPainted(async () => []),
+      ),
   },
   // What a cover hides is a text's glyphs, not its element's box (row 152): a fixed bar over a paragraph's first
   // line leaves its text unresolved; so does one over its later lines where its box, a pixel tall, is clear of it;

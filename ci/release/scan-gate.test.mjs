@@ -16,6 +16,7 @@ import {
   run,
   parseDate,
   readExceptions,
+  renderReport,
 } from './scan-gate.mjs';
 
 const grype = (name) =>
@@ -67,6 +68,128 @@ test('an exception lets one finding through, by id or alias, in its package only
   // The same id in another package doesn't match.
   const elsewhere = exceptions([entry({ package: 'libssl3' })]).exceptions;
   assert.equal(evaluateImage(grype('grype-image'), elsewhere).failing.length, 2);
+});
+
+/** A fixture's findings as one platform's image report gives them: Grype's source names its os and architecture. */
+const onPlatform = (name, os, architecture) => {
+  const report = JSON.parse(
+    readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'),
+  );
+  return findingsOf({
+    ...report,
+    source: { ...report.source, target: { ...report.source.target, os, architecture } },
+  });
+};
+const RELEASE_PLATFORMS = parse(
+  readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8'),
+).env.PLATFORMS.split(',');
+
+// v1.0.2's 12 busybox entries are arm64's: Alpine's aarch64 mirror still had busybox 1.37.0-r32
+// when x86_64 built r35. An entry that matched by id and package alone would let the same finding
+// through on amd64 too, or at any other version.
+test('an exception scoped to a platform and a version covers its finding there, and nowhere else', () => {
+  const arm64 = onPlatform('grype-image', 'linux', 'arm64');
+  const amd64 = onPlatform('grype-image', 'linux', 'amd64');
+  assert.deepEqual([...new Set(arm64.map((f) => f.platform))], ['linux/arm64']);
+  assert.deepEqual([...new Set(amd64.map((f) => f.platform))], ['linux/amd64']);
+  const { exceptions: scoped, problems } = exceptions([
+    entry({ platform: 'linux/arm64', version: '3.5.1-r0' }),
+    entry({
+      id: 'CVE-2026-1003',
+      package: 'cross-spawn',
+      platform: 'linux/arm64',
+      version: '7.0.3',
+    }),
+  ]);
+  assert.deepEqual(problems, []);
+  // On arm64, at those versions, both are let through.
+  assert.equal(evaluateImage(arm64, scoped).ok, true);
+  // On amd64 the same findings fail, as with no entry at all.
+  const failing = (verdict) => verdict.failing.map((f) => `${f.platform} ${f.id} ${f.package}`);
+  assert.deepEqual(failing(evaluateImage(amd64, scoped)), [
+    'linux/amd64 CVE-2026-1001 libcrypto3',
+    'linux/amd64 GHSA-AAAA-BBBB-CCCC cross-spawn',
+  ]);
+  // And on arm64 at any other version.
+  const later = arm64.map((f) => ({ ...f, version: `${f.version}.1` }));
+  assert.equal(evaluateImage(later, scoped).failing.length, 2);
+  // Both platforms' reports at once: each platform's finding is judged, though they share an id,
+  // a package and a version.
+  const both = evaluateImage([...amd64, ...arm64], scoped);
+  assert.deepEqual(failing(both), [
+    'linux/amd64 CVE-2026-1001 libcrypto3',
+    'linux/amd64 GHSA-AAAA-BBBB-CCCC cross-spawn',
+  ]);
+  assert.deepEqual(
+    both.excepted.map((f) => f.platform),
+    ['linux/arm64', 'linux/arm64'],
+  );
+  // The one-day report says which platform each row is.
+  const report = renderReport('image scan', both);
+  assert.match(report, /\| libcrypto3 3\.5\.1-r0 on linux\/amd64 \|/);
+  assert.match(report, /\| libcrypto3 3\.5\.1-r0 on linux\/arm64 \|/);
+  // A scope of one kind leaves the other open: a version alone covers it on every platform, and a
+  // platform alone at every version.
+  const versioned = exceptions([
+    entry({ version: '3.5.1-r0' }),
+    entry({ id: 'CVE-2026-1003', package: 'cross-spawn', version: '7.0.3' }),
+  ]).exceptions;
+  assert.equal(evaluateImage([...amd64, ...arm64], versioned).ok, true);
+  const amd64Only = exceptions([
+    entry({ platform: 'linux/amd64' }),
+    entry({ id: 'CVE-2026-1003', package: 'cross-spawn', platform: 'linux/amd64' }),
+  ]).exceptions;
+  assert.deepEqual(
+    evaluateImage([...amd64, ...later], amd64Only).failing.map((f) => f.platform),
+    ['linux/arm64', 'linux/arm64'],
+  );
+  // A dependency finding comes from the SBOM, of no platform, so an entry scoped to one never
+  // covers it.
+  const deps = grype('grype-deps-head').map((f) => ({ ...f, platform: '' }));
+  const next = exceptions([
+    entry({ id: 'CVE-2026-2003', package: 'next', platform: 'linux/amd64' }),
+  ]).exceptions;
+  assert.equal(evaluateDeps(deps, [], next).failing.length, 3);
+});
+
+test("an exception's scope is a platform release.yml scans and a version, each named once, and its twin is an entry of the same scope", () => {
+  for (const platform of RELEASE_PLATFORMS) {
+    assert.deepEqual(exceptions([entry({ platform })]).problems, [], platform);
+  }
+  const cases = [
+    [
+      entry({ platform: 'arm64' }),
+      /platform isn't one the release scans \(linux\/amd64, linux\/arm64\)/,
+    ],
+    [entry({ platform: 'linux/aarch64' }), /platform isn't one the release scans/],
+    [entry({ platform: 'linux/386' }), /platform isn't one the release scans/],
+    [entry({ platform: '' }), /platform isn't one the release scans/],
+    [entry({ version: '' }), /version isn't a package version/],
+    [entry({ version: 1.37 }), /version isn't a package version/],
+    [entry({ arch: 'arm64' }), /unknown keys: arch/],
+  ];
+  for (const [bad, reason] of cases) {
+    const result = exceptions([bad]);
+    assert.match(result.problems.join(), reason, JSON.stringify(bad));
+    assert.deepEqual(result.exceptions, [], JSON.stringify(bad));
+  }
+  // The same id and package on two platforms, or at two versions, are two entries.
+  const ok = (entries) => exceptions(entries).problems;
+  assert.deepEqual(
+    ok([entry({ platform: 'linux/arm64' }), entry({ platform: 'linux/amd64' })]),
+    [],
+  );
+  assert.deepEqual(ok([entry({ version: '1.0-r1' }), entry({ version: '1.0-r2' })]), []);
+  assert.match(
+    ok([
+      entry({ platform: 'linux/arm64', version: '1.0-r1' }),
+      entry({ platform: 'linux/arm64', version: '1.0-r1' }),
+    ]).join(),
+    /entry 2 \(CVE-2026-1001\) repeats an earlier entry/,
+  );
+  // A problem never names the version, as it never names the package.
+  const quiet = exceptions([entry({ version: 'quiet-version-9.9', expires: '2026-01-01' })]);
+  assert.ok(!quiet.problems.join().includes('quiet-version'));
 });
 
 test('production dependencies fail on a new High or Critical finding, fixable or not', () => {

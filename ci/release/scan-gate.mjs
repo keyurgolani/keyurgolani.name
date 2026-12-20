@@ -17,8 +17,9 @@
 // doesn't have: the PR's base on a dry run, the previous final release on a
 // release candidate, and nothing for the first one. An entry in
 // ci/release/scan-exceptions.yml lets one finding through until its expiry,
-// and every mode fails while any entry has expired or isn't valid, whether
-// or not it matches anything.
+// on one platform or at one version when it names them, and every mode fails
+// while any entry has expired or isn't valid, whether or not it matches
+// anything.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +40,10 @@ export const BLOCKING = new Set(['critical', 'high']);
 const ID = /^(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const FIELDS = ['id', 'package', 'reason', 'owner', 'expires'];
+/** What an entry may add to narrow the findings it covers: a platform, and the package's version. */
+const SCOPES = ['platform', 'version'];
+/** The platforms the release builds and scans, os/architecture (release.yml's PLATFORMS). */
+const PLATFORMS = ['linux/amd64', 'linux/arm64'];
 const DAY = 86_400_000;
 
 /** A YYYY-MM-DD date as UTC midnight, or null when it isn't a real date. */
@@ -60,9 +65,12 @@ export const today = (now = Date.now()) => Math.floor(now / DAY) * DAY;
 
 /**
  * Reads the exceptions file: { exceptions, problems }. An entry is valid
- * when it has exactly id, package, reason, owner, and expires; the id is a
- * CVE or GHSA id; expires is a date no earlier than today and no more than
- * MAX_EXCEPTION_DAYS after it; and no other entry has its id and package.
+ * when it has exactly id, package, reason, owner, and expires, and at most
+ * a platform and a version besides; the id is a CVE or GHSA id; expires is
+ * a date no earlier than today and no more than MAX_EXCEPTION_DAYS after
+ * it; a platform is one the release scans and a version a non-empty string;
+ * and no other entry has its id and package at the same platform and
+ * version.
  */
 export function readExceptions(text, { on = today() } = {}) {
   let data;
@@ -90,11 +98,25 @@ export function readExceptions(text, { on = today() } = {}) {
     const missing = FIELDS.filter(
       (field) => typeof entry[field] !== 'string' || !entry[field].trim(),
     );
-    const unknown = Object.keys(entry).filter((key) => !FIELDS.includes(key));
+    const unknown = Object.keys(entry).filter(
+      (key) => !FIELDS.includes(key) && !SCOPES.includes(key),
+    );
     if (missing.length) problems.push(`${label} lacks ${missing.join(', ')}`);
     if (unknown.length) problems.push(`${label} has unknown keys: ${unknown.join(', ')}`);
     if (missing.length || unknown.length) return;
     let valid = true;
+    // Neither problem quotes the value: a version is a finding's detail.
+    if (entry.platform !== undefined && !PLATFORMS.includes(entry.platform)) {
+      problems.push(`${label}: its platform isn't one the release scans (${PLATFORMS.join(', ')})`);
+      valid = false;
+    }
+    if (
+      entry.version !== undefined &&
+      (typeof entry.version !== 'string' || !entry.version.trim())
+    ) {
+      problems.push(`${label}: its version isn't a package version`);
+      valid = false;
+    }
     if (!ID.test(entry.id)) {
       problems.push(`${label}: the id isn't a CVE or GHSA id`);
       valid = false;
@@ -114,7 +136,7 @@ export function readExceptions(text, { on = today() } = {}) {
       );
       valid = false;
     }
-    const key = `${entry.id.toUpperCase()} ${entry.package}`;
+    const key = [entry.id.toUpperCase(), entry.package, entry.platform, entry.version].join(' ');
     if (seen.has(key)) {
       problems.push(`${label} repeats an earlier entry`);
       valid = false;
@@ -125,8 +147,20 @@ export function readExceptions(text, { on = today() } = {}) {
   return { exceptions, problems };
 }
 
-/** A Grype match as { id, ids, package, version, severity, fixable, fixedIn, type }. */
-export function findingOf(match) {
+/**
+ * The platform an image report scanned, as os/architecture from Grype's
+ * source, or '' for any other source: the dependency scan's SBOM has none.
+ */
+export function platformOf(report) {
+  const target = report?.source?.type === 'image' ? report.source.target : undefined;
+  return target?.os && target?.architecture ? `${target.os}/${target.architecture}` : '';
+}
+
+/**
+ * A Grype match as { id, ids, package, version, platform, severity, fixable, fixedIn, type },
+ * from the report of `platform` ('' for none).
+ */
+export function findingOf(match, platform = '') {
   const vulnerability = match?.vulnerability ?? {};
   const ids = [vulnerability.id, ...(match?.relatedVulnerabilities ?? []).map((v) => v?.id)]
     .filter(Boolean)
@@ -136,6 +170,7 @@ export function findingOf(match) {
     ids: [...new Set(ids)],
     package: String(match?.artifact?.name ?? 'unknown'),
     version: String(match?.artifact?.version ?? ''),
+    platform,
     type: String(match?.artifact?.type ?? ''),
     severity: String(vulnerability.severity ?? 'Unknown'),
     fixable: vulnerability.fix?.state === 'fixed',
@@ -155,13 +190,23 @@ export function findingsOf(report) {
       `Grype ignored ${report.ignoredMatches.length} match(es) by its own rules. Remove the ignore rule, and add an expiring entry to ci/release/scan-exceptions.yml instead`,
     );
   }
-  return report.matches.map(findingOf);
+  const platform = platformOf(report);
+  return report.matches.map((match) => findingOf(match, platform));
 }
 
 const blocking = (finding) => BLOCKING.has(finding.severity.toLowerCase());
-/** The exception that lets `finding` through, if any: same id (or an alias) and package. */
+/**
+ * The exception that lets `finding` through, if any: same id (or an alias)
+ * and package, and the same platform and version when the entry names them.
+ */
 export const exceptionFor = (finding, exceptions) =>
-  exceptions.find((entry) => finding.ids.includes(entry.id) && entry.package === finding.package);
+  exceptions.find(
+    (entry) =>
+      finding.ids.includes(entry.id) &&
+      entry.package === finding.package &&
+      (entry.platform === undefined || entry.platform === finding.platform) &&
+      (entry.version === undefined || entry.version === finding.version),
+  );
 const findingKey = (finding) => `${finding.id} ${finding.package}`;
 
 /**
@@ -175,7 +220,8 @@ export function evaluateImage(findings, exceptions) {
   const unfixable = [];
   const seen = new Set();
   for (const finding of findings.filter(blocking)) {
-    const key = `${findingKey(finding)} ${finding.version}`;
+    // Each platform's finding is judged: an exception may cover one platform's alone.
+    const key = `${findingKey(finding)} ${finding.version} ${finding.platform}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (!finding.fixable) unfixable.push(finding);
@@ -254,7 +300,7 @@ export function renderSummary(title, verdict, exceptionProblems) {
 }
 
 const row = (f) =>
-  `| ${f.id} | ${f.package} ${f.version} | ${f.severity} | ${f.fixedIn.length ? f.fixedIn.join(', ') : 'no fix'} |`;
+  `| ${f.id} | ${f.package} ${f.version}${f.platform ? ` on ${f.platform}` : ''} | ${f.severity} | ${f.fixedIn.length ? f.fixedIn.join(', ') : 'no fix'} |`;
 
 /** The full report, every finding named, for the one-day artifact only. */
 export function renderReport(title, verdict) {

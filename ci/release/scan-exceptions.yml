@@ -7,69 +7,101 @@
 # entry has expired, whether or not the finding is still there, so an entry
 # is renewed on purpose or removed.
 #
+# An entry may also name the platform it covers, one the release scans
+# (linux/amd64 or linux/arm64), and the package version, exactly as Grype
+# reports it. Then it covers that finding on that platform, at that version,
+# and nowhere else. A dependency finding has no platform, so an entry that
+# names one covers only image findings.
+#
 #   - id: CVE-2026-12345
 #     package: openssl
+#     platform: linux/arm64
+#     version: 3.5.1-r0
 #     reason: Only the server's outbound TLS uses it, and the fixed apk isn't in the base image yet.
 #     owner: keyurgolani
 #     expires: 2026-12-31
 exceptions:
   - id: CVE-2026-38753
     package: busybox
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-38753
     package: busybox-binsh
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-38753
     package: ssl_client
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-38754
     package: busybox
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-38754
     package: busybox-binsh
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-38754
     package: ssl_client
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-38755
     package: busybox
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-38755
     package: busybox-binsh
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-38755
     package: ssl_client
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-124747
     package: busybox
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-124747
     package: busybox-binsh
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01
   - id: CVE-2026-124747
     package: ssl_client
+    platform: linux/arm64
+    version: 1.37.0-r32
     reason: The fixed apk isn't on Alpine 3.24's aarch64 mirror yet (its index unchanged since 2026-12-15, busybox still 1.37.0-r32); amd64 already builds 1.37.0-r35. The server, its health check and both CLIs run on node alone.
     owner: keyurgolani
     expires: 2027-01-01

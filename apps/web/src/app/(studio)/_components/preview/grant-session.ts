@@ -6,7 +6,9 @@ import type { StudioFetchOptions } from '~/lib/studio-fetch';
 // valid hello, mint again when it's superseded, expired, or unknown, and
 // revoke it when the frame or the page goes. A version preview_blocked stops gets no
 // grant: the frame keeps the one it has, and nothing mints again until the
-// next save asks. Once the session ends, nothing more goes out. It sends
+// next save asks. A mint the store answers version_conflict, the draft having
+// moved on while it was out, waits for the page's newest version and mints
+// that. Once the session ends, nothing more goes out. It sends
 // only #61's preview.grant commands, through studioFetch, with the page's
 // CSRF token, and holds no DOM, so PreviewSurface draws what it says.
 
@@ -47,7 +49,10 @@ export type GrantState =
    * ended. A 401 told them as studioFetch saw it.
    */
   | { readonly kind: 'ended'; readonly announce: boolean }
-  /** The mint failed for another reason, which Retry tries again. */
+  /**
+   * The mint failed for another reason, which Retry tries again: a version_conflict too, once no
+   * newer version has come in NEWEST_WAIT_MS.
+   */
   | { readonly kind: 'failed' };
 
 /** What a grant session sends Studio's operations through: studioFetch, or a stand-in. */
@@ -101,10 +106,25 @@ export interface GrantSession {
   leave(): void;
   /** Revokes the grant and stops, as the frame unmounts. */
   stop(): void;
+  /**
+   * The page has a newer version of the draft (a save answered): a mint that met
+   * version_conflict, waiting for it, mints again for latest(). Nothing otherwise.
+   */
+  moved(): void;
 }
 
 /** The statuses that mint a new grant of the same request. */
 const REMINT = new Set(['superseded', 'expired', 'unknown']);
+
+/**
+ * How long a mint that met version_conflict waits for the page's newest version before it fails,
+ * as long as a frame's load waits to be ready (preview-surface.tsx's READY_TIMEOUT_MS).
+ */
+export const NEWEST_WAIT_MS = 10_000;
+
+/** Whether two mints ask for the same subject. */
+const sameSubject = (a: MintRequest['subject'], b: MintRequest['subject']) =>
+  JSON.stringify(a) === JSON.stringify(b);
 
 /** When the next renewal goes, from the time an active grant has left idle: a third of it, from 5 s to 5 min. */
 export function renewalDelay(idleExpiresAt: string, now: number): number {
@@ -116,6 +136,8 @@ export function renewalDelay(idleExpiresAt: string, now: number): number {
 interface Answer {
   readonly status: number;
   readonly data?: Record<string, unknown>;
+  /** An error's code, from the operation's error envelope. */
+  readonly code?: string;
 }
 
 interface Current extends HeldGrant {
@@ -143,6 +165,12 @@ export function createGrantSession(options: GrantSessionOptions): GrantSession {
   let stopped = false;
   /** Each mint's turn: the answer to an older one is dropped. */
   let turn = 0;
+  /** A mint that met version_conflict, waiting for the newest version, and the timer that ends it. */
+  let waiting: { readonly subject: MintRequest['subject']; readonly timer: unknown } | null = null;
+  const stopWaiting = () => {
+    if (waiting) clearTimer(waiting.timer);
+    waiting = null;
+  };
 
   /** Tells the surface, until the frame goes or the session ends: nothing brings it back after. */
   const set = (state: GrantState) => {
@@ -155,8 +183,14 @@ export function createGrantSession(options: GrantSessionOptions): GrantSession {
       const response = await call(name, { body, csrfToken });
       const parsed = (await response.json().catch(() => ({}))) as {
         data?: Record<string, unknown>;
+        error?: { code?: unknown };
       };
-      return { status: response.status, ...(parsed.data ? { data: parsed.data } : {}) };
+      const code = parsed.error?.code;
+      return {
+        status: response.status,
+        ...(parsed.data ? { data: parsed.data } : {}),
+        ...(typeof code === 'string' ? { code } : {}),
+      };
     } catch {
       return { status: 0 };
     }
@@ -166,6 +200,7 @@ export function createGrantSession(options: GrantSessionOptions): GrantSession {
     if (ended) return;
     ended = true;
     clearTimer(timer);
+    stopWaiting();
     current = null;
     if (!stopped) onState({ kind: 'ended', announce });
   };
@@ -207,8 +242,17 @@ export function createGrantSession(options: GrantSessionOptions): GrantSession {
     }
   };
 
+  /** The mint failed: the grant it held goes, and Retry is what's left. */
+  const fail = () => {
+    revoke(current);
+    current = null;
+    clearTimer(timer);
+    set({ kind: 'failed' });
+  };
+
   async function mint(next: MintRequest): Promise<void> {
     clearLeft();
+    stopWaiting();
     request = next;
     const mine = ++turn;
     set({ kind: 'minting' });
@@ -239,10 +283,22 @@ export function createGrantSession(options: GrantSessionOptions): GrantSession {
       const kept = current ? { grant: current.grant, nonce: current.nonce } : null;
       return set({ kind: 'blocked', diagnostics: Number(data.diagnostics), kept });
     }
-    revoke(current);
-    current = null;
-    clearTimer(timer);
-    set({ kind: 'failed' });
+    if (answer.status === 409 && answer.code === 'version_conflict') {
+      // The draft moved on while this mint was out: a save reached the store first. The store
+      // mints only the newest version, which the page has once that save answers: a mint for it
+      // goes now if the page has it, or as it comes (moved()), and the frame stays loading.
+      const newest = latest?.();
+      if (newest && !sameSubject(newest.subject, next.subject)) return mint(newest);
+      waiting = {
+        subject: next.subject,
+        timer: setTimer(() => {
+          waiting = null;
+          fail();
+        }, NEWEST_WAIT_MS),
+      };
+      return;
+    }
+    fail();
   }
 
   /** What a renewal or a status check found, acted on. */
@@ -288,9 +344,15 @@ export function createGrantSession(options: GrantSessionOptions): GrantSession {
     },
     stop() {
       clearTimer(timer);
+      stopWaiting();
       revoke(current);
       current = null;
       stopped = true;
+    },
+    moved() {
+      const newest = waiting && !ended && !stopped ? latest?.() : undefined;
+      if (!waiting || !newest || sameSubject(newest.subject, waiting.subject)) return;
+      void mint(newest);
     },
   };
 }
