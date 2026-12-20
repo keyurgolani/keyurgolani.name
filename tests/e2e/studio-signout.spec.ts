@@ -221,6 +221,68 @@ test(
 );
 
 test(
+  'a Sign out clicked before the shell hydrates lands on signed out, though the shell hydrates while the post is on its way and its first reads answer 401 (row 88c-RC2)',
+  { annotation: [STUDIO] },
+  async ({ page, context, app }) => {
+    await signIn(page, app, secret.password);
+    // The tab is the one Studio page: none other hears the session end and says so on the channel.
+    await page.goto('about:blank');
+    const tab = await context.newPage();
+    const scripts = hold();
+    await tab.route(SCRIPT_CHUNK, async (route) => {
+      await scripts.held;
+      await route.continue().catch(() => {});
+    });
+    // The server takes the post, and the session ends; its 303 to sign-in waits, so the page is
+    // still there when its script runs. #323's run 48981830450 met this by chance.
+    const answer = hold();
+    const signedOut = signal();
+    const answers: number[] = [];
+    await tab.route('**/api/studio/auth.logout', async (route) => {
+      // As the browser sends it: auth.logout takes a form on the exact Origin with Sec-Fetch-Site
+      // same-origin, which the browser adds past the point a route sees the request.
+      const headers = {
+        ...(await route.request().allHeaders()),
+        origin: app.origin,
+        'sec-fetch-site': 'same-origin',
+      };
+      const response = await route.fetch({ headers, maxRedirects: 0 });
+      answers.push(response.status());
+      signedOut.signal();
+      await answer.held;
+      // A navigation a later one replaced has no request left to answer.
+      await route.fulfill({ response }).catch(() => {});
+    });
+    const signIns: string[] = [];
+    tab.on('request', (request) => {
+      const url = new URL(request.url());
+      if (request.resourceType() === 'document' && url.pathname === '/studio/sign-in')
+        signIns.push(url.search);
+    });
+    // The shell's first reads: the first answer is enough, as a tab that leaves on it cancels the other.
+    const firstRead = tab.waitForResponse((response) =>
+      ['/api/studio/draft.getWorking', '/api/studio/live.get'].includes(
+        new URL(response.url()).pathname,
+      ),
+    );
+    // Async chunks don't hold DOMContentLoaded, so the server's markup is all there is.
+    await tab.goto('/studio', { waitUntil: 'domcontentloaded' });
+    // With no script yet, the click is the native post.
+    const click = signOutButton(tab).click();
+    await signedOut.seen;
+    expect(answers, "the post's answer").toEqual([303]);
+    scripts.release();
+    expect((await firstRead).status(), 'a first read').toBe(401);
+    await pause(LATE_ANSWER_MS);
+    answer.release();
+    await click;
+    await expect.soft(tab).toHaveURL(`${app.origin}${SIGNED_OUT}`);
+    expect(signIns, 'one way to sign-in, as signed out').toEqual(['?state=signed_out']);
+    await tab.unrouteAll({ behavior: 'ignoreErrors' });
+  },
+);
+
+test(
   "/studio's HTML renders Sign out as a form post to auth.logout, ready before scripts run, and the live page takes it over with no hydration mismatch (row 88c-RC2, was row 88)",
   { annotation: [STUDIO] },
   async ({ page, app }) => {
