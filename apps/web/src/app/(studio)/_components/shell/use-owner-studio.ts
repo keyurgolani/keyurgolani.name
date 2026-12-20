@@ -63,6 +63,7 @@ import { SIGN_OUT_IDLE, type SignOutState } from './sign-out';
 import type { PreviewSetup } from './use-look-state';
 import { STUDIO_LOAD_TIMEOUT_MS } from '../load/late-alert';
 import { useStudioMounted } from '../load/load-boundary';
+import { forgetOwnSignOut, ownSignOutPosted } from '../own-sign-out';
 
 // Owner Studio's state and actions (#8), lifted out of StudioShell so more than one view can
 // render them (Studio v1.1): the draft session over #3's one working draft, the local journal
@@ -421,11 +422,16 @@ export function useOwnerStudio({
   // A 401 anywhere, or another tab's sign-out: keep the journal, then leave,
   // unless the owner chose to discard it there, when this tab drops its text too.
   useEffect(() => {
+    // This tab's own sign-out is on its way to sign-in, as signed out: the shell's, once it
+    // succeeded, or the native post, from a click before the shell could take it (row 88c-RC2),
+    // which leaves the page here until its answer lands, with its script running.
+    const ownSignOut = () => signingOut.current || ownSignOutPosted(window);
     const required = (event: Event) => {
       event.preventDefault();
-      // This tab's own sign-out is already taking it to sign-in, as signed out: a 401 that
-      // comes after it, such as the preview's grant going as the page hides, says nothing new.
-      if (signingOut.current) return;
+      // A 401 that comes after it, such as the preview's grant going as the page hides, or the
+      // first reads of a shell that hydrated while the native post was on its way, says nothing
+      // new, and going to sign-in from here would abort the post's own way there.
+      if (ownSignOut()) return;
       end('session_ended');
     };
     window.addEventListener(AUTH_REQUIRED, required);
@@ -446,7 +452,7 @@ export function useOwnerStudio({
     // A tab whose own sign-out is on its way hears a discard alone: a plain or keep message would
     // only send it to sign-in again, with returnTo (row 88, F4). A discard still drops its text.
     const unsubscribe = onSignedOut((choice) => {
-      if (signingOut.current && choice !== 'discard') return;
+      if (ownSignOut() && choice !== 'discard') return;
       signedOut.heard(choice);
     });
     // Into the back-forward cache, the page hides before it's frozen, and a
@@ -462,6 +468,7 @@ export function useOwnerStudio({
         // A page back from the cache is no longer leaving: a 401 there means what it says, it
         // loads again, and Sign out starts over.
         signingOut.current = false;
+        forgetOwnSignOut(window);
         leaving.current = false;
         signOutBusy.current = false;
         setSignOutState(SIGN_OUT_IDLE);

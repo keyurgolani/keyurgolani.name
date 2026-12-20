@@ -1,3 +1,4 @@
+import { OWN_SIGN_OUT_KEY } from '../own-sign-out';
 import { DISCARD_LABEL, SIGN_OUT_ACTION } from '../sign-out-form';
 
 // Studio's late alert, as markup the server can send. When the shell's chunks are still
@@ -11,6 +12,10 @@ import { DISCARD_LABEL, SIGN_OUT_ACTION } from '../sign-out-form';
 // unless the entry adopted the clock first; late-alert.tsx adopts it when it evaluates. Both build
 // the alert from lateAlertHTML, here, the one source of its markup; the boundary's own alert
 // (StudioLoadAlert in late-alert.tsx) renders the same, as late-markup.test.tsx pins.
+//
+// Under owner the same script hears the page's own Sign out too, for the same reason: a click before
+// any module evaluates is the native post, and only a listener the parser started hears it
+// (own-sign-out.ts).
 //
 // It imports nothing that renders, nothing of Owner Studio's, and nothing that reads a request: the
 // server serialises it into the page, and the page's entry loads it.
@@ -101,13 +106,20 @@ function scriptString(value: string): string {
  * keeps its state at window[LATE_CLOCK_KEY]. At the timeout, if the entry hasn't adopted it (which
  * cancels its timer), it puts <studio-load-late> in <body> with lateAlertHTML(profile), focuses
  * Reload Studio, and reloads on that control's click, heard on window in the capture phase
- * (RELOAD_SELECTOR). It reads no cookie, no storage, and nothing from the network: only the markup
- * the server put in it.
+ * (RELOAD_SELECTOR). Under owner it keeps, at window[OWN_SIGN_OUT_KEY], the last submit of a form
+ * that posts to auth.logout, heard on window in the capture phase too: the page's own Sign out,
+ * which the shell reads (own-sign-out.ts). It reads no cookie, no storage, and nothing from the
+ * network: only the markup the server put in it, and the page's own submits.
  */
 export function inlineLateClockScript(profile: string | null): string {
+  const ownSignOut =
+    profile === 'owner'
+      ? `w.addEventListener("submit",function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute("action")===${scriptString(SIGN_OUT_ACTION)})w[${scriptString(OWN_SIGN_OUT_KEY)}]=e},true);`
+      : '';
   return (
     `(function(){var w=window,k=${scriptString(LATE_CLOCK_KEY)};if(w[k])return;` +
     `var t,c={startedAt:performance.now(),node:null,pressed:false,cancel:function(){clearTimeout(t)}};w[k]=c;` +
+    ownSignOut +
     `t=setTimeout(function(){var n=document.createElement(${scriptString(LATE_ALERT_TAG)});` +
     `n.innerHTML=${scriptString(lateAlertHTML(profile))};document.body.appendChild(n);c.node=n;` +
     `var b=n.querySelector(${scriptString(RELOAD_SELECTOR)});if(b){w.addEventListener("click",function(e){var x=e.target;if(x&&x.closest&&x.closest(${scriptString(RELOAD_SELECTOR)})===b){c.pressed=true;location.reload()}},true);b.focus()}` +
