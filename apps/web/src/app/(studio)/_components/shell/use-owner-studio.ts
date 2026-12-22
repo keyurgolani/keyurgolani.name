@@ -63,7 +63,13 @@ import { SIGN_OUT_IDLE, type SignOutState } from './sign-out';
 import type { PreviewSetup } from './use-look-state';
 import { STUDIO_LOAD_TIMEOUT_MS } from '../load/late-alert';
 import { useStudioMounted } from '../load/load-boundary';
-import { forgetOwnSignOut, ownSignOutPosted } from '../own-sign-out';
+import {
+  forgetOwnSignOut,
+  ownSignOutPost,
+  ownSignOutPosted,
+  ownSignOutWaitMs,
+  type OwnSignOutPost,
+} from '../own-sign-out';
 
 // Owner Studio's state and actions (#8), lifted out of StudioShell so more than one view can
 // render them (Studio v1.1): the draft session over #3's one working draft, the local journal
@@ -426,6 +432,43 @@ export function useOwnerStudio({
     // succeeded, or the native post, from a click before the shell could take it (row 88c-RC2),
     // which leaves the page here until its answer lands, with its script running.
     const ownSignOut = () => signingOut.current || ownSignOutPosted(window);
+    // The native post's answer may never take the page away: the page's window.stop(), the
+    // reader's Stop or Esc, or an answer that's lost, leave it here with every 401 held. So once
+    // OWN_SIGN_OUT_WAIT_MS has passed since the submit, a page still here asks the server once
+    // (own-sign-out.ts). Signed out, it goes where the post would have: to sign-in as signed out,
+    // the journal kept or, on the form's discard, dropped, as the shell's own Sign out leaves.
+    // Still signed in, the post never signed out: the page forgets it, and a 401 or another tab's
+    // sign-out means what it says again.
+    let live = true;
+    const leaveAsPosted = (choice: OwnSignOutPost['choice']) => {
+      signingOut.current = true;
+      leaving.current = true;
+      if (choice === 'discard') discard();
+      else {
+        flush();
+        dispatch({ type: 'expired' });
+      }
+      document.title = NEUTRAL_TITLE;
+      window.location.assign(SIGNED_OUT_LOCATION);
+    };
+    // Nothing to settle once the page leaves another way, or forgets the post on a restore.
+    const unsettled = () =>
+      live && !leaving.current && !signingOut.current && ownSignOutPosted(window);
+    const post = ownSignOutPost(window);
+    const waiting =
+      post && backend
+        ? window.setTimeout(
+            () => {
+              if (!unsettled()) return;
+              void backend.session().then((signedIn) => {
+                if (!unsettled()) return;
+                if (signedIn) forgetOwnSignOut(window);
+                else leaveAsPosted(post.choice);
+              });
+            },
+            ownSignOutWaitMs(post.at, performance.now()),
+          )
+        : null;
     const required = (event: Event) => {
       event.preventDefault();
       // A 401 that comes after it, such as the preview's grant going as the page hides, or the
@@ -490,6 +533,8 @@ export function useOwnerStudio({
     window.addEventListener('pagehide', pagehide);
     window.addEventListener('pageshow', pageshow);
     return () => {
+      live = false;
+      if (waiting !== null) window.clearTimeout(waiting);
       window.removeEventListener(AUTH_REQUIRED, required);
       unsubscribe();
       signedOut.stop();

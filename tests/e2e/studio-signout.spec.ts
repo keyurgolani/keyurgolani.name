@@ -46,7 +46,8 @@ const REFUSAL_MS = 1_000;
 const LATE_ANSWER_MS = 1_000;
 /**
  * How long a page whose native Sign out the page or the reader stopped gets to reach sign-in on
- * its own: no answer of the post's will ever take it there.
+ * its own, as no answer of the post's ever takes it there: well past OWN_SIGN_OUT_WAIT_MS
+ * (own-sign-out.ts, 5 s), after which it asks the server.
  */
 const STOPPED_POST_LANDS_MS = 15_000;
 /** The shell's first reads, which a 401 answers once the session has ended. */
@@ -438,6 +439,64 @@ test(
     await expect(tab).toHaveURL(`${app.origin}${SIGNED_OUT}`, { timeout: STOPPED_POST_LANDS_MS });
     expect(signIns, 'one way to sign-in, as signed out').toEqual(['?state=signed_out']);
     answer.release();
+    await click;
+    await tab.unrouteAll({ behavior: 'ignoreErrors' });
+  },
+);
+
+test(
+  'a Sign out clicked before the shell hydrates, whose post the reader stops before the server takes it, leaves the tab signed in once the page has asked, and Studio goes on (row 88c-RC2)',
+  { annotation: [STUDIO] },
+  async ({ page, context, app }) => {
+    await signIn(page, app, secret.password);
+    await page.goto('about:blank');
+    const tab = await context.newPage();
+    const scripts = hold();
+    await tab.route(SCRIPT_CHUNK, async (route) => {
+      await scripts.held;
+      await route.continue().catch(() => {});
+    });
+    // The post never reaches the server, so the session goes on.
+    const post = hold();
+    const posted = signal();
+    await tab.route('**/api/studio/auth.logout', async (route) => {
+      posted.signal();
+      await post.held;
+      await route.abort().catch(() => {});
+    });
+    const signIns: string[] = [];
+    tab.on('request', (request) => {
+      const url = new URL(request.url());
+      if (request.resourceType() === 'document' && url.pathname === '/studio/sign-in')
+        signIns.push(url.search);
+    });
+    const firstRead = tab.waitForResponse((response) => isFirstRead(response.url()));
+    const asked = tab.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/api/studio/auth.session',
+      { timeout: STOPPED_POST_LANDS_MS },
+    );
+    await tab.goto('/studio', { waitUntil: 'domcontentloaded' });
+    const click = signOutButton(tab)
+      .click()
+      .catch(() => {});
+    await posted.seen;
+    scripts.release();
+    expect((await firstRead).status(), 'a first read: still signed in').toBe(200);
+    // The reader presses Stop, or Esc. Nothing reads a page whose navigation is on its way, so the
+    // shell's readiness is checked after.
+    const cdp = await context.newCDPSession(tab);
+    await cdp.send('Page.stopLoading');
+    await shellReady(tab);
+    expect((await asked).status(), 'the page asked, once its wait was over').toBe(200);
+    await pause(LATE_ANSWER_MS);
+    await expect(tab).toHaveURL(`${app.origin}/studio`);
+    expect(signIns, 'no way to sign-in').toEqual([]);
+    // Studio goes on: its own Sign out signs out, as it would have.
+    await tab.unroute('**/api/studio/auth.logout');
+    await signOutButton(tab).click();
+    await expect(tab).toHaveURL(`${app.origin}${SIGNED_OUT}`);
+    expect(signIns, 'one way to sign-in, as signed out').toEqual(['?state=signed_out']);
+    post.release();
     await click;
     await tab.unrouteAll({ behavior: 'ignoreErrors' });
   },
