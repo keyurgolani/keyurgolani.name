@@ -1,5 +1,5 @@
-import type { Page, Request } from '@playwright/test';
-import { expect, test } from '../harness/fixtures';
+import type { BrowserContext, Page, Request } from '@playwright/test';
+import { expect, test, type App } from '../harness/fixtures';
 import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft, signIn } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
@@ -44,6 +44,16 @@ const LANDS_MS = 1_000;
 const REFUSAL_MS = 1_000;
 /** How long a first load's late answer gets to reach a page whose way to sign-in is held. */
 const LATE_ANSWER_MS = 1_000;
+/**
+ * How long a page whose native Sign out the page or the reader stopped gets to reach sign-in on
+ * its own: no answer of the post's will ever take it there.
+ */
+const STOPPED_POST_LANDS_MS = 15_000;
+/** The shell's first reads, which a 401 answers once the session has ended. */
+const FIRST_READS = ['/api/studio/draft.getWorking', '/api/studio/live.get'];
+const isFirstRead = (url: string) => FIRST_READS.includes(new URL(url).pathname);
+/** What a test's init script asks before it stops the page: nothing the app serves. */
+const STOP_PATH = '/__test/stop-the-page';
 /**
  * Well past CHOICE_WAIT_MS (session-end.ts, 500 ms), when a plain logout with no choice after it
  * ends a page, so a page timer a busy runner fires late still fires inside the hold.
@@ -278,6 +288,157 @@ test(
     await click;
     await expect.soft(tab).toHaveURL(`${app.origin}${SIGNED_OUT}`);
     expect(signIns, 'one way to sign-in, as signed out').toEqual(['?state=signed_out']);
+    await tab.unrouteAll({ behavior: 'ignoreErrors' });
+  },
+);
+
+/**
+ * The tab of a native Sign out whose post the server took, and whose answer is held: the page's
+ * script chunks wait for the post, and every sign-in the tab goes to is recorded.
+ */
+async function signedOutPostHeld({
+  page,
+  context,
+  app,
+}: {
+  readonly page: Page;
+  readonly context: BrowserContext;
+  readonly app: App;
+}) {
+  await signIn(page, app, secret.password);
+  // The tab is the one Studio page: none other hears the session end and says so on the channel.
+  await page.goto('about:blank');
+  const tab = await context.newPage();
+  const scripts = hold();
+  await tab.route(SCRIPT_CHUNK, async (route) => {
+    await scripts.held;
+    await route.continue().catch(() => {});
+  });
+  const answer = hold();
+  const signedOut = signal();
+  const answers: number[] = [];
+  await tab.route('**/api/studio/auth.logout', async (route) => {
+    // As the browser sends it (the first-read race's case above).
+    const headers = {
+      ...(await route.request().allHeaders()),
+      origin: app.origin,
+      'sec-fetch-site': 'same-origin',
+    };
+    const response = await route.fetch({ headers, maxRedirects: 0 });
+    answers.push(response.status());
+    signedOut.signal();
+    await answer.held;
+    // A navigation the page stopped, or a later one replaced, has no request left to answer.
+    await route.fulfill({ response }).catch(() => {});
+  });
+  const signIns: string[] = [];
+  tab.on('request', (request) => {
+    const url = new URL(request.url());
+    if (request.resourceType() === 'document' && url.pathname === '/studio/sign-in')
+      signIns.push(url.search);
+  });
+  return { tab, scripts, answer, signedOut, answers, signIns };
+}
+
+test(
+  'a Sign out clicked before the shell hydrates lands on signed out, though the page stops its post once the shell has hydrated and a read then answers 401 (row 88c-RC2)',
+  { annotation: [STUDIO] },
+  async ({ page, context, app }) => {
+    const { tab, scripts, answer, signedOut, answers, signIns } = await signedOutPostHeld({
+      page,
+      context,
+      app,
+    });
+    // The first reads are on their way when the page stops, and the stop takes them with it.
+    const reads = hold();
+    await tab.route(
+      (url) => isFirstRead(url.href),
+      async (route) => {
+        await reads.held;
+        await route.continue().catch(() => {});
+      },
+    );
+    const sent = new Set<string>();
+    tab.on('request', (request) => {
+      if (isFirstRead(request.url())) sent.add(new URL(request.url()).pathname);
+    });
+    // Whatever the page asks of auth.session waits for the read's 401, so the read comes first.
+    const read401 = signal();
+    await tab.route('**/api/studio/auth.session', async (route) => {
+      await read401.seen;
+      await route.continue().catch(() => {});
+    });
+    // The page stops its own way to sign-in, as a script of its own may: window.stop(). Nothing
+    // evaluates in a page whose navigation is on its way, so an init script calls it once the
+    // test answers its request.
+    const stop = hold();
+    await tab.route(`**${STOP_PATH}`, async (route) => {
+      await stop.held;
+      await route.fulfill({ status: 204 }).catch(() => {});
+    });
+    await tab.addInitScript(
+      ({ path, at }) => {
+        if (location.pathname === at)
+          void fetch(path).then(
+            () => window.stop(),
+            () => {},
+          );
+      },
+      { path: STOP_PATH, at: '/studio' },
+    );
+    await tab.goto('/studio', { waitUntil: 'domcontentloaded' });
+    // With no script yet, the click is the native post. A click whose navigation stops may settle
+    // either way.
+    const click = signOutButton(tab)
+      .click()
+      .catch(() => {});
+    await signedOut.seen;
+    expect(answers, "the post's answer").toEqual([303]);
+    scripts.release();
+    await expect.poll(() => sent.size, { message: 'both first reads on their way' }).toBe(2);
+    stop.release();
+    const failed = tab.getByRole('alert').filter({ hasText: "Studio couldn't read the draft." });
+    await expect(failed).toBeVisible();
+    reads.release();
+    const answered = tab.waitForResponse(
+      (response) => isFirstRead(response.url()) && response.status() === 401,
+    );
+    await failed.getByRole('button', { name: 'Try again' }).click();
+    await answered;
+    read401.signal();
+    await expect(tab).toHaveURL(`${app.origin}${SIGNED_OUT}`, { timeout: STOPPED_POST_LANDS_MS });
+    expect(signIns, 'one way to sign-in, as signed out').toEqual(['?state=signed_out']);
+    answer.release();
+    await click;
+    await tab.unrouteAll({ behavior: 'ignoreErrors' });
+  },
+);
+
+test(
+  'a Sign out clicked before the shell hydrates lands on signed out, though the reader stops its post after the first reads answered 401, and nothing reads after (row 88c-RC2)',
+  { annotation: [STUDIO] },
+  async ({ page, context, app }) => {
+    const { tab, scripts, answer, signedOut, answers, signIns } = await signedOutPostHeld({
+      page,
+      context,
+      app,
+    });
+    const firstRead = tab.waitForResponse((response) => isFirstRead(response.url()));
+    await tab.goto('/studio', { waitUntil: 'domcontentloaded' });
+    const click = signOutButton(tab)
+      .click()
+      .catch(() => {});
+    await signedOut.seen;
+    expect(answers, "the post's answer").toEqual([303]);
+    scripts.release();
+    expect((await firstRead).status(), 'a first read').toBe(401);
+    // The reader presses Stop, or Esc: the browser stops the page's navigation.
+    const cdp = await context.newCDPSession(tab);
+    await cdp.send('Page.stopLoading');
+    await expect(tab).toHaveURL(`${app.origin}${SIGNED_OUT}`, { timeout: STOPPED_POST_LANDS_MS });
+    expect(signIns, 'one way to sign-in, as signed out').toEqual(['?state=signed_out']);
+    answer.release();
+    await click;
     await tab.unrouteAll({ behavior: 'ignoreErrors' });
   },
 );
