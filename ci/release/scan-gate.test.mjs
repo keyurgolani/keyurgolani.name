@@ -227,6 +227,33 @@ test('an expired exception is a problem, and so is one more than 90 days out', (
   assert.equal(evaluateImage(grype('grype-image'), expired).failing.length, 2);
 });
 
+test('an entry that matches nothing changes no verdict until it expires, and then fails every mode', () => {
+  const file = (name) => fileURLToPath(new URL(`./fixtures/${name}.json`, import.meta.url));
+  const deps = file('grype-deps-base');
+  const modes = [['exceptions'], ['image', file('grype-clean')], ['deps', deps, deps]];
+  // Its package is in no fixture, as an entry's is once the fix has landed.
+  const unmatched = entry({ package: 'no-such-package', expires: '2026-11-30' });
+  const verdict = (argv, entries, on) => {
+    const lines = [];
+    const code = main(argv, {
+      log: (line) => lines.push(String(line)),
+      env: {},
+      exceptionsText: entries.length ? yaml(entries) : 'exceptions: []\n',
+      on: parseDate(on),
+    });
+    return { code, out: lines.join('\n') };
+  };
+  for (const argv of modes) {
+    // The gate doesn't say an entry matches nothing: what it prints is the same as with no entry.
+    const none = verdict(argv, [], '2026-11-30');
+    assert.equal(none.code, 0, argv[0]);
+    assert.deepEqual(verdict(argv, [unmatched], '2026-11-30'), none, argv[0]);
+    const expired = verdict(argv, [unmatched], '2026-12-01');
+    assert.equal(expired.code, 1, argv[0]);
+    assert.match(expired.out, /entry 1 \(CVE-2026-1001\) expired on 2026-11-30/, argv[0]);
+  }
+});
+
 test('an exception needs exactly its five fields, a real id and date, and no twin', () => {
   const cases = [
     [{ ...entry(), reason: '' }, /lacks reason/],
