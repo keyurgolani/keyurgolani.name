@@ -15,9 +15,9 @@
   "dependencies": {
     "@portfolio/schema": "workspace:*",
     "server-only": "0.0.1",
-    "sharp": "0.35.5"
+    "sharp": "0.35.6"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "typescript": "^7.0.2"
   }
 }
