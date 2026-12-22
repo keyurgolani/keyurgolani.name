@@ -17,11 +17,13 @@ import type { AppearanceCatalog } from '~/lib/studio/appearance';
 import type { StudioPolicy } from '~/lib/studio/backend';
 import type { StudioDraft } from '~/lib/studio/documents';
 import { useStudioMounted } from '../load/load-boundary';
+import { backendHandoff } from './backend-handoff';
 import { DemoDockStudio } from './demo-dock-view';
 
 // Demo Studio's page shell (#9): it loads the browser backend's chunk, the
 // demo's alone, with an import() of its own, so nothing it loads names Owner
-// Studio's adapter, over the visitor's own storage,
+// Studio's adapter, taking the request Studio's entry made for it with the
+// shell's when there is one (backend-handoff.ts), over the visitor's own storage,
 // with the selection the URL or this browser holds, and hands it to
 // Demo Studio, the dock shell (Studio v1.1, §5.7). Until the chunk arrives the demo says it's loading; if it
 // never does, it says so.
@@ -50,7 +52,8 @@ export function DemoShell({ policy, setup }: DemoShellProps) {
 
   useEffect(() => {
     let cancelled = false;
-    import('~/lib/demo/browser-backend').then(
+    const loading = backendHandoff.take(() => import('~/lib/demo/browser-backend'));
+    loading.then(
       ({ browserBackend, storedSelection }) => {
         if (cancelled) return;
         const rules = { catalog, schemeModes };

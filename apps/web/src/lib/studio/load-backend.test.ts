@@ -5,11 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadOwnerBackend } from './load-backend';
 
-// Each Studio backend loads from one module (#9): Owner Studio's adapter only
+// Each Studio backend loads from one place (#9): Owner Studio's adapter only
 // from load-backend.ts, which the owner shell calls, and Demo Studio's
-// browser backend only from the demo shell, so neither profile's code names
-// the other's backend. Elsewhere a module may import either one's types, and
-// a test may import either.
+// browser backend only from the demo shell and from Studio's entry, whose
+// demo loader asks for it with the shell's chunk, so the page's HTML preloads
+// both, and never under owner; so neither profile's code names the other's
+// backend. Elsewhere a module may import either one's types, and a test may
+// import either.
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -34,10 +36,11 @@ const loading = (pattern: RegExp) =>
     .filter((file) => pattern.test(readFileSync(file, 'utf8')))
     .map((file) => path.relative(SRC, file));
 
-test('only load-backend.ts loads the owner adapter, and only the demo shell the browser backend, outside tests', () => {
+test('only load-backend.ts loads the owner adapter, and only the demo shell and its loader the browser backend, outside tests', () => {
   assert.deepEqual(loading(OWNER), [path.join('lib', 'studio', 'load-backend.ts')]);
   assert.deepEqual(loading(DEMO), [
     path.join('app', '(studio)', '_components', 'demo', 'demo-shell.tsx'),
+    path.join('app', '(studio)', '_components', 'studio-entry.tsx'),
   ]);
   // The check sees each form it refuses, and lets a type import by.
   for (const [text, pattern] of [
