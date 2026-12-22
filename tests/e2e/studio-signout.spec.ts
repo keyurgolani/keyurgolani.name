@@ -460,6 +460,7 @@ async function stoppedBeforeTheServer({
   ask,
   submit = 'Sign out',
   signedIn = false,
+  asking,
 }: {
   readonly page: Page;
   readonly context: BrowserContext;
@@ -468,6 +469,8 @@ async function stoppedBeforeTheServer({
   readonly submit?: 'Sign out' | 'Discard unsaved changes and sign out';
   /** `page` has signed in already. */
   readonly signedIn?: boolean;
+  /** Runs as the page asks, before its ask goes on to the server. */
+  readonly asking?: () => Promise<unknown>;
 }) {
   if (!signedIn) await signIn(page, app, secret.password);
   // The tab is the one Studio page: none other hears the session end and says so on the channel.
@@ -494,6 +497,7 @@ async function stoppedBeforeTheServer({
     asked.signal();
     if (ask === 'fails') return route.abort('failed').catch(() => {});
     if (ask === 'unanswered') await unanswered.held;
+    await asking?.();
     await route.continue().catch(() => {});
   });
   const signIns: string[] = [];
@@ -758,6 +762,41 @@ test(
     expect(asks, 'one ask for the post').toEqual([200]);
     await click;
     await tab.unrouteAll({ behavior: 'ignoreErrors' });
+  },
+);
+test(
+  "a Sign out whose post the reader stops before the server takes it, and whose session ends on the server before the page asks, goes to sign-in as signed out on the ask's 401 (row 88c-RC2, guard)",
+  { annotation: [STUDIO] },
+  async ({ page, context, app }) => {
+    test.setTimeout(OUTLASTS_THE_ASK_MS);
+    const csrf = await signIn(page, app, secret.password);
+    // The session ends as the page asks, with no word to the page: no Studio page hears it.
+    const ended: number[] = [];
+    const { tab, asks, asked, signIns, done } = await stoppedBeforeTheServer({
+      page,
+      context,
+      app,
+      ask: 'answered',
+      signedIn: true,
+      asking: async () => {
+        const out = await context.request.post(`${app.origin}/api/studio/auth.logout`, {
+          headers: {
+            origin: app.origin,
+            'sec-fetch-site': 'same-origin',
+            'content-type': 'application/json',
+            'x-csrf-token': csrf,
+          },
+          data: {},
+        });
+        ended.push(out.status());
+      },
+    });
+    await asked.seen;
+    await expect(tab).toHaveURL(`${app.origin}${SIGNED_OUT}`, { timeout: PAST_THE_ASK_MS });
+    expect(ended, 'the session ended on the server').toEqual([200]);
+    expect(asks, 'one ask for the post').toHaveLength(1);
+    expect(signIns, 'one way to sign-in, as signed out').toEqual(['?state=signed_out']);
+    await done();
   },
 );
 test(
