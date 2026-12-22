@@ -21,6 +21,7 @@ import {
 export * from './common';
 export * from './records';
 export * from './sections';
+export * from './work-media';
 
 /** Every core kind's schema for one set of parts. */
 export function coreSectionSchemas(parts: SchemaParts) {

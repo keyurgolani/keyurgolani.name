@@ -86,6 +86,17 @@ export const DOCUMENT_MAX_DEPTH = 64;
  */
 export const DOCUMENT_MAX_ENTRIES = 10_000;
 
+/**
+ * `count` as English writes it, with a comma between each group of three
+ * digits: what count.toLocaleString('en') gives a whole number. Written out
+ * here because this module loads with Studio, and the first toLocaleString()
+ * a page makes loads the runtime's number formats: about 20 ms of main thread
+ * at the perf lab's CPU, on Demo Studio's first load, for one message.
+ */
+function groupedDigits(count: number): string {
+  return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
 const PLAIN_DATA = 'Documents hold plain data only.';
 const CONSTRUCT_MESSAGES: Record<string, (where: string) => string> = {
   ANCHOR: (where) => `${where} has a YAML anchor. ${PLAIN_DATA} Write each value out in full.`,
@@ -101,7 +112,7 @@ const SYNTAX_MESSAGES: Record<string, string> = {
   JSON_SYNTAX: "The file isn't valid JSON at this position.",
   TOO_LARGE: `The document passes the ${DOCUMENT_MAX_BYTES / 1024 / 1024} MiB limit here. Documents hold at most ${DOCUMENT_MAX_BYTES / 1024 / 1024} MiB.`,
   TOO_DEEP: `Mappings and sequences nest more than ${DOCUMENT_MAX_DEPTH} levels deep here. Documents nest at most ${DOCUMENT_MAX_DEPTH} levels.`,
-  TOO_MANY: `A mapping or sequence passes ${DOCUMENT_MAX_ENTRIES.toLocaleString('en')} entries here. Each holds at most ${DOCUMENT_MAX_ENTRIES.toLocaleString('en')}.`,
+  TOO_MANY: `A mapping or sequence passes ${groupedDigits(DOCUMENT_MAX_ENTRIES)} entries here. Each holds at most ${groupedDigits(DOCUMENT_MAX_ENTRIES)}.`,
 };
 const JSON_SYNTAX_UNLOCATED = "The file isn't valid JSON.";
 
