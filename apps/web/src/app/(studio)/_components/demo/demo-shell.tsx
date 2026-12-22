@@ -1,6 +1,7 @@
 'use client';
 
 import type { ContentShape } from '~/lib/studio/content-shape';
+import { loadYaml, yamlLoaded } from '@portfolio/schema/yaml';
 import { useEffect, useState } from 'react';
 import type { DemoBackend } from '~/lib/demo/browser-backend';
 import { browserStorage, demoStore } from '~/lib/demo/storage';
@@ -16,11 +17,13 @@ import type { AppearanceCatalog } from '~/lib/studio/appearance';
 import type { StudioPolicy } from '~/lib/studio/backend';
 import type { StudioDraft } from '~/lib/studio/documents';
 import { useStudioMounted } from '../load/load-boundary';
+import { backendHandoff } from './backend-handoff';
 import { DemoDockStudio } from './demo-dock-view';
 
 // Demo Studio's page shell (#9): it loads the browser backend's chunk, the
 // demo's alone, with an import() of its own, so nothing it loads names Owner
-// Studio's adapter, over the visitor's own storage,
+// Studio's adapter, taking the request Studio's entry made for it with the
+// shell's when there is one (backend-handoff.ts), over the visitor's own storage,
 // with the selection the URL or this browser holds, and hands it to
 // Demo Studio, the dock shell (Studio v1.1, §5.7). Until the chunk arrives the demo says it's loading; if it
 // never does, it says so.
@@ -49,7 +52,8 @@ export function DemoShell({ policy, setup }: DemoShellProps) {
 
   useEffect(() => {
     let cancelled = false;
-    import('~/lib/demo/browser-backend').then(
+    const loading = backendHandoff.take(() => import('~/lib/demo/browser-backend'));
+    loading.then(
       ({ browserBackend, storedSelection }) => {
         if (cancelled) return;
         const rules = { catalog, schemeModes };
@@ -85,17 +89,40 @@ export function DemoShell({ policy, setup }: DemoShellProps) {
     };
   }, [catalog, schemeModes, unit, defaults, reference]);
 
+  // A YAML working copy this tab kept needs yaml, which Demo Studio's first
+  // load doesn't carry (#9): until it arrives the demo still says it's
+  // loading, and if it never does, it says so, as for the backend. The
+  // sample is JSON, so the demo opens on it at once.
+  const waitsForYaml = backend !== null && backend.needsYaml() && !yamlLoaded();
+  const [, setYamlArrived] = useState(false);
+  useEffect(() => {
+    if (!waitsForYaml) return;
+    let cancelled = false;
+    loadYaml().then(
+      () => {
+        if (!cancelled) setYamlArrived(true);
+      },
+      () => {
+        if (!cancelled) setFailed(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [waitsForYaml]);
+  const shownBackend = waitsForYaml ? null : backend;
+
   return (
     <DemoDockStudio
       catalog={catalog}
       schemeModes={schemeModes}
       policy={policy}
-      backend={backend}
+      backend={shownBackend}
       reference={reference ? { name: reference.name, defaults: reference.defaults } : null}
       initialSource={source}
       caseStudy={caseStudySlug(unit.documents.portfolio.model)}
       {...(setup.content ? { content: setup.content } : {})}
-      failed={failed && backend === null}
+      failed={failed && shownBackend === null}
     />
   );
 }

@@ -13,8 +13,8 @@ import { fileURLToPath } from 'node:url';
 // reachable rules follow type-only imports, which bring no code, and the
 // proxy's modules have some, so this walk reads the source instead: every
 // import and export that isn't type-only, through ~/, relative paths, and
-// each workspace package's exports, to the packages outside the workspace
-// it names.
+// each workspace package's exports and its own imports (#yaml, as the
+// server resolves it), to the packages outside the workspace it names.
 
 const SRC = fileURLToPath(new URL('../', import.meta.url));
 const ROOT = path.resolve(SRC, '..', '..', '..');
@@ -31,6 +31,24 @@ function workspaceExport(name: string, subpath: string): string | null {
   return target ? path.join(dir, target) : null;
 }
 
+/**
+ * A package's own import (`#yaml`), as the server's Node resolves it: the
+ * entry's `node` or `default` condition in the nearest package.json's
+ * imports, never `browser`, which only a browser bundle takes.
+ */
+function packageImport(file: string, specifier: string): string | null {
+  let dir = path.dirname(file);
+  while (!existsSync(path.join(dir, 'package.json'))) dir = path.dirname(dir);
+  const imports = (
+    JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+      imports?: Record<string, string | Record<string, string>>;
+    }
+  ).imports;
+  const target = imports?.[specifier];
+  const chosen = typeof target === 'string' ? target : (target?.node ?? target?.default);
+  return chosen ? path.join(dir, chosen) : null;
+}
+
 /** What `file` imports at run time: the files it loads, and the outside packages it names. */
 function runtimeImports(file: string): { files: string[]; packages: string[] } {
   const text = readFileSync(file, 'utf8');
@@ -43,7 +61,11 @@ function runtimeImports(file: string): { files: string[]; packages: string[] } {
   for (const specifier of specifiers) {
     let base: string | null;
     if (specifier.startsWith('~/')) base = path.join(SRC, specifier.slice(2));
-    else if (specifier.startsWith('.')) base = path.resolve(path.dirname(file), specifier);
+    else if (specifier.startsWith('#')) {
+      base = packageImport(file, specifier);
+      if (!base)
+        throw new Error(`${relative(file)} imports ${specifier}, which its package doesn't map`);
+    } else if (specifier.startsWith('.')) base = path.resolve(path.dirname(file), specifier);
     else if (specifier.startsWith('@portfolio/')) {
       const [, name, ...rest] = specifier.split('/');
       base = workspaceExport(name!, rest.length > 0 ? `./${rest.join('/')}` : '.');

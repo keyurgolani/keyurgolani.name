@@ -1,4 +1,4 @@
-import { Document, isScalar, Scalar, visit } from 'yaml';
+import { yaml } from '#yaml';
 import { DEFAULT_SCHEMAS } from './compose';
 import { allowedKeysAt } from './hints';
 import { parseExtensionKind } from './ids';
@@ -23,6 +23,8 @@ export function serialize(value: unknown, format: DocumentFormat): string {
   assertPlainJson(value);
   const ordered = inSchemaOrder(value);
   if (format === 'json') return `${JSON.stringify(ordered, null, 2)}\n`;
+  // YAML needs yaml loaded in a browser ('#yaml'); JSON doesn't.
+  const { Document, isScalar, Scalar, visit } = yaml();
   const doc = new Document(ordered, { aliasDuplicateObjects: false });
   visit(doc, {
     Pair(_, pair) {

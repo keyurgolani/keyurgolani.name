@@ -1,16 +1,19 @@
 import { applyEdits, isSectionId, jsonIndent, toPointer } from '@portfolio/schema';
-import {
-  isMap,
-  isPair,
-  isSeq,
-  parseDocument,
-  stringify,
-  type Node as YamlNode,
-  type YAMLSeq,
-} from 'yaml';
+import { yaml } from '@portfolio/schema/yaml';
+import type { Document, Node as YamlNode, Pair, YAMLMap, YAMLSeq } from 'yaml';
 import { REFERENCE_PLACES, type RefTarget, type Shape } from './content-shape';
 import type { SourceDocument } from './documents';
 import { kindWords } from './drawer';
+
+// yaml, for YAML documents alone: a JSON list edit never reaches it, so Demo
+// Studio's JSON sample edits without yaml loaded ('#yaml', #9).
+const isMap = (node: unknown): node is YAMLMap => yaml().isMap(node);
+const isPair = (node: unknown): node is Pair => yaml().isPair(node);
+const isSeq = (node: unknown): node is YAMLSeq => yaml().isSeq(node);
+const parseDocument = (text: string, options?: { keepSourceTokens?: boolean }): Document =>
+  yaml().parseDocument(text, options);
+const stringify = (value: unknown, options: { lineWidth: number; minContentWidth: number }) =>
+  yaml().stringify(value, options);
 
 // Every list edit as a pure edit of the document's text (Studio v1.1, §5.4.5): add, remove,
 // move and set by pointer, so nothing else in the file changes. Add and set are #4's applyEdits,
