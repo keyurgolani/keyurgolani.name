@@ -1,6 +1,7 @@
 'use client';
 
 import type { ContentShape } from '~/lib/studio/content-shape';
+import { loadYaml, yamlLoaded } from '@portfolio/schema/yaml';
 import { useEffect, useState } from 'react';
 import type { DemoBackend } from '~/lib/demo/browser-backend';
 import { browserStorage, demoStore } from '~/lib/demo/storage';
@@ -85,17 +86,40 @@ export function DemoShell({ policy, setup }: DemoShellProps) {
     };
   }, [catalog, schemeModes, unit, defaults, reference]);
 
+  // A YAML working copy this tab kept needs yaml, which Demo Studio's first
+  // load doesn't carry (#9): until it arrives the demo still says it's
+  // loading, and if it never does, it says so, as for the backend. The
+  // sample is JSON, so the demo opens on it at once.
+  const waitsForYaml = backend !== null && backend.needsYaml() && !yamlLoaded();
+  const [, setYamlArrived] = useState(false);
+  useEffect(() => {
+    if (!waitsForYaml) return;
+    let cancelled = false;
+    loadYaml().then(
+      () => {
+        if (!cancelled) setYamlArrived(true);
+      },
+      () => {
+        if (!cancelled) setFailed(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [waitsForYaml]);
+  const shownBackend = waitsForYaml ? null : backend;
+
   return (
     <DemoDockStudio
       catalog={catalog}
       schemeModes={schemeModes}
       policy={policy}
-      backend={backend}
+      backend={shownBackend}
       reference={reference ? { name: reference.name, defaults: reference.defaults } : null}
       initialSource={source}
       caseStudy={caseStudySlug(unit.documents.portfolio.model)}
       {...(setup.content ? { content: setup.content } : {})}
-      failed={failed && backend === null}
+      failed={failed && shownBackend === null}
     />
   );
 }

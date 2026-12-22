@@ -1,25 +1,33 @@
-import {
-  isCollection,
-  isMap,
-  isNode,
-  isScalar,
-  isSeq,
-  parseDocument,
-  type Document,
-  type Node,
-  type Pair,
-  type YAMLMap,
-  type YAMLSeq,
-} from 'yaml';
+import type { Document, Node, Pair, Scalar, YAMLMap, YAMLSeq } from 'yaml';
+import { yaml } from '#yaml';
 import { isJsonEqual, plainJsonProblem } from './json';
+import {
+  jsonData,
+  jsonNode,
+  readJsonTree,
+  type JsonArray,
+  type JsonNode,
+  type JsonObject,
+} from './json-tree';
 import { parseSource, type DocumentFormat } from './source';
+import { yamlReadsAsJson } from './yaml-needs';
 
 // Editing a document by JSON pointer (#4, item 17). A YAML edit changes only
 // the text of the value it sets or the entry it deletes, in the document's
 // own line breaks, so comments and every untouched byte stay as written. A
 // JSON edit re-serializes the whole document, keeping its key order, with
 // two-space indent or the indent the caller passes, such as the one
-// jsonIndent() reads from the document.
+// jsonIndent() reads from the document. JSON is edited in its own tree
+// (json-tree.ts), without yaml, unless it's text yaml reads differently from
+// JSON, which is edited in yaml's tree, as all JSON was before #9; YAML needs
+// yaml loaded in a browser ('#yaml').
+
+// yaml's node checks, through '#yaml', for the YAML edits and yaml's JSON tree.
+const isCollection = (node: unknown): node is YAMLMap | YAMLSeq => yaml().isCollection(node);
+const isMap = (node: unknown): node is YAMLMap => yaml().isMap(node);
+const isNode = (node: unknown): node is Node => yaml().isNode(node);
+const isScalar = (node: unknown): node is Scalar => yaml().isScalar(node);
+const isSeq = (node: unknown): node is YAMLSeq => yaml().isSeq(node);
 
 export interface Edit {
   /** RFC 6901 pointer. In an array, `-` appends. */
@@ -198,7 +206,7 @@ function editData(data: unknown, edit: Edit): unknown {
 
 /** Text parseSource() has accepted, so it repeats no key and yaml needn't check. */
 function parse(text: string): Document {
-  return parseDocument(text, {
+  return yaml().parseDocument(text, {
     version: '1.2',
     merge: false,
     uniqueKeys: false,
@@ -209,7 +217,108 @@ function parse(text: string): Document {
 
 // --- JSON ---------------------------------------------------------------
 
+const BYTE_ORDER_MARK = 0xfeff;
+
 function editJson(text: string, data: unknown, edits: readonly Edit[], indent: string): string {
+  const body = text.charCodeAt(0) === BYTE_ORDER_MARK ? text.slice(1) : text;
+  if (!yamlReadsAsJson(body)) return editJsonInYaml(text, data, edits, indent);
+  const doc: { contents: JsonNode } = { contents: readJsonTree(body) };
+  let expected = data;
+  for (const edit of edits) {
+    expected = editData(expected, edit);
+    editJsonTree(doc, segments(edit.pointer), edit);
+    if (!isJsonEqual(jsonData(doc.contents), expected)) failed(edit);
+  }
+  const written = `${writeJson(doc.contents, '', indent)}\n`;
+  if (!isJsonEqual(JSON.parse(written), expected)) {
+    throw new Error("applyEdits() couldn't write the edited document.");
+  }
+  return written;
+}
+
+/** Makes one edit to a JSON document's tree, as editTree() makes it to yaml's. */
+function editJsonTree(doc: { contents: JsonNode }, path: readonly string[], edit: Edit): void {
+  // The array or object holding `current`, and its index or key there.
+  let parent: JsonObject | JsonArray | undefined;
+  let at: string | number = '';
+  let current: JsonNode = doc.contents;
+  const replace = (value: unknown) => {
+    const node = jsonNode(value);
+    if (!parent) doc.contents = node;
+    else if (parent.kind === 'array') parent.items[at as number] = node;
+    else parent.entries.find((entry) => entry.key === at)!.value = node;
+  };
+  for (const [depth, segment] of path.entries()) {
+    const rest = path.slice(depth + 1);
+    if (current.kind === 'object') {
+      const entry = current.entries.find((item) => item.key === segment);
+      if (!entry) {
+        if (edit.op === 'set') {
+          current.entries.push({
+            key: segment,
+            keyStart: -1,
+            value: jsonNode(nest(rest, edit.value)),
+          });
+        }
+        return;
+      }
+      parent = current;
+      at = segment;
+      current = entry.value;
+    } else if (current.kind === 'array') {
+      const index = arrayIndex(segment, current.items.length);
+      if (index === current.items.length) {
+        if (edit.op === 'set') current.items.push(jsonNode(nest(rest, edit.value)));
+        return;
+      }
+      parent = current;
+      at = index;
+      current = current.items[index]!;
+    } else {
+      // A scalar in the way becomes the mapping or array the path needs.
+      if (edit.op === 'set') replace(nest(path.slice(depth), edit.value));
+      return;
+    }
+  }
+  if (edit.op === 'set') replace(edit.value);
+  else if (parent?.kind === 'array') parent.items.splice(at as number, 1);
+  else if (parent?.kind === 'object') {
+    parent.entries.splice(
+      parent.entries.findIndex((entry) => entry.key === at),
+      1,
+    );
+  }
+}
+
+/** JSON.stringify(value, null, step) for a tree, in the tree's own key order, as json() writes yaml's. */
+function writeJson(node: JsonNode, indent: string, step: string): string {
+  const inner = `${indent}${step}`;
+  if (node.kind === 'object') {
+    if (node.entries.length === 0) return '{}';
+    const entries = node.entries.map(
+      (entry) => `${inner}${JSON.stringify(entry.key)}: ${writeJson(entry.value, inner, step)}`,
+    );
+    return `{\n${entries.join(',\n')}\n${indent}}`;
+  }
+  if (node.kind === 'array') {
+    if (node.items.length === 0) return '[]';
+    const items = node.items.map((item) => `${inner}${writeJson(item, inner, step)}`);
+    return `[\n${items.join(',\n')}\n${indent}]`;
+  }
+  const { value } = node;
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    throw new Error("applyEdits() can't write a number JSON doesn't have.");
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/** editJson() in yaml's tree of the text: JSON that yaml reads differently from JSON goes this way. */
+function editJsonInYaml(
+  text: string,
+  data: unknown,
+  edits: readonly Edit[],
+  indent: string,
+): string {
   const doc = parse(text);
   let expected = data;
   for (const edit of edits) {
