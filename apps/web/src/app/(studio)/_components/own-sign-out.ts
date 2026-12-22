@@ -11,7 +11,9 @@
 // or an answer that never lands, all leave it here with its script running. A page can't tell
 // which: the Navigation API's navigate event aborts its signal on a stop, but just the same on
 // the history.replaceState Next calls as the shell hydrates, while the post goes on. So the post
-// counts for OWN_SIGN_OUT_WAIT_MS, and a page still here then asks the server (use-owner-studio.ts).
+// counts for OWN_SIGN_OUT_WAIT_MS, and a page still here then asks the server, once
+// (use-owner-studio.ts). Only a 401 says the post signed out: on any other answer, a failure, or
+// none within OWN_SIGN_OUT_ASK_MS, the page forgets the post, and claims no sign-out it can't show.
 //
 // It imports nothing: the inline script names the key, and the owner shell reads it.
 
@@ -25,6 +27,12 @@ export const OWN_SIGN_OUT_KEY = 'portfolioStudioSignOut';
  * page the server signed out goes where the post would have.
  */
 export const OWN_SIGN_OUT_WAIT_MS = 5_000;
+
+/**
+ * How long a page that asked auth.session waits for the answer. studioFetch has no timeout of its
+ * own, and a post counted while an ask hangs would hold every 401 for the page's life.
+ */
+export const OWN_SIGN_OUT_ASK_MS = 5_000;
 
 /** The page's own native Sign out: when it was sent, on the page's clock, and what it chose. */
 export interface OwnSignOutPost {

@@ -65,6 +65,7 @@ import { STUDIO_LOAD_TIMEOUT_MS } from '../load/late-alert';
 import { useStudioMounted } from '../load/load-boundary';
 import {
   forgetOwnSignOut,
+  OWN_SIGN_OUT_ASK_MS,
   ownSignOutPost,
   ownSignOutPosted,
   ownSignOutWaitMs,
@@ -433,13 +434,17 @@ export function useOwnerStudio({
     // which leaves the page here until its answer lands, with its script running.
     const ownSignOut = () => signingOut.current || ownSignOutPosted(window);
     // The native post's answer may never take the page away: the page's window.stop(), the
-    // reader's Stop or Esc, or an answer that's lost, leave it here with every 401 held. So once
-    // OWN_SIGN_OUT_WAIT_MS has passed since the submit, a page still here asks the server once
-    // (own-sign-out.ts). Signed out, it goes where the post would have: to sign-in as signed out,
-    // the journal kept or, on the form's discard, dropped, as the shell's own Sign out leaves.
-    // Still signed in, the post never signed out: the page forgets it, and a 401 or another tab's
-    // sign-out means what it says again.
+    // reader's Stop or Esc, or an answer that's lost, leave it here with every 401 held. So the post
+    // counts for OWN_SIGN_OUT_WAIT_MS from the submit (own-sign-out.ts), and the page leaves as
+    // signed out on the server's word alone: a 401, heard while the post counted or in answer to
+    // auth.session, which a page still here then asks once. It goes where the post would have: to
+    // sign-in as signed out, the journal kept or, on the form's discard, dropped, as the shell's own
+    // Sign out leaves. Anything else, a 200, a failure or no answer within OWN_SIGN_OUT_ASK_MS, and
+    // as far as the page can tell the post never signed out: it forgets the post and drops nothing,
+    // even for a discard, and a 401 or another tab's sign-out means what it says again.
     let live = true;
+    // A 401 while the native post counts: the server's word that the session is over.
+    let unauthorized = false;
     const leaveAsPosted = (choice: OwnSignOutPost['choice']) => {
       signingOut.current = true;
       leaving.current = true;
@@ -455,16 +460,27 @@ export function useOwnerStudio({
     const unsettled = () =>
       live && !leaving.current && !signingOut.current && ownSignOutPosted(window);
     const post = ownSignOutPost(window);
+    let bound: number | null = null;
+    // The page's last word on its post: signed out on a 401, else the post forgotten.
+    const settle = () => {
+      if (bound !== null) window.clearTimeout(bound);
+      bound = null;
+      if (!post || !unsettled()) return;
+      if (unauthorized) leaveAsPosted(post.choice);
+      else forgetOwnSignOut(window);
+    };
     const waiting =
       post && backend
         ? window.setTimeout(
             () => {
               if (!unsettled()) return;
-              void backend.session().then((signedIn) => {
-                if (!unsettled()) return;
-                if (signedIn) forgetOwnSignOut(window);
-                else leaveAsPosted(post.choice);
-              });
+              if (unauthorized) {
+                settle();
+                return;
+              }
+              // Its 401 comes through studioFetch's AUTH_REQUIRED, before the answer settles it.
+              bound = window.setTimeout(settle, OWN_SIGN_OUT_ASK_MS);
+              void backend.session().then(settle);
             },
             ownSignOutWaitMs(post.at, performance.now()),
           )
@@ -474,7 +490,10 @@ export function useOwnerStudio({
       // A 401 that comes after it, such as the preview's grant going as the page hides, or the
       // first reads of a shell that hydrated while the native post was on its way, says nothing
       // new, and going to sign-in from here would abort the post's own way there.
-      if (ownSignOut()) return;
+      if (ownSignOut()) {
+        unauthorized = true;
+        return;
+      }
       end('session_ended');
     };
     window.addEventListener(AUTH_REQUIRED, required);
@@ -535,6 +554,7 @@ export function useOwnerStudio({
     return () => {
       live = false;
       if (waiting !== null) window.clearTimeout(waiting);
+      if (bound !== null) window.clearTimeout(bound);
       window.removeEventListener(AUTH_REQUIRED, required);
       unsubscribe();
       signedOut.stop();
