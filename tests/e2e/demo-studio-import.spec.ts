@@ -454,6 +454,46 @@ test(
   },
 );
 
+/** A string only the yaml library's chunk holds: its core schema's tag prefix. */
+const YAML_MARKER = 'tag:yaml.org,2002:';
+
+test(
+  'with yaml refused to the page, a YAML pair the worker read says worker_unavailable as text and keeps nothing, and the next try loads yaml afresh and imports it (#9)',
+  { annotation: ANNOTATION },
+  async ({ page }) => {
+    const seen = watch(page);
+    await openContent(page);
+    // The sample is JSON, so the page holds no yaml yet; a YAML pair the import keeps needs it
+    // on the page. Only the page's own script requests are refused: Chromium types the worker's
+    // chunk requests `other`, so the worker still reads the pair, and the page's yaml is what's
+    // missing.
+    const refused: string[] = [];
+    await page.route('**/_next/static/chunks/**', async (route) => {
+      const response = await route.fetch();
+      const body = await response.body();
+      if (route.request().resourceType() === 'script' && body.includes(YAML_MARKER)) {
+        refused.push(route.request().url());
+        return route.abort('failed');
+      }
+      return route.fulfill({ response, body });
+    });
+    const files = named('yaml-back');
+    expect(await pick(page, files)).toBe('refused');
+    await expect(page.locator('.studio-import__report [role="status"]')).toHaveText(
+      "The import couldn't start in this browser, so nothing was read.",
+    );
+    expect(refused.length, "the page asked for yaml's chunk").toBeGreaterThan(0);
+    await expect(page.locator(DEMO_FRAME)).toHaveAttribute('src', /^\/sample/);
+    expect(await demoKeys(page)).toEqual([]);
+    // With yaml back, the same pair imports.
+    await page.unroute('**/_next/static/chunks/**');
+    expect(await pick(page, files)).toBe('imported');
+    await localFrame(page, 'Visitor yaml-back');
+    expect(await demoKeys(page)).toEqual(['portfolio-demo:v1:working']);
+    expect(seen.errors).toEqual([]);
+  },
+);
+
 /** `files` with YAML comments added to each, to just under the import's 1 MiB cap: a big document that's cheap to render. */
 function padded(files: Files): Files {
   const line = `# ${'x'.repeat(97)}\n`;

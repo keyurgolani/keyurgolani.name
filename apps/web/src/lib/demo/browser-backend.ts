@@ -1,3 +1,4 @@
+import { loadYaml, needsYaml } from '@portfolio/schema/yaml';
 import type { BackendFailure, SaveResult, StudioBackend } from '../studio/backend';
 import type { DraftDocument, LiveState, StudioDraft } from '../studio/documents';
 import { AXES, canonicalValue, type CatalogAxis } from '../studio/appearance';
@@ -76,6 +77,8 @@ export interface BrowserBackendOptions extends SelectionRules {
   readonly now?: () => Date;
   /** What checks an import or a save: the import's module worker when absent. */
   readonly importer?: Importer;
+  /** What loads yaml on this thread for a YAML pair an import or a save keeps: '#yaml''s loadYaml() when absent. */
+  readonly loadYaml?: () => Promise<unknown>;
 }
 
 /** Demo Studio's backend: the StudioBackend, and the selection's own reads and resets. */
@@ -102,6 +105,12 @@ export interface DemoBackend extends StudioBackend {
   localSources(): LocalSources | null;
   /** The documents an export writes: the local source's, else the sample's. */
   sources(): LocalSources;
+  /**
+   * Whether showing those documents needs yaml on this thread (#9): a YAML
+   * local source does; the sample, which is JSON, doesn't. Demo Studio's
+   * first load carries no yaml, so the shell loads it before it shows them.
+   */
+  needsYaml(): boolean;
   /**
    * Imports a pair of files through the worker. What it imports becomes the
    * local source, in place of any before it; what it refuses changes nothing.
@@ -174,6 +183,32 @@ export function storedWorking(store: DemoStore): LocalSources | null {
     : null;
 }
 
+/** Whether showing these documents needs yaml on this thread: YAML, or JSON yaml reads differently (#9). */
+function yamlFor(sources: LocalSources): boolean {
+  return (['portfolio', 'site'] as const).some((name) =>
+    needsYaml(sources[name].format, sources[name].text),
+  );
+}
+
+/**
+ * The importer, with yaml loaded on this thread before it answers with a pair
+ * that needs it, so a YAML pair it keeps can show (#9). When yaml doesn't
+ * arrive, the answer is the one a worker that can't start gives: nothing was
+ * read, and nothing is kept.
+ */
+function withYaml(importer: Importer, load: () => Promise<unknown>): Importer {
+  return async (files, given) => {
+    const result = await importer(files, given);
+    if (result.kind !== 'imported' || !yamlFor(result.unit.sources)) return result;
+    try {
+      await load();
+    } catch {
+      return { kind: 'refused', code: 'worker_unavailable', diagnostics: [] };
+    }
+    return result;
+  };
+}
+
 /** A pair of documents as the files the import reads: their own text as UTF-8 bytes. */
 function filesOf(documents: {
   readonly portfolio: { readonly format: 'yaml' | 'json'; readonly text: string };
@@ -232,7 +267,10 @@ export function browserBackend(options: BrowserBackendOptions): DemoBackend {
   let defaults: DemoSelection = options.defaults;
   const rules: SelectionRules = { catalog: options.catalog, schemeModes: options.schemeModes };
   const now = options.now ?? (() => new Date());
-  const importer: Importer = options.importer ?? ((files, given) => workerImport(files, given));
+  const importer: Importer = withYaml(
+    options.importer ?? ((files, given) => workerImport(files, given)),
+    options.loadYaml ?? loadYaml,
+  );
   let selection: DemoSelection = options.initial ?? defaults;
   let version = 1;
   let updatedAt = now().toISOString();
@@ -418,6 +456,7 @@ export function browserBackend(options: BrowserBackendOptions): DemoBackend {
     },
     localSources: () => local,
     sources: () => local ?? sampleSources(),
+    needsYaml: () => yamlFor(local ?? sampleSources()),
     async applyEdits({ draftId, expectedVersion, edits }): Promise<SaveResult> {
       const problem = stale(draftId, expectedVersion);
       if (problem) return problem;

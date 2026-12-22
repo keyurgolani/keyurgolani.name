@@ -1,5 +1,7 @@
 'use client';
 
+// Owner Studio reads YAML as it runs, so yaml comes with its shell (#9).
+import '@portfolio/schema/yaml-provided';
 import { OwnerDockView } from '../dock/owner-dock-view';
 import { useOwnerStudio, type StudioShellProps } from './use-owner-studio';
 

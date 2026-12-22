@@ -4,10 +4,17 @@
   "private": true,
   "type": "module",
   "sideEffects": [
-    "./src/zod.ts"
+    "./src/zod.ts",
+    "./src/yaml-provided.ts"
   ],
   "main": "./src/index.ts",
   "types": "./src/index.ts",
+  "imports": {
+    "#yaml": {
+      "browser": "./src/yaml-runtime.browser.ts",
+      "default": "./src/yaml-runtime.ts"
+    }
+  },
   "exports": {
     ".": "./src/index.ts",
     "./diff": "./src/diff.ts",
@@ -18,7 +25,9 @@
     "./migrate": "./src/migrate/index.ts",
     "./url": "./src/url.ts",
     "./zod": "./src/zod.ts",
-    "./node": "./src/node.ts"
+    "./node": "./src/node.ts",
+    "./yaml": "./src/yaml.ts",
+    "./yaml-provided": "./src/yaml-provided.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
