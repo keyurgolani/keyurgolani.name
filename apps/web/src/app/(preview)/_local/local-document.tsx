@@ -1,5 +1,7 @@
 'use client';
 
+// The local preview reads the visitor's YAML as it runs, so yaml comes with it (#9).
+import '@portfolio/schema/yaml-provided';
 import { useEffect, useMemo, useState } from 'react';
 import { appearanceCredits, type ResolvedAppearance } from '@portfolio/appearance';
 import { PresentationBoundary } from '@portfolio/appearance/react';

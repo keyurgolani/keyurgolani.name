@@ -1,3 +1,5 @@
+// The import reads YAML files as it runs, so yaml comes with the worker (#9).
+import '@portfolio/schema/yaml-provided';
 import { importMessage } from './pipeline';
 
 // The import's module worker (#9, PR 3). index.ts starts one per import with
