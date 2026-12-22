@@ -1,3 +1,5 @@
+// The export reads and writes YAML as it runs, so yaml comes with its chunk (#9).
+import '@portfolio/schema/yaml-provided';
 import {
   DOCUMENT_MAX_BYTES,
   parseSource,

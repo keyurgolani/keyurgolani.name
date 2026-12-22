@@ -1,17 +1,7 @@
-import {
-  isAlias,
-  isMap,
-  isNode,
-  isScalar,
-  isSeq,
-  LineCounter,
-  Parser,
-  parseDocument,
-  Scalar,
-  type CST,
-  type Pair,
-  type YAMLMap,
-} from 'yaml';
+import type { CST, Document, LineCounter, Pair, YAMLMap } from 'yaml';
+import { yaml } from '#yaml';
+import { jsonLocate, readJsonTree } from './json-tree';
+import { yamlReadsAsJson } from './yaml-needs';
 import { redactedPointer } from './secrets';
 
 // Reads one portfolio or site document from its source text. The text has to
@@ -19,8 +9,12 @@ import { redactedPointer } from './secrets';
 // directives, no repeated keys, within size, nesting, and entry limits checked
 // before any recursive parser reads it. JSON is scanned strictly first, then
 // read by JSON.parse; YAML's syntax tree is scanned first, then composed by
-// yaml's parseDocument, which also locates every problem by line and column
-// in both formats. Each step is linear in the text. Pure and browser-safe.
+// yaml's parseDocument, which also locates every problem by line and column.
+// A JSON document is located in its own tree (json-tree.ts), without yaml,
+// unless it's text yaml reads differently from JSON, which yaml locates in,
+// as before #9, the first time something is located. So JSON never needs
+// yaml loaded in a browser ('#yaml'); YAML does. Each step is linear in the
+// text. Pure and browser-safe.
 
 export type DocumentFormat = 'yaml' | 'json';
 
@@ -86,6 +80,17 @@ export const DOCUMENT_MAX_DEPTH = 64;
  */
 export const DOCUMENT_MAX_ENTRIES = 10_000;
 
+/**
+ * `count` as English writes it, with a comma between each group of three
+ * digits: what count.toLocaleString('en') gives a whole number. Written out
+ * here because this module loads with Studio, and the first toLocaleString()
+ * a page makes loads the runtime's number formats: about 20 ms of main thread
+ * at the perf lab's CPU, on Demo Studio's first load, for one message.
+ */
+function groupedDigits(count: number): string {
+  return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
 const PLAIN_DATA = 'Documents hold plain data only.';
 const CONSTRUCT_MESSAGES: Record<string, (where: string) => string> = {
   ANCHOR: (where) => `${where} has a YAML anchor. ${PLAIN_DATA} Write each value out in full.`,
@@ -101,7 +106,7 @@ const SYNTAX_MESSAGES: Record<string, string> = {
   JSON_SYNTAX: "The file isn't valid JSON at this position.",
   TOO_LARGE: `The document passes the ${DOCUMENT_MAX_BYTES / 1024 / 1024} MiB limit here. Documents hold at most ${DOCUMENT_MAX_BYTES / 1024 / 1024} MiB.`,
   TOO_DEEP: `Mappings and sequences nest more than ${DOCUMENT_MAX_DEPTH} levels deep here. Documents nest at most ${DOCUMENT_MAX_DEPTH} levels.`,
-  TOO_MANY: `A mapping or sequence passes ${DOCUMENT_MAX_ENTRIES.toLocaleString('en')} entries here. Each holds at most ${DOCUMENT_MAX_ENTRIES.toLocaleString('en')}.`,
+  TOO_MANY: `A mapping or sequence passes ${groupedDigits(DOCUMENT_MAX_ENTRIES)} entries here. Each holds at most ${groupedDigits(DOCUMENT_MAX_ENTRIES)}.`,
 };
 const JSON_SYNTAX_UNLOCATED = "The file isn't valid JSON.";
 
@@ -120,6 +125,7 @@ export interface YamlComment extends SourcePosition {
 export function yamlComments(source: string): YamlComment[] {
   const text = source.charCodeAt(0) === BYTE_ORDER_MARK ? source.slice(1) : source;
   if (oversizeOffset(text) !== undefined) return [];
+  const { LineCounter, Parser } = yaml();
   const lineCounter = new LineCounter();
   const found: Array<{ offset: number; text: string }> = [];
   const pending: unknown[] = [...new Parser(lineCounter.addNewLine).parse(text)];
@@ -180,25 +186,45 @@ export function parseSource(source: string, format: DocumentFormat): ParsedSourc
       // The scan accepts only what JSON.parse does, so this shouldn't happen.
       return { ok: false, problems: [{ code: 'JSON_SYNTAX', message: JSON_SYNTAX_UNLOCATED }] };
     }
+    if (yamlReadsAsJson(text)) {
+      // The tree is read the first time something is located.
+      let located: Locate | undefined;
+      const locate: Locate = (path, at) => {
+        located ??= jsonLocate(text, readJsonTree(text));
+        return located(path, at);
+      };
+      return { ok: true, data, locate };
+    }
   } else {
     const scan = scanYaml(text);
     if (scan.stop) return refuse(scan.stop.code, scan.stop.offset);
     tokens = scan.tokens;
   }
 
-  const lineCounter = new LineCounter();
-  // yaml's own repeated-key check compares each key with every earlier one,
-  // so repeatedKeys() below does it in one pass per mapping instead.
-  const doc = parseDocument(text, {
-    lineCounter,
-    prettyErrors: false,
-    version: '1.2',
-    merge: false,
-    uniqueKeys: false,
-    stringKeys: true,
-  });
+  // yaml's tree of the text, with its line table: YAML's now, for its
+  // problems and its data; the JSON's yaml reads differently, the first time
+  // locate() is called.
+  let composed: { readonly doc: Document; readonly lineCounter: LineCounter } | undefined;
+  const tree = () => {
+    if (!composed) {
+      const { LineCounter, parseDocument } = yaml();
+      const lineCounter = new LineCounter();
+      // yaml's own repeated-key check compares each key with every earlier one,
+      // so repeatedKeys() below does it in one pass per mapping instead.
+      const doc = parseDocument(text, {
+        lineCounter,
+        prettyErrors: false,
+        version: '1.2',
+        merge: false,
+        uniqueKeys: false,
+        stringKeys: true,
+      });
+      composed = { doc, lineCounter };
+    }
+    return composed;
+  };
   const position = (offset: number): SourcePosition => {
-    const { line, col } = lineCounter.linePos(offset);
+    const { line, col } = tree().lineCounter.linePos(offset);
     return { line, column: col };
   };
   const syntax = (code: string, offset?: number): SourceProblem => ({
@@ -209,6 +235,7 @@ export function parseSource(source: string, format: DocumentFormat): ParsedSourc
   });
 
   if (format === 'yaml') {
+    const { doc } = tree();
     const errors: Array<readonly [string, number]> = [
       ...doc.errors.map((error) => [error.code, error.pos[0]] as const),
       ...repeatedKeys(doc.contents).map((offset) => ['DUPLICATE_KEY', offset] as const),
@@ -244,6 +271,7 @@ export function parseSource(source: string, format: DocumentFormat): ParsedSourc
     return index.get(name);
   };
   const childOf = (node: unknown, segment: PropertyKey): unknown => {
+    const { isMap, isSeq } = yaml();
     if (isMap(node)) return pairIn(node, String(segment))?.value ?? undefined;
     if (isSeq(node)) {
       const index = Number(segment);
@@ -252,7 +280,8 @@ export function parseSource(source: string, format: DocumentFormat): ParsedSourc
     return undefined;
   };
   const locate: Locate = (path, at = 'value') => {
-    let node: unknown = doc.contents;
+    const { isMap, isNode } = yaml();
+    let node: unknown = tree().doc.contents;
     let start = isNode(node) ? node.range?.[0] : undefined;
     for (const [depth, segment] of path.entries()) {
       if (at === 'key' && depth === path.length - 1 && isMap(node)) {
@@ -270,11 +299,12 @@ export function parseSource(source: string, format: DocumentFormat): ParsedSourc
 
 /** A mapping key as the data has it: keys parse as strings. */
 function keyName(key: unknown): string {
-  return isScalar(key) ? String(key.value) : String(key);
+  return yaml().isScalar(key) ? String(key.value) : String(key);
 }
 
 /** Where each key a mapping already has starts, in text order: one pass per mapping. */
 function repeatedKeys(root: unknown): number[] {
+  const { isMap, isNode, isSeq } = yaml();
   const offsets: number[] = [];
   const pending: unknown[] = [root];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
@@ -318,7 +348,7 @@ function scanYaml(text: string): {
   const tokens: TokenOffsets = { anchor: [], tag: [], directive: [] };
   // Each entry is a token and how many collections enclose it.
   const pending: Array<readonly [CST.Token, number]> = [];
-  for (const token of new Parser().parse(text)) pending.push([token, 0]);
+  for (const token of new (yaml().Parser)().parse(text)) pending.push([token, 0]);
   const props = (list: readonly CST.Token[] | undefined, depth: number) => {
     for (const token of list ?? []) pending.push([token, depth]);
   };
@@ -425,6 +455,7 @@ function findConstructs(
   tokens: TokenOffsets,
   position: (offset: number) => SourcePosition,
 ): SourceProblem[] {
+  const { isAlias, isMap, isNode, isScalar, isSeq, Scalar } = yaml();
   const found: SourceProblem[] = [];
   let anchors = 0;
   let tags = 0;

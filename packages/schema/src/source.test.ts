@@ -267,6 +267,16 @@ test('text that only YAML reads as nesting-free is refused by the JSON scan, bef
   }
 });
 
+test("the too-many message writes the limit as toLocaleString('en') does, without calling it as the module loads", () => {
+  const result = parseSource(`[${'1,'.repeat(10_000)}1]`, 'json');
+  assert.equal(result.ok, false);
+  const limit = DOCUMENT_MAX_ENTRIES.toLocaleString('en');
+  assert.equal(
+    result.ok ? undefined : result.problems[0]!.message,
+    `A mapping or sequence passes ${limit} entries here. Each holds at most ${limit}.`,
+  );
+});
+
 test('a mapping or sequence past 10,000 entries is refused before the composer reads it', () => {
   assert.equal(DOCUMENT_MAX_ENTRIES, 10_000);
   const tooMany = (line: number, column: number) => [

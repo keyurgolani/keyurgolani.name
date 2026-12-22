@@ -14,7 +14,13 @@ import {
 } from './browser-backend';
 import type { ImportInput, ImportResult } from './import';
 import { runImport } from './import/pipeline';
-import { CANARY, EXAMPLE, HOSTILE_FIXTURES, pairFiles } from './import/test-support/hostile';
+import {
+  CANARY,
+  EXAMPLE,
+  exampleData,
+  HOSTILE_FIXTURES,
+  pairFiles,
+} from './import/test-support/hostile';
 import { demoStore, SELECTION_KEY, WORKING_KEY } from './storage';
 import { CATALOG, DEFAULTS, FakeStorage, SCHEME_MODES, UNIT } from './test-support';
 
@@ -61,6 +67,7 @@ function setup(
     local = new FakeStorage(),
     session = new FakeStorage(),
     checks = importer() as { run: Importer; calls: (readonly ImportInput[])[] },
+    loadYaml = undefined as (() => Promise<unknown>) | undefined,
   } = {},
 ) {
   const store = demoStore(local, session);
@@ -73,6 +80,7 @@ function setup(
     initial,
     now: () => new Date('2026-10-24T00:00:00.000Z'),
     importer: checks.run,
+    ...(loadYaml ? { loadYaml } : {}),
   });
   return { backend, local, session, store, calls: checks.calls };
 }
@@ -657,4 +665,93 @@ test('an import runs to its answer however the page moves, and a Content task op
   assert.equal(await overtaken, null);
   assert.equal(backend.lastImport(), null);
   assert.equal(backend.importing(), null);
+});
+
+/** A yaml load the test settles, counting how often it's asked. */
+function yamlLoads() {
+  const calls: { resolve: () => void; reject: (error: Error) => void }[] = [];
+  const load = () =>
+    new Promise<unknown>((resolve, reject) => {
+      calls.push({ resolve: () => resolve({}), reject });
+    });
+  return { load, calls };
+}
+
+/** The example pair written as JSON, which the demo reads without yaml. */
+const jsonPair = () =>
+  pairFiles(
+    `${JSON.stringify(exampleData('portfolio'), null, 2)}\n`,
+    `${JSON.stringify(exampleData('site'), null, 2)}\n`,
+  );
+
+test('a YAML pair an import keeps waits for yaml on this thread first; a JSON pair never asks for it (#9)', async () => {
+  const yaml = yamlLoads();
+  const { backend, session } = setup(DEFAULTS, { loadYaml: yaml.load });
+  const json = await backend.importFiles(jsonPair());
+  assert.equal(json?.kind, 'imported');
+  assert.equal(yaml.calls.length, 0, 'JSON needs no yaml');
+  backend.resetAll();
+  const answer = backend.importFiles(example());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(yaml.calls.length, 1);
+  assert.equal(backend.localSources(), null, 'nothing is kept before yaml arrives');
+  assert.ok(backend.importing(), 'the import is still under way, as the Content task shows it');
+  yaml.calls[0]!.resolve();
+  assert.equal((await answer)?.kind, 'imported');
+  assert.equal(backend.localSources()?.portfolio.text, EXAMPLE.portfolio);
+  assert.deepEqual([...session.items.keys()], [WORKING_KEY]);
+});
+
+test("when yaml can't load for a YAML pair, the import answers as a worker that can't start does, keeps nothing, and the next try loads afresh (#9)", async () => {
+  const yaml = yamlLoads();
+  const { backend, session } = setup(DEFAULTS, { loadYaml: yaml.load });
+  const answer = backend.importFiles(example());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  yaml.calls[0]!.reject(new Error('chunk failed'));
+  assert.deepEqual(await answer, { kind: 'refused', code: 'worker_unavailable', diagnostics: [] });
+  assert.equal(backend.localSources(), null);
+  assert.deepEqual([...session.items.keys()], []);
+  assert.deepEqual(backend.lastImport(), {
+    kind: 'refused',
+    code: 'worker_unavailable',
+    diagnostics: [],
+  });
+  const again = backend.importFiles(example());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(yaml.calls.length, 2, 'a fresh load');
+  yaml.calls[1]!.resolve();
+  assert.equal((await again)?.kind, 'imported');
+  assert.equal(backend.localSources()?.portfolio.text, EXAMPLE.portfolio);
+});
+
+test("needsYaml: a JSON sample needs no yaml, a YAML one does, and the local source decides once there is one, a reload's included (#9)", async () => {
+  const json = (text: string) => ({ format: 'json' as const, sourceText: text, diagnostics: [] });
+  // The demo's own sample is JSON (server/demo-studio.ts); the test unit is YAML.
+  const jsonUnit = {
+    ...UNIT,
+    documents: { portfolio: json('{"schemaVersion": 3}\n'), site: json('{"schemaVersion": 2}\n') },
+  } as typeof UNIT;
+  const withUnit = (unit: typeof UNIT, session = new FakeStorage()) =>
+    browserBackend({
+      unit,
+      catalog: CATALOG,
+      schemeModes: SCHEME_MODES,
+      defaults: DEFAULTS,
+      store: demoStore(new FakeStorage(), session),
+      importer: importer().run,
+    });
+  assert.equal(withUnit(jsonUnit).needsYaml(), false);
+  assert.equal(withUnit(UNIT).needsYaml(), true);
+  const yamlKept = withUnit(jsonUnit);
+  await yamlKept.importFiles(example());
+  assert.equal(yamlKept.needsYaml(), true, 'a YAML local source');
+  const jsonKept = withUnit(UNIT);
+  await jsonKept.importFiles(jsonPair());
+  assert.equal(jsonKept.needsYaml(), false, 'a JSON local source');
+  // A reload in the tab: the working copy it kept decides.
+  const session = new FakeStorage();
+  await withUnit(jsonUnit, session).importFiles(example());
+  assert.equal(withUnit(jsonUnit, session).needsYaml(), true);
+  yamlKept.resetAll();
+  assert.equal(yamlKept.needsYaml(), false, 'after a reset, the sample');
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 // What a build of /studio ships to each profile (#9): the page's entry, which
 // StudioEntry is, holds neither shell, and each shell is an async chunk group
@@ -15,7 +16,8 @@ import { fileURLToPath } from 'node:url';
 // to read, and says so. Nor do the chunks of the client components the page
 // renders itself, which Turbopack merges into the page's entry and both
 // profiles' pages load (row 88c): none of studioFetch, the journal, or the
-// sign-out.
+// sign-out. And Demo Studio's first load, what a visitor's browser fetches
+// before the demo shows, stays under a ceiling and holds no yaml.
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const NEXT = path.join(WEB, '.next');
@@ -103,6 +105,8 @@ const SOURCES = [
   'src/lib/demo',
   'src/lib/studio',
   'src/lib/studio-fetch.ts',
+  'src/preview',
+  '../../packages/schema/src',
 ].map((each) => path.join(WEB, each));
 
 /** The newest modification time among `paths`, directories walked, tests left out. */
@@ -123,14 +127,24 @@ function newest(paths: readonly string[]): { readonly file: string; readonly at:
   return found;
 }
 
-test("a build's /studio entry holds neither shell, and each shell's chunks hold none of the other profile's code", (t) => {
-  // CI's build job sets EXPECT_BUILD=1 (pnpm check:studio-chunks), right after its build:
-  // there a missing or stale build fails rather than skips.
+/** /studio's client reference manifest in the build, or why there's none to read. */
+type Manifest = {
+  entryJSFiles: Record<string, string[]>;
+  clientModules: Record<string, { readonly chunks: readonly unknown[] }>;
+};
+
+/**
+ * The build's /studio manifest, or null, the test skipped, when there's no
+ * build or it's older than its sources. CI's build job sets EXPECT_BUILD=1
+ * (pnpm check:studio-chunks), right after its build: there a missing or stale
+ * build fails rather than skips.
+ */
+function studioBuild(t: { skip(message?: string): void }): Manifest | null {
   const expected = process.env.EXPECT_BUILD === '1';
   if (!existsSync(MANIFEST)) {
     assert.ok(!expected, `EXPECT_BUILD=1, and there is no build at ${MANIFEST}`);
     t.skip('no build of apps/web in .next to read');
-    return;
+    return null;
   }
   const built = statSync(MANIFEST).mtimeMs;
   const source = newest(SOURCES);
@@ -139,20 +153,41 @@ test("a build's /studio entry holds neither shell, and each shell's chunks hold 
     assert.ok(!expected, `EXPECT_BUILD=1, and ${stale}`);
     console.warn(`STALE BUILD: ${stale}. Its /studio chunks aren't checked.`);
     t.skip(stale);
-    return;
+    return null;
   }
   const scope = globalThis as { __RSC_MANIFEST?: Record<string, unknown> };
   scope.__RSC_MANIFEST = {};
   new Function(readFileSync(MANIFEST, 'utf8'))();
-  const manifest = Object.values(scope.__RSC_MANIFEST)[0] as {
-    entryJSFiles: Record<string, string[]>;
-    clientModules: Record<string, { readonly chunks: readonly unknown[] }>;
-  };
+  const manifest = Object.values(scope.__RSC_MANIFEST)[0] as Manifest;
   delete scope.__RSC_MANIFEST;
+  return manifest;
+}
+
+/** /studio's entry chunks, as the manifest names them. */
+function studioPage(manifest: Manifest): string[] {
   const page = Object.entries(manifest.entryJSFiles).find(([name]) =>
     name.endsWith('/app/(studio)/studio/page'),
   )?.[1];
   assert.ok(page && page.length > 0, "the manifest names /studio's entry chunks");
+  return page;
+}
+
+/** Each async group `page` loads, as Turbopack writes it: a list of chunks it loads together. */
+function asyncGroups(page: readonly string[]): string[][] {
+  return page.flatMap((chunk) =>
+    [...chunkText(chunk).matchAll(/Promise\.all\(\[((?:"static\/chunks\/[^"]+",?)+)\]/g)].map(
+      ([, list]) =>
+        (list!.match(/static\/chunks\/[\w.-]+\.(?:js|css)/g) ?? []).filter((each) =>
+          each.endsWith('.js'),
+        ),
+    ),
+  );
+}
+
+test("a build's /studio entry holds neither shell, and each shell's chunks hold none of the other profile's code", (t) => {
+  const manifest = studioBuild(t);
+  if (!manifest) return;
+  const page = studioPage(manifest);
   // The entry itself holds neither profile's code.
   assert.deepEqual(holding(page, [...OWNER, ...DEMO]), []);
   // Nor do the chunks of the client components /studio renders itself, its load boundary among
@@ -170,16 +205,7 @@ test("a build's /studio entry holds neither shell, and each shell's chunks hold 
     [],
     "the chunks /studio's own client components load hold Owner Studio's modules",
   );
-  // Each async group the entry loads, as Turbopack writes it: a list of chunks it loads together.
-  const groups = page.flatMap((chunk) =>
-    [...chunkText(chunk).matchAll(/Promise\.all\(\[((?:"static\/chunks\/[^"]+",?)+)\]/g)].map(
-      ([, list]) =>
-        (list!.match(/static\/chunks\/[\w.-]+\.(?:js|css)/g) ?? []).filter((each) =>
-          each.endsWith('.js'),
-        ),
-    ),
-  );
-  const shells = groups.map((group) => closure(group));
+  const shells = asyncGroups(page).map((group) => closure(group));
   const owner = shells.filter(
     (chunks) => holding(chunks, ['Portfolio Studio needs JavaScript']).length > 0,
   );
@@ -198,4 +224,57 @@ test("a build's /studio entry holds neither shell, and each shell's chunks hold 
     "Owner Studio's chunks hold every OWNER_ONLY marker",
   );
   assert.deepEqual(holding(demo[0]!, DEMO), DEMO);
+});
+
+/**
+ * The most Demo Studio's first load may weigh, in bytes of its chunks
+ * gzipped at level 9 (#9): /studio's entry and every async group the entry
+ * loads but Owner Studio's, so Demo Studio's shell, and the browser backend
+ * when the shell's loader asks for it beside the shell, not what they load on
+ * demand. 1.0.2's was 90,086
+ * bytes. v1.1.0-rc.1's, 159,123, holding yaml, which only a YAML document
+ * needs, failed Demo Studio's load-time gate on a phone (release run
+ * 50636759257); the fix brought it to 128 KB. A change that passes this has
+ * to answer to the gate too: raise it only with a perf cell that shows the
+ * load still fits.
+ */
+const DEMO_FIRST_LOAD_MAX_GZIP = 140_000;
+
+/** A string the yaml library's chunk holds and no other: its core schema's tag prefix. */
+const YAML_MARKER = 'tag:yaml.org,2002:';
+
+test("Demo Studio's first load holds no yaml and stays under its byte ceiling", (t) => {
+  const manifest = studioBuild(t);
+  if (!manifest) return;
+  const page = studioPage(manifest);
+  const groups = asyncGroups(page);
+  const owner = groups.filter(
+    (group) => holding(group, ['Portfolio Studio needs JavaScript']).length > 0,
+  );
+  assert.equal(owner.length, 1, "one async group holds Owner Studio's shell");
+  const first = [...new Set([...page, ...groups.filter((group) => !owner.includes(group)).flat()])];
+  // What it measures is Demo Studio's: its shell is on it.
+  assert.deepEqual(holding(first, ['Demo sandbox']), ['Demo sandbox']);
+  assert.deepEqual(
+    first.filter((chunk) => chunkText(chunk).includes(YAML_MARKER)),
+    [],
+    "Demo Studio's first load holds yaml: a JSON document needs none (packages/schema/src/yaml.ts)",
+  );
+  const sizes = first.map(
+    (chunk) =>
+      [chunk, gzipSync(readFileSync(path.join(NEXT, chunk)), { level: 9 }).length] as const,
+  );
+  const total = sizes.reduce((sum, [, size]) => sum + size, 0);
+  assert.ok(
+    total <= DEMO_FIRST_LOAD_MAX_GZIP,
+    `Demo Studio's first load is ${total} bytes gzipped, over its ${DEMO_FIRST_LOAD_MAX_GZIP}: ${sizes
+      .toSorted((a, b) => b[1] - a[1])
+      .map(([chunk, size]) => `${path.basename(chunk)} ${size}`)
+      .join(', ')}`,
+  );
+  // And the yaml check can find yaml: the import worker's own chunks hold it.
+  assert.ok(
+    [...closure(first)].some((chunk) => chunkText(chunk).includes(YAML_MARKER)),
+    "no chunk Demo Studio can load holds the yaml marker, so the check above can't fail",
+  );
 });

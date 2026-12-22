@@ -141,10 +141,13 @@ export function ContentDrawer({
     () => drawerEntries(groups, placed, read.ok ? read.data : undefined),
     [groups, placed, read],
   );
-  // A JSON document a field edit would write out differently stays with Edit as file.
-  const rewrites = useMemo(() => rewritesJson(portfolio), [portfolio]);
   const open =
     route.kind === 'entry' ? (entries.find(({ key }) => key === route.key) ?? null) : null;
+  // A JSON document a field edit would write out differently stays with Edit as file. It's
+  // asked while an entry is open, the one view whose lists read it: asking writes the whole
+  // document out, which the list of sections never needs.
+  const entryOpen = open !== null;
+  const rewrites = useMemo(() => entryOpen && rewritesJson(portfolio), [entryOpen, portfolio]);
   const [query, setQuery] = useState('');
   const items = useMemo(
     () => (read.ok ? itemFields(entries, content, read.data) : []),

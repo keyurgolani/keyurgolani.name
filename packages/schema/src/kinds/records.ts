@@ -1,6 +1,7 @@
 import * as z from '../zod';
 import { parseExtensionKind } from '../ids';
 import { isMediaSource } from '../media-source';
+import { WORK_MEDIA, type WorkMedium } from './work-media';
 import {
   IdSchema,
   LabelSchema,
@@ -23,22 +24,7 @@ import {
 // contact records. Profession-neutral: a field one profession needs is an
 // optional typed field, not a separate kind.
 
-/** What a work is. A content extension may add its own, as `<namespace>/<name>`. */
-export const WORK_MEDIA = [
-  'interface',
-  'system',
-  'software',
-  'photography',
-  'image-series',
-  'writing',
-  'research',
-  'music',
-  'audio-video',
-  'object',
-] as const;
-export type CoreWorkMedium = (typeof WORK_MEDIA)[number];
-export type WorkMedium = CoreWorkMedium | `${string}/${string}`;
-
+/** What a work is: one of WORK_MEDIA (work-media.ts), or a content extension's own. */
 export const WorkMediumSchema = z
   .string()
   .refine(
