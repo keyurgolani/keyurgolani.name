@@ -84,9 +84,9 @@ const RELEASE_PLATFORMS = parse(
   readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8'),
 ).env.PLATFORMS.split(',');
 
-// v1.0.2's 12 busybox entries are arm64's: Alpine's aarch64 mirror still had busybox 1.37.0-r32
-// when x86_64 built r35. An entry that matched by id and package alone would let the same finding
-// through on amd64 too, or at any other version.
+// v1.0.2's 12 busybox entries were arm64's: Alpine's aarch64 mirror still had busybox 1.37.0-r32
+// when x86_64 built r35. An entry that matched by id and package alone would have let the same
+// finding through on amd64 too, or at any other version.
 test('an exception scoped to a platform and a version covers its finding there, and nowhere else', () => {
   const arm64 = onPlatform('grype-image', 'linux', 'arm64');
   const amd64 = onPlatform('grype-image', 'linux', 'amd64');
