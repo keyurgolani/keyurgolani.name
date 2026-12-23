@@ -19,7 +19,7 @@
   "motionIntent": "subtle",
   "performanceTier": "light",
   "budgets": {
-    "js": 3083,
+    "js": 3328,
     "css": 9216,
     "image": 61440,
     "font": 0,

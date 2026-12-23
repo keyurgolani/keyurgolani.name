@@ -458,11 +458,13 @@ test("the image ships the store's CLI as one file at /app/bin, bundled with the 
     scripts['build:store'],
     'pnpm build:registry --modules-only && node scripts/bundle-store.mjs',
   );
-  assert.equal(devDependencies.esbuild, '0.27.7');
+  // The bundler is pinned exactly, at the release the workspace's root pins.
+  assert.match(devDependencies.esbuild, /^\d+\.\d+\.\d+$/);
   const bundler = readFileSync(path.join(ROOT, 'apps/web/scripts/bundle-store.mjs'), 'utf8');
   assert.match(bundler, /conditions: \['react-server'\]/);
   assert.match(bundler, /bundle: true/);
   const root = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(devDependencies.esbuild, root.devDependencies.esbuild);
   assert.equal(
     root.scripts.store,
     'pnpm --filter @portfolio/web build:registry --modules-only && tsx --conditions=react-server apps/web/scripts/portfolio-store.ts',

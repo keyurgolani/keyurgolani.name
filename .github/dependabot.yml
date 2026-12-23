@@ -10,9 +10,19 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      # Minor and patch updates come together as one pull request. Each major
+      # update comes as a pull request of its own, outside the group, so it can
+      # be taken alone. three and @types/three stay out of the group too: three
+      # is 0.x, and each of its minor releases breaks the API as a major would.
       npm:
         patterns: ['*']
+        exclude-patterns: ['three', '@types/three']
+        update-types: ['minor', 'patch']
     ignore:
+      # @types/node follows the runtime's Node major (22: NODE_VERSION in
+      # ci.yml, the docker node image), which moves by hand.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
       # The Playwright container in ci.yml runs the same release; pnpm
       # check:pins fails when they differ. Update the package and the image
       # digest together by hand.

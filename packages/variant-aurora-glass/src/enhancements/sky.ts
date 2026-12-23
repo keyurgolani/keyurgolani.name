@@ -23,6 +23,7 @@ import type { VariantRenderInput } from '@portfolio/variant-contract';
 //    (data-ag-live), so the Index is the capsule's popover rather than a
 //    plain link to a contents list after main; and following a link in it
 //    closes it, and while it's open focus stays inside it (holdFocus).
+//    Focus on the plain link goes to the button that takes its place.
 //    Without popovers the no-script Index stays.
 // 4. A fragment link that lands inside a closed fold opens it.
 // 5. Print opens every fold, and afterwards closes the ones it opened.
@@ -45,15 +46,23 @@ export function supportsPopover(proto: object = HTMLElement.prototype): boolean 
 /**
  * Marks the page live, so the Index is the capsule's popover rather than
  * the plain link to the list after main, and closes it when one of its
- * links is followed; only where popovers work. Returns the undo.
+ * links is followed; only where popovers work. The mark hides the plain
+ * link, so focus on it would fall to the body: it goes to the button shown
+ * in its place instead. Returns the undo.
  */
 export function liveIndex(
   root: HTMLElement,
   index: HTMLElement | null,
   popover: boolean = supportsPopover(),
+  active: () => unknown = () => document.activeElement,
 ): () => void {
   if (!popover) return () => undefined;
+  const plain = root.querySelector('.ag-capsule__index--plain');
+  const held = plain !== null && active() === plain;
   root.dataset.agLive = '';
+  // Once the mark shows it: a hidden button takes no focus. It stands where the link stood.
+  if (held)
+    root.querySelector<HTMLElement>('.ag-capsule__index--live')?.focus({ preventScroll: true });
   // Live, the Index is a popover dialog over the page, named by its heading; served, it's a contents list.
   index?.setAttribute('popover', 'auto');
   index?.setAttribute('role', 'dialog');

@@ -1278,6 +1278,46 @@ test("a variant's static chunks are its experience segment's entries in the buil
   assert.equal(staticChunks('other', web), null);
 });
 
+test("a variant's static chunks read the same from Next 16.5's client reference manifest, a script with a table of chunk paths", (t) => {
+  const web = scratch(t);
+  const segment = path.join(
+    web,
+    '.next',
+    'server',
+    'app',
+    '(site)',
+    '_experience',
+    'medium',
+    '[[...route]]',
+  );
+  mkdirSync(segment, { recursive: true });
+  // As 16.5.1 writes it, cut down: the chunk paths in a table, the object built from it.
+  writeFileSync(
+    path.join(segment, 'page_client-reference-manifest.js'),
+    [
+      '(() => {',
+      'const p0 = "/_next/static/chunks/", p1 = "server/chunks/ssr/", p2 = "static/chunks/";',
+      'const s = [p0+"layout.js",p1+"layout._.js",p2+"layout.js",p2+"page.js"];',
+      'const e = (id, chunks, async = false) => ({ id, name: "*", chunks, async });',
+      'const m = {"moduleLoading":{"prefix":""},"clientModules":{"[project]/m.tsx":e(1,[s[0]])},' +
+        '"entryJSFiles":{"[project]/apps/web/src/app/(site)/layout":[s[2]],' +
+        '"[project]/apps/web/src/app/(site)/%5Fexperience/medium/[[...route]]/page":[s[2],s[3]]}};',
+      '(globalThis.__RSC_MANIFEST ??= {})["/(site)/_experience/medium/[[...route]]/page"] = m;',
+      '})();',
+      '',
+    ].join('\n'),
+  );
+  writeFileSync(
+    path.join(web, '.next', 'build-manifest.json'),
+    JSON.stringify({ rootMainFiles: ['static/chunks/turbopack.js'], polyfillFiles: [] }),
+  );
+  assert.deepEqual([...staticChunks('medium', web)].sort(), [
+    '/_next/static/chunks/layout.js',
+    '/_next/static/chunks/page.js',
+    '/_next/static/chunks/turbopack.js',
+  ]);
+});
+
 test("a variant's catalog stills count toward its image budget, so stills alone can break it (#6)", () => {
   const still = (width, bytes) => ({
     url: `/_portfolio/still/stilled.${String(width).padStart(12, '0')}.webp`,

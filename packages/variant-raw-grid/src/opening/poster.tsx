@@ -192,20 +192,22 @@ export function Stickers({
         const marks = stickerMarks(sticker.id, input);
         // A publication's "Published in" line is the composition's: only its venue is the record's.
         const ownLine = sticker.own === 'line';
+        // The first sticker is ink, so its words take K-2's inverse pair for a selection. The
+        // sticker itself isn't marked: its link's ring is outside it, in the board's focus colour.
+        const surface = sticker.tone === 'emphasis' ? 'inverse' : undefined;
         return (
           <li
             key={sticker.id}
             className="rg-sticker"
             data-tone={sticker.tone}
             {...marks.item}
-            // The first sticker is ink: K-2's inverse pair gives its link a ring that shows.
-            data-ui-surface={sticker.tone === 'emphasis' ? 'inverse' : undefined}
             lang={sticker.lang}
           >
             <a href={recordHref(sticker, input)}>
               {/* The kit's own words (WRITTEN UP IN) keep one line; the venue takes the next. */}
               <span
                 className="rg-sticker__line"
+                data-ui-surface={surface}
                 data-kit={sticker.own === 'line' ? '' : undefined}
                 {...(ownLine ? {} : marks.line)}
               >
@@ -216,7 +218,7 @@ export function Stickers({
                 )}
               </span>
               {present(sticker.sub) ? (
-                <span className="rg-sticker__sub" {...marks.sub}>
+                <span className="rg-sticker__sub" data-ui-surface={surface} {...marks.sub}>
                   {sticker.sub}
                 </span>
               ) : null}

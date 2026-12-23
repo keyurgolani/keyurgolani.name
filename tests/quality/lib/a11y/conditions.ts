@@ -1440,6 +1440,41 @@ export function reflowConditions() {
   ];
 }
 
+/**
+ * Waits, up to `limit` ms, until the page has no running finite animation (#301), and answers
+ * whether it got there. An entrance holds its text transparent through its delay (its fill
+ * backwards) and the probe's shown() skips opacity 0, so without the wait whether late-entering
+ * text is judged depends on when the read runs: Obsidian Atelier's label passed six cells of
+ * v1.0.0-rc.7 by reading early and failed one of v1.0.1-rc.2's by reading late. It looks once a
+ * frame, so an entrance another starts when it ends is waited for too. Infinite and paused
+ * animations never end, so they're left out; a page still animating at the limit is read as it
+ * stands. CSS transitions count, so a disclosure that animates open is read once it's open.
+ * It goes by each animation's playState, not its finished promise: Chromium leaves that promise
+ * unsettled for some of Schematic's dimension lines, long after they've finished drawing.
+ * The limit runs on performance.now(): a cell pins the page's Date (lib/clock.ts), so Date.now()
+ * never reaches it, and a page whose animations never end would hold the cell to its timeout.
+ */
+export async function animationsEnded(page: Page, limit = BUSY_LIMIT_MS): Promise<boolean> {
+  return page.evaluate(async (limit) => {
+    const end = performance.now() + limit;
+    // Two looks in a row, a frame apart, find nothing running: the first can come before the finish
+    // event that starts the next animation.
+    for (let clear = 0; clear < 2;) {
+      if (performance.now() >= end) return false;
+      const running = document
+        .getAnimations()
+        .some(
+          (animation) =>
+            animation.playState === 'running' &&
+            Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)),
+        );
+      clear = running ? 0 : clear + 1;
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+    return true;
+  }, limit);
+}
+
 /** The reflow check under each condition. It puts the viewport back and reloads. */
 export async function reflowFindings(
   page: Page,
@@ -1485,13 +1520,18 @@ export async function reflowFindings(
           });
         }
       };
+      // Read once the page's finite animations have ended (#301), so text an entrance holds
+      // transparent is read, whenever the reload happened to finish.
+      await animationsEnded(page);
+      await frames(page);
       await probe('');
-      // Each registered disclosure toggled, and back: what it shows reflows too.
+      // Each registered disclosure toggled, and back: what it shows reflows too, once it's open.
       for (const name of disclosures) {
         const control = await inPage<{ path: string } | null>(page, { kind: 'named', name });
         if (!control) continue;
         await page.click(control.path);
         await frames(page);
+        await animationsEnded(page);
         await probe(`, with ${name} toggled`);
         await page.click(control.path);
         await frames(page);

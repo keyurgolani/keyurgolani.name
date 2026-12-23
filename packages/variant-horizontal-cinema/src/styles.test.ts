@@ -32,6 +32,27 @@ const declared = (selector: string, within: string): string =>
 const PHONE = '(max-width: 47.99rem)';
 const at = (selector: string) => `[data-variant='horizontal-cinema'] ${selector}`;
 
+/**
+ * A selector's weight in the cascade, as [ids, classes, types], for the plain selectors it's asked
+ * of: an attribute and a pseudo-class count as a class, and :not() as what it holds.
+ */
+const weight = (selector: string): [number, number, number] => {
+  assert.doesNotMatch(selector, /::|:(?:is|has|where)\(/, `a plain selector: ${selector}`);
+  // An attribute's value can hold anything, so each attribute is counted as a bare pair first.
+  const bare = selector.replace(/\[[^\]]*\]/g, '[]');
+  return [
+    (bare.match(/#[\w-]+/g) ?? []).length,
+    (bare.match(/\[\]|\.[\w-]+|:(?!not\()[\w-]+/g) ?? []).length,
+    (bare.match(/(?:^|[\s>+~(])[a-z][\w-]*/gi) ?? []).length,
+  ];
+};
+
+/** Every rule of the stylesheet that declares `property`, its selector one line, in source order. */
+const declaring = (property: string) =>
+  [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, , body]) => body!.includes(`${property}:`))
+    .map(([, head, body]) => ({ selector: head!.trim().replace(/\s+/g, ' '), body: body! }));
+
 test('on a phone the title card’s tagline band keeps space under it, with no bottom bar to give it (HOR-4)', () => {
   const phone = blocks(PHONE).join('\n');
   assert.match(declared(at('.hc-shell .hc-bar--bottom'), phone), /display: none;/);
@@ -112,6 +133,33 @@ test('top to bottom the stage rings its edges over its scenes while it has focus
   assert.match(ring, /pointer-events: none;/);
   // The pinned strip draws none of its own: the rule names the stacked shell alone.
   assert.equal(declared(at('.hc-stage:focus-visible::after'), CSS), '');
+});
+
+test('while the page travels the pinned strip its stage keeps no snap of its own, and at rest it keeps the strip’s: the rule that turns it off outweighs the strip’s snap', () => {
+  // The pin travels the strip with the page's own scroll and snaps it to a scene in script once the
+  // page rests. A snap of the stage's own as well holds the strip still under the page, then jumps it
+  // a scene, and the page is cut to it. The strip's rule names more than the pin's did, so it won and
+  // the stage kept its snap. Both match the travelling stage, so the travel's has to weigh more, or as
+  // much and come later.
+  const rules = declaring('scroll-snap-type');
+  const strip = rules.filter(({ body }) => /scroll-snap-type: x mandatory;/.test(body));
+  const off = rules.filter(({ body }) => /scroll-snap-type: none;/.test(body));
+  assert.equal(strip.length, 1, rules.map(({ selector }) => selector).join(' | '));
+  assert.equal(off.length, 1, rules.map(({ selector }) => selector).join(' | '));
+  const [mandatory, none] = [strip[0]!, off[0]!];
+  const [a, b] = [weight(none.selector), weight(mandatory.selector)];
+  const order = a.findIndex((n, index) => n !== b[index]);
+  const outweighs =
+    order >= 0 ? a[order]! > b[order]! : rules.indexOf(none) > rules.indexOf(mandatory);
+  assert.ok(outweighs, `${none.selector} (${a}) under ${mandatory.selector} (${b})`);
+  // Only while the page travels it, which the controller marks: at rest the snap lands a jump the
+  // browser makes to something in a scene (find in page, a focus, a link) on its scene, at once.
+  assert.match(none.selector, /\.hc-shell\[data-pin\]\[data-travel\]/);
+  // And only with motion: with reduced motion the strip cuts from scene to scene, onto its snap.
+  assert.match(
+    declared(none.selector, blocks('(prefers-reduced-motion: no-preference)').join('\n')),
+    /scroll-snap-type: none;/,
+  );
 });
 
 test('a scene’s words arrive by moving alone, never dimmed, so a frame off screen keeps its contrast', () => {

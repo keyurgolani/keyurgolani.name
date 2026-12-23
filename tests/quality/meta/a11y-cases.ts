@@ -18,6 +18,7 @@ import { axeFor } from '../lib/axe';
 import { checkEmulation } from '../lib/emulation';
 import { DEFAULT_ROW, PREFERENCE_ROWS, VIEWPORTS } from '../lib/matrix';
 import {
+  animationsEnded,
   enhancementFindings,
   failureStateFindings,
   inventoryFindings,
@@ -46,6 +47,7 @@ import {
   type SettleRecord,
 } from '../lib/a11y/interaction';
 import { killSwitches, MOTION_SAMPLER, motionFindings, osWinsFindings } from '../lib/a11y/motion';
+import { pinPageClock } from '../lib/clock';
 import { decodePng, encodePng } from '../lib/pixels';
 import { inPage, type Active } from '../lib/a11y/probe';
 import { applyRow, audit, landscapeOcclusionFindings, loadForPass, runPass } from '../lib/run-cell';
@@ -1703,6 +1705,23 @@ const overlaysAsTheyCome = (page: Page): Promise<Finding[]> => {
   return overlays(page);
 };
 
+/** A page that starts its 200 ms animation again each time it ends. */
+const RESTARTED_ENTRANCE = built(
+  'An entrance that starts again',
+  '',
+  `<p id="again">A paragraph that fades in, again and again.</p>
+  <script>const again = document.getElementById('again'); const enter = () => { again.animate({ opacity: [0, 1] }, 200).onfinish = enter; }; enter();</script>`,
+);
+
+/** A paragraph that fades in over 200 ms, on a page where no animation's finished promise settles. */
+const UNSETTLED_ENTRANCE = built(
+  'An entrance that ends unannounced',
+  '',
+  `<script>Object.defineProperty(Animation.prototype, 'finished', { get: () => new Promise(() => {}) });</script>
+  <p id="once">A paragraph that fades in once.</p>
+  <script>document.getElementById('once').animate({ opacity: [0, 1] }, 200);</script>`,
+);
+
 /** A surface of `fill` below the fold, which the scroll that brings it into view sets gliding 60px. */
 const arrivingSurface = (fill: string) =>
   built(
@@ -2236,6 +2255,64 @@ const NEVER_STILL = built(
   `<p><a id="swaying" href="#swaying">A swaying link</a></p>
   <script>document.getElementById('swaying').addEventListener('focus', ({ target }) => { let at = 0; const step = () => { at = (at + 1) % 120; target.style.translate = (at < 60 ? at : 120 - at) + 'px'; requestAnimationFrame(step); }; step(); }, { once: true });</script>`,
 );
+
+/**
+ * A card link, its border #222, that `move` moves while focus is within its card, as the lifting
+ * cards of aurora-glass, raw-grid and spatial-bento do (a translate), and raw-grid's stickers (a
+ * rotation the card takes back on the blur), with the ring given: the blur puts the card back, so
+ * the check's two clips are of it in two places unless it holds the card where focus had it.
+ */
+const MOVED_CARD = (ring: string, move: string, rest = 'none'): string =>
+  built(
+    'A card that moves on focus',
+    `main { padding-top: 6rem; } .cards { list-style: none; margin: 0; padding: 0 0 0 4rem; }
+     .card { width: 480px; rotate: ${rest}; transition: transform 150ms ease, rotate 150ms ease; }
+     .card:focus-within { ${move}; }
+     .card a { display: block; padding: 16px 20px; border: 2px solid #222; color: #222; font: 700 20px/1.4 Arial, sans-serif; text-decoration: none; }
+     .card a:focus-visible { outline: ${ring}; }`,
+    '<ul class="cards"><li class="card"><a id="card" href="#card">A card that moves when it has focus</a></li></ul>',
+  );
+/** An inline link that takes 8px margins while it has focus, as obsidian-atelier's do, so the words after it move. */
+const MARGINED = (ring: string): string =>
+  built(
+    'A link that takes margins on focus',
+    `main { padding-top: 6rem; width: 520px; font: 20px/1.5 Arial, sans-serif; color: #222; }
+     a { color: #222; } a:focus-visible { outline: ${ring}; margin-inline: 8px; }`,
+    '<p>Words before <a id="margined" href="#margined">a link with margins</a> and words after it, on a line of their own.</p>',
+  );
+/**
+ * A link a line above it pushes 40px down while focus is in their list, by its height alone, its
+ * ring `ring`: no transform, translate, scale, rotate, margin or inset of the link's or an
+ * ancestor's moves it, so nothing the check can hold puts it back where focus had it. `top` is
+ * how far down the page the list starts.
+ */
+const PUSHED = (ring: string, top = '6rem'): string =>
+  built(
+    'A link its list pushes down on focus',
+    `body { margin: 0; } main { padding-top: ${top}; } main > h1 { display: none; }
+     .list .lead { height: 0; overflow: hidden; margin: 0; } .list:focus-within .lead { height: 40px; }
+     .list a { display: inline-block; padding: 8px 20px; color: #222; } .list a:focus-visible { outline: ${ring}; }`,
+    '<div class="list"><p class="lead">Shown while focus is in the list</p><a id="pushed" href="#pushed">A link the list pushes</a></div>',
+  );
+
+/**
+ * An index of two lists that fold once focus leaves it, as shell's index pane does, its link's
+ * ring `ring`: the second list's link, its only stop, moves up 32px on blur, and its own list
+ * clips it away there, under a fixed dark band that never reaches where focus had it. A clip cut
+ * where it went shows the band, not the link, so it differs from the focused clip all round the
+ * link, ring or none.
+ */
+const FOLDED = (ring: string): string =>
+  built(
+    'A link its index folds away on blur',
+    `body { margin: 0; } main { padding-top: 96px; } main > h1 { display: none; }
+   .idx p { margin: 0; height: 24px; line-height: 24px; } .idx ul { margin: 0; padding: 0 0 0 2rem; list-style: none; }
+   .idx li { height: 32px; } .idx:not(:focus-within) ul { height: 0; overflow: hidden; }
+   .idx a { display: inline-block; height: 32px; box-sizing: border-box; padding: 4px 12px; line-height: 24px; color: #222; }
+   .idx a:focus-visible { outline: ${ring}; outline-offset: 2px; }
+   .band { position: fixed; left: 0; right: 0; top: 138px; height: 32px; background: #222; }`,
+    '<div class="idx"><p>One</p><ul><li>Not a link</li></ul><p>Two</p><ul><li><a id="folded" href="#folded">A link it folds away</a></li></ul></div><div class="band"></div>',
+  );
 
 /** A box of text that takes focus and scrolls, with a faint 1px ring. */
 const SCROLLS_ITSELF = built(
@@ -2917,6 +2994,96 @@ export const A11Y_CASES: readonly MetaCase[] = [
     /^focus visible: unresolved: it still moves/,
     onePerStop(focus, ['#swaying']),
   ),
+  // A card that its focus lifts, turns or grows, and the blur puts back, is measured where focus
+  // has it: the blurred clip is shot with what moved it held at its focused place, so the move
+  // itself is no ring. A whole ring passes so held; none, or a faint one, fails, as it would on a
+  // card that stays put. So do a link's focused margins. One the check can't hold where focus had
+  // it is unresolved.
+  ...(
+    [
+      ['lift', 'transform: translateY(-2px)', 'none'],
+      ['turn', 'rotate: none', '-4deg'],
+      ['grow', 'transform: scale(1.03)', 'none'],
+    ] as const
+  ).flatMap(([id, move, rest]): MetaCase[] => [
+    {
+      ...goodFile(`${id}-whole`, 'focus-snap.html', 'focus', focus),
+      input: `a page of its own: a card link with a 2px ring, its card ${move.replace(':', ' to')} while focus is within it`,
+      run: () => onPage(MOVED_CARD('2px solid #222', move, rest), focus),
+    },
+    builtCase(
+      `${id}-no-ring`,
+      'focus',
+      `a page of its own: a card link with outline: none, its card ${move.replace(':', ' to')} while focus is within it`,
+      MOVED_CARD('none', move, rest),
+      /^focus visible: no pixel changes/,
+      onePerStop(focus, ['#card']),
+    ),
+  ]),
+  builtCase(
+    'lift-faint',
+    'focus',
+    'a page of its own: a card link with a faint 1px ring, #ccc on white, its card lifted 2px while focus is within it',
+    MOVED_CARD('1px solid #ccc', 'transform: translateY(-2px)'),
+    /^focus contrast: 0 of \d+ changed pixels/,
+    onePerStop(focus, ['#card']),
+  ),
+  {
+    ...goodFile('margins-whole', 'focus-snap.html', 'focus', focus),
+    input:
+      'a page of its own: an inline link with a 2px ring that takes 8px margins while it has focus',
+    run: () => onPage(MARGINED('2px solid #222'), focus),
+  },
+  builtCase(
+    'margins-no-ring',
+    'focus',
+    'a page of its own: an inline link with outline: none that takes 8px margins while it has focus',
+    MARGINED('none'),
+    /^focus visible: no pixel changes/,
+    onePerStop(focus, ['#margined']),
+  ),
+  // One moved by what the check can't hold, a line above it its list shows only while focus is in
+  // it, is shot where it went: its ring is judged, never the move. One the move would carry out of
+  // the viewport is unresolved.
+  {
+    ...goodFile('pushed-whole', 'focus-snap.html', 'focus', focus),
+    input:
+      'a page of its own: a link with a 2px ring that a line above it pushes 40px down while focus is in their list',
+    run: () => onPage(PUSHED('2px solid #222'), focus),
+  },
+  builtCase(
+    'pushed-no-ring',
+    'focus',
+    'a page of its own: a link with outline: none that a line above it pushes 40px down while focus is in their list',
+    PUSHED('none'),
+    /^focus visible: no pixel changes/,
+    onePerStop(focus, ['#pushed']),
+  ),
+  // One the fold clips away where it went, as a row of shell's index, isn't anywhere to shoot
+  // unfocused: it's judged on its clips as before, never unresolved for the move, and never
+  // against what covers where it went, which would pass it with no ring.
+  {
+    ...goodFile('folded-whole', 'focus-snap.html', 'focus', focus),
+    input:
+      'a page of its own: a link with a 2px ring in the second of two lists that fold, clipped, once focus leaves them, a fixed dark band where it folds to',
+    run: () => onPage(FOLDED('2px solid #222'), focus),
+  },
+  builtCase(
+    'folded-no-ring',
+    'focus',
+    'a page of its own: a link with outline: none in the second of two lists that fold, clipped, once focus leaves them, a fixed dark band where it folds to',
+    FOLDED('none'),
+    /^focus perimeter: /,
+    onePerStop(focus, ['#folded']),
+  ),
+  builtCase(
+    'pushed-off',
+    'focus',
+    'a page of its own: a link with a 2px ring, at the top of the page, that a line above it pushes 40px down while focus is in their list',
+    PUSHED('2px solid #222', '0'),
+    /^focus visible: unresolved: the blur moves it/,
+    onePerStop(focus, ['#pushed']),
+  ),
   // A full-height rail beside a link leaves no room to scroll it clear: its faint ring is
   // measured where it is, and fails, never passing out of the shot.
   bad('beside-rail', 'focus-rail.html', 'focus', 'contrast', focus),
@@ -3271,6 +3438,65 @@ export const A11Y_CASES: readonly MetaCase[] = [
   bad('sliver', 'reflow-sliver.html', 'reflow', 'reflow|zoom|root-text', (page) =>
     reflowFindings(page, '/'),
   ),
+  // #301: a label its entrance holds transparent for 1.5 s after load, which then runs out past
+  // the window's start. Each condition reads once the page's finite animations have ended, so
+  // when a cell reads never decides whether late-entering text is judged.
+  bad('late-entrance', 'reflow-late-entrance.html', 'reflow', 'reflow|zoom|root-text', (page) =>
+    reflowFindings(page, '/'),
+  ),
+  // And that wait has an end on a cell's page, whose Date is pinned: a page that starts a finite
+  // animation each time one ends is read as it stands once the limit is up.
+  {
+    id: 'reflow/entrance-without-end',
+    gate: 'reflow',
+    input: 'a finite animation started again each time it ends, on a page whose Date is pinned',
+    expect: 'pass',
+    browser: true,
+    run: () =>
+      onPage(RESTARTED_ENTRANCE, async (page) => {
+        await pinPageClock(page);
+        const ended = await Promise.race([
+          animationsEnded(page, 500),
+          new Promise<'waiting'>((done) => setTimeout(() => done('waiting'), 5_000)),
+        ]);
+        return ended === false
+          ? []
+          : [
+              {
+                gate: 'meta',
+                rule: 'unbounded',
+                actual:
+                  ended === true
+                    ? 'the wait says the animations ended'
+                    : 'the wait was still running 5 s after a 500 ms limit',
+              },
+            ];
+      }),
+  },
+  // Nor does it wait out the limit on an animation that has ended with its finished promise
+  // unsettled, as Chromium leaves some of Schematic's: it goes by the playState.
+  {
+    id: 'reflow/entrance-unsettled',
+    gate: 'reflow',
+    input: 'a 200 ms animation whose finished promise never settles',
+    expect: 'pass',
+    browser: true,
+    run: () =>
+      onPage(UNSETTLED_ENTRANCE, async (page) => {
+        const start = performance.now();
+        const ended = await animationsEnded(page, 5_000);
+        const took = performance.now() - start;
+        return ended && took < 4_000
+          ? []
+          : [
+              {
+                gate: 'meta',
+                rule: 'unsettled',
+                actual: `the wait answered ${ended} after ${Math.round(took)} ms of a 5 s limit`,
+              },
+            ];
+      }),
+  },
   good('reflow', (page) => reflowFindings(page, '/')),
   // Each reflow condition's reload reads the page once its enhancements have mounted or failed,
   // and only then switches the root text (the coordinator, 7 Nov 2026, push 3, for row 50's

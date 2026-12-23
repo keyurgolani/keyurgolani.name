@@ -371,8 +371,9 @@ test(
       [390, 844],
     ] as const) {
       await page.setViewportSize({ width, height });
-      // A load on the list: no entry open, so no findings list yet.
-      await page.goto('/studio#content');
+      // A load on the list: no entry open, so no findings list yet. A page of its own, as
+      // loadStudio's: signing in left /studio hydrating, where a hash set now can be lost.
+      await loadStudio(page, '#content');
       await page.reload();
       await expect(page.getByRole('complementary', { name: 'Content' })).toBeVisible();
       await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
@@ -415,7 +416,9 @@ test(
     await seedDraft(app, 'Rowan Back', SITE, BLANK_BODY('Rowan Back'));
     await signIn(page, app, secret.password);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/studio#look');
+    // A page of its own, as loadStudio's: on the /studio signing in left still hydrating, Next's
+    // history update can drop a hash set meanwhile, and Back then lands on the kept section.
+    await loadStudio(page, '#look');
     await expect(stage(page)).toHaveAttribute('data-phase', 'blocked');
     const { writes, mints } = record(page);
     await showProblems(page, true).click();
@@ -619,12 +622,16 @@ test(
     expect((await axeFor(page).exclude('iframe').analyze()).violations).toEqual([]);
 
     // Swap: B takes A's look, and A B's; Stop: one frame again.
+    const swapSaved = page.waitForResponse(/\/api\/studio\/draft\.applyEdits/);
     await page.getByRole('button', { name: 'Swap A and B' }).click();
     await expect(status(page)).toContainText('Swapped A and B.');
     await expect.poll(() => inFrame(page, 'data-color-scheme')).toBeTruthy();
     await page.getByRole('button', { name: /^Stop comparing/ }).click();
     await expect(frameElement(page)).toHaveCount(1);
     await expect(bar(page)).toHaveCount(0);
+    // Swap is a pick, which autosave saves: the test waits for it, as the worker's next test
+    // shares the store.
+    expect((await swapSaved).ok(), 'the swap saved').toBe(true);
   },
 );
 

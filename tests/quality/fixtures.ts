@@ -202,6 +202,11 @@ export const test = base.extend<QualityTestFixtures, QualityWorkerFixtures>({
     }
   },
 
+  // The harness's own is auto, and so is this, which replaces it with nothing: a cell's page writes
+  // nothing to its store (no surface's state starts a draft, and the overlay check opens and
+  // closes), and a cell's failures are records of their own.
+  storeWrites: async ({}, provide) => provide(),
+
   // The harness's own is auto, and so is this, which replaces it: a cell test's server egress is
   // a record of its own too, as its browser's is. The app fixture's late check, as the worker
   // stops, has no test to attach one to: its error blocks a listed test by the count alone.

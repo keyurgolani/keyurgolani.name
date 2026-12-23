@@ -26,7 +26,9 @@
 //   visibility problem; item 17 gave a straight one the rescue), a point
 //   counting when a pixel within one px of it reaches 3:1 and the ring is
 //   drawn across its width there (the revised ruling, option 1: every
-//   scheme's focus colour sits just over 3:1 on its worst surface).
+//   scheme's focus colour sits just over 3:1 on its worst surface). A stop
+//   the blur moves, such as a card its focus lifts, is shot blurred where
+//   focus had it, so a lift doesn't stand in for a ring (focusFindings()).
 // - occlusion: at each stop, the point at its center hits it, a descendant,
 //   or its label (2.4.11). One that reads covered is read again once the
 //   page holds still with focus still on it, and only that read clears it.
@@ -553,6 +555,33 @@ const SCROLLS =
 const SWAYS = "it still moves, with the page's scroll at rest, so its ring isn't where its box was";
 /** The page moved a stop the walk read in view out of it. */
 const CARRIED_OFF = 'the page scrolled it out of the viewport before its clips were shot';
+/**
+ * The blur moved a stop, the page's scroll at rest; holding what places it didn't put it back, and
+ * where it went, a clip cut round it as round it with focus leaves the viewport.
+ */
+const MOVES =
+  "the blur moves it, holding its own and its ancestors' transform, translate, scale, rotate, margins and insets where focus had them doesn't put it back, and where it goes its clip leaves the viewport, so its clips aren't of it in one place";
+
+/**
+ * What places a box and draws nothing: a focus rule that lifts, turns, grows or spaces out a
+ * control or its card sets these on it or an ancestor, and the blur sets them back.
+ */
+const PLACING = [
+  'transform',
+  'translate',
+  'scale',
+  'rotate',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'top',
+  'right',
+  'bottom',
+  'left',
+] as const;
+/** How far, in CSS px, a stop held where focus had it may be from there: a turn's matrix, read and set again, rounds. */
+const HELD_PX = 0.05;
 
 /**
  * The focus check on the stop that has focus. It leaves focus where it
@@ -590,6 +619,18 @@ const CARRIED_OFF = 'the page scrolled it out of the viewport before its clips w
  * walk's next Tab goes on from it (the browser keeps its place). One the
  * blur hides with what holds it is unresolved, as is a stop that
  * refocusing doesn't give focus back to.
+ *
+ * A stop the blur moves with the scroll at rest, such as a card its focus
+ * lifts, turns or grows, or a link its focus spaces out, is shot blurred
+ * again with its own and its ancestors' PLACING held where focus had them:
+ * two clips of it in two places differ by the move alone, often by 3:1 round
+ * its edge, so a lift passed a control with no ring (item (a) after 1.0.2).
+ * One the hold doesn't put back, its size the same, was moved by something
+ * else, such as a list above it that folds once focus leaves it: its blurred
+ * clip is cut where it went, by as far as it went, so both clips are of it.
+ * One its clip there would leave the viewport for is unresolved. One whose
+ * size the blur changes, such as a panel whose content it skips, or that the
+ * fold clips away where it went, is judged on its clips as before.
  */
 export async function focusFindings(page: Page, active: Active): Promise<Finding[]> {
   const viewport = page.viewportSize()!;
@@ -613,20 +654,78 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
       (path) => (document.querySelector(path) as HTMLElement | null)?.focus(),
       active.path,
     );
-  /** The stop's `scroll` and its box's sides (Stop, probe.ts) now, read before the blur it sets off, if any. */
+  /**
+   * The stop's `scroll` and its box's sides (Stop, probe.ts) now, read before the blur it sets
+   * off, if any, and then what places it and each ancestor (PLACING), innermost first.
+   */
   const placeOf = (blur = false) =>
     page.evaluate(
-      ([path, off]) => {
+      ([path, off, props]) => {
         const el = document.querySelector(path);
         const scroll = [scrollX, scrollY];
-        for (let up = el; up; up = up.parentElement) scroll.push(up.scrollLeft, up.scrollTop);
+        const placing: string[][] = [];
+        for (let up = el; up; up = up.parentElement) {
+          scroll.push(up.scrollLeft, up.scrollTop);
+          if (off) {
+            const style = getComputedStyle(up);
+            placing.push(props.map((prop) => style.getPropertyValue(prop)));
+          }
+        }
         const r = el?.getBoundingClientRect();
         if (off) (document.activeElement as HTMLElement | null)?.blur();
-        return { scroll, box: r ? [r.x, r.y, r.width, r.height] : [] };
+        return { scroll, box: r ? [r.x, r.y, r.width, r.height] : [], placing };
       },
-      [active.path, blur] as const,
+      [active.path, blur, PLACING] as const,
     );
+  /**
+   * Sets each of PLACING that differs now from `placing` back to it, inline and important, with
+   * no transition, on the stop and each ancestor, and keeps what each had inline for release().
+   */
+  const hold = (placing: readonly (readonly string[])[]) =>
+    page.evaluate(
+      ([path, was, props]) => {
+        const kept: [HTMLElement, string, string, string][] = [];
+        let at = 0;
+        for (
+          let up = document.querySelector<HTMLElement>(path);
+          up && at < was.length;
+          up = up.parentElement, at++
+        ) {
+          const style = getComputedStyle(up);
+          const set = (prop: string, value: string) => {
+            kept.push([
+              up!,
+              prop,
+              up!.style.getPropertyValue(prop),
+              up!.style.getPropertyPriority(prop),
+            ]);
+            up!.style.setProperty(prop, value, 'important');
+          };
+          const moved = props.filter((prop, k) => style.getPropertyValue(prop) !== was[at]![k]);
+          if (moved.length > 0) set('transition', 'none');
+          for (const prop of moved) set(prop, was[at]![props.indexOf(prop)]!);
+        }
+        (window as unknown as { __qualityHeld?: typeof kept }).__qualityHeld = kept;
+      },
+      [active.path, placing, PLACING] as const,
+    );
+  /** Gives back what hold() set, as each element had it inline. */
+  const release = () =>
+    page.evaluate(() => {
+      const held = window as unknown as {
+        __qualityHeld?: [HTMLElement, string, string, string][];
+      };
+      for (const [el, prop, value, priority] of (held.__qualityHeld ?? []).reverse()) {
+        if (value) el.style.setProperty(prop, value, priority);
+        else el.style.removeProperty(prop);
+      }
+      delete held.__qualityHeld;
+    });
   const same = (one: readonly number[], other: readonly number[]) => String(one) === String(other);
+  const near = (one: Box, other: readonly number[]) =>
+    [one.x, one.y, one.width, one.height].every(
+      (value, at) => Math.abs(value - other[at]!) <= HELD_PX,
+    );
   /** One pair of clips, shot where the page is, and what they show. */
   const shoot = async (cover: string | null): Promise<Take> => {
     const found = (findings: Finding[]): Take => ({ findings });
@@ -650,12 +749,13 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
     const on = await placeOf(true);
     await frames(page);
     const off = await placeOf();
-    const blurred = decodePng(await shot());
+    let blurred = decodePng(await shot());
     const after = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
     if ((stop && !same(stop.scroll, on.scroll)) || (after && !same(after.scroll, off.scroll)))
       return { moved: SCROLLS };
     if (stop && !same([box.x, box.y, box.width, box.height], on.box)) return { moved: SWAYS };
-    if (after && !same(on.scroll, off.scroll)) {
+    const scrolled = Boolean(after && !same(on.scroll, off.scroll));
+    if (scrolled) {
       // Still under each clip, in two places. That's the blur's doing, as where a list folds
       // once focus leaves it, only if focus puts the page back just where it was.
       await refocus();
@@ -705,7 +805,74 @@ export async function focusFindings(page: Page, active: Active): Promise<Finding
           : [],
       );
     }
+    // Moved by the blur alone, the scroll at rest: a card its focus lifts, turns or grows and the
+    // blur puts back, or a link its focus spaces out. Its clips are of it in two places, and the
+    // move alone changes what's round its box by 3:1 and more, so a lift could stand in for a
+    // missing ring (item (a) after 1.0.2). So the blurred clip is shot again with what places it
+    // and its ancestors held where focus had it: what's left between the clips is what focus
+    // draws. One the hold doesn't put back, moved by something else, such as a sibling that grows
+    // while focus is near, is shot where it went (focusFindings()). Focus comes back before the
+    // hold is let go, so nothing it held glides back on under the walk.
+    const moved = Boolean(after && !scrolled && !near(after.box, on.box));
+    if (moved) {
+      await hold(on.placing);
+      await frames(page);
+      const held = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
+      if (held && near(held.box, on.box)) blurred = decodePng(await shot());
+      else {
+        // Moved by what the hold doesn't reach, such as a list above it that folds: let go, and
+        // cut its blurred clip where it went, if its size held. One the blur resized is left to
+        // the clips already shot, as before.
+        await release();
+        await frames(page);
+        const went = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
+        const sized = (one: Box) =>
+          Math.abs(one.width - on.box[2]!) <= HELD_PX &&
+          Math.abs(one.height - on.box[3]!) <= HELD_PX;
+        // Painted where it went: the point at its center hits it. One a folding list clips
+        // away there, as a row of an index that folds once focus leaves it, isn't anywhere to
+        // shoot unfocused, and is judged on the clips already shot, as before.
+        const painted = async (one: Box) =>
+          page
+            .locator(active.path)
+            .first()
+            .evaluate(
+              (el, [x, y]) => {
+                const hit = el.ownerDocument.elementFromPoint(x!, y!);
+                return Boolean(hit && (hit === el || el.contains(hit)));
+              },
+              [one.x + one.width / 2, one.y + one.height / 2],
+            )
+            .catch(() => false);
+        if (went && sized(went.box) && (await painted(went.box))) {
+          const there = {
+            ...clip,
+            x: clip.x + Math.round(went.box.x - on.box[0]!),
+            y: clip.y + Math.round(went.box.y - on.box[1]!),
+          };
+          if (
+            there.x < 0 ||
+            there.y < 0 ||
+            there.x + there.width > viewport.width ||
+            there.y + there.height > viewport.height
+          ) {
+            await refocus();
+            return found(unresolved(MOVES));
+          }
+          const cut = decodePng(
+            await page.screenshot({ clip: there, animations: 'disabled', caret: 'hide' }),
+          );
+          const still = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
+          if (!still || !same([still.box.x, still.box.y], [went.box.x, went.box.y])) {
+            await refocus();
+            return { moved: SWAYS };
+          }
+          blurred = cut;
+        }
+      }
+    }
     await refocus();
+    if (moved) await release();
     const back = await inPage<Stop | null>(page, { kind: 'stop', path: active.path });
     const findings: Finding[] = ringFindings(
       focused,

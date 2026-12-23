@@ -788,6 +788,8 @@ test(
     // Before any reload: the mint is held.
     await expect(framePiece(page, 'identity.tagline')).toHaveText('Draws the coast.');
     await release();
+    // The blur's save, which the test waits for rather than ending with it on its way.
+    await holds(page, '  tagline: Draws the coast.\n');
   },
 );
 

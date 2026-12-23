@@ -620,6 +620,19 @@ function LiveStage(props: StageProps) {
     };
     // What the controller last wrote, so the scroll it causes isn't read as the visitor's.
     let wrote: { along?: number; top?: number } = {};
+    /**
+     * Whether the page is travelling the strip: from the page's first move of it between scenes until
+     * the strip is on a scene again, or the page rests (settle), the stage keeps no snap of its own
+     * (styles.css), so the strip moves in step with the page and the pin's glide runs whole. On a
+     * scene the snap holds, so a jump the browser makes to something in a scene (find in page, a
+     * focus, a link, a script's scroll into view) lands on its scene at once, and a relayout keeps the
+     * strip on the scene it was on.
+     */
+    const travelling = (on: boolean) => {
+      if (on === (rootElement.dataset.travel !== undefined)) return;
+      if (on) rootElement.dataset.travel = '';
+      else delete rootElement.dataset.travel;
+    };
 
     // `andFollow` false leaves the strip where it is: a refit brings it into step itself, once the
     // page is back where the reader was (refitNow).
@@ -630,6 +643,7 @@ function LiveStage(props: StageProps) {
         if (pinned) {
           pinned = false;
           delete rootElement.dataset.pin;
+          travelling(false);
           rootElement.style.removeProperty('--layout-pin-length');
         }
         return;
@@ -659,7 +673,13 @@ function LiveStage(props: StageProps) {
         });
         to = offsetOf(scene);
       }
+      // Between scenes the page travels the strip: the stage's own snap is off from there until the
+      // strip is on a scene again, or it would hold the strip still under the page, then jump it a
+      // scene. On a scene, a glide's end, a cut's or a refit's, the snap is back at once, as at rest.
+      const onScene = geometry().offsets.some((offset) => Math.abs(offset - to) <= 0.5);
+      if (onScene) travelling(false);
       if (Math.abs(along() - to) > 0.5) {
+        if (!reduced() && !onScene) travelling(true);
         wrote.along = to;
         setAlong(to);
       }
@@ -1064,6 +1084,8 @@ function LiveStage(props: StageProps) {
       aligning = null;
       rest = window.scrollY;
       snapTo = null;
+      // At rest, on a scene or outside the strip: the stage's own snap holds again.
+      travelling(false);
       // The move is over: its limit no longer runs.
       if (overdueTimer !== undefined) clearTimeout(overdueTimer);
       overdueTimer = undefined;
@@ -1139,9 +1161,10 @@ function LiveStage(props: StageProps) {
       // the page from the strip instead, which ends the glide and hands the step over. Inside a
       // resize's burst, the page's own scrolls (the layout's, or a snap's) are read on the layout
       // the burst is leaving: the strip stays where the reader has it, and the refit at the burst's
-      // end brings the two back together.
+      // end brings the two back together. So with a text size whose refit is yet to run: the page
+      // anchors as the scenes' starts move, and the stage's snap keeps the strip on its scene.
       const moving = aligning !== null;
-      if (moving ? event.timeStamp - tookAt >= OWN_MS : !burst) follow();
+      if (moving ? event.timeStamp - tookAt >= OWN_MS : !burst && !unfitted()) follow();
       note();
       onScroll();
     };
@@ -1464,6 +1487,8 @@ function LiveStage(props: StageProps) {
             sized = true;
           });
     if (emRef.current) textSize?.observe(emRef.current);
+    /** Whether a text size is laid out whose refit hasn't run yet: the sentinel's refit is on its way. */
+    const unfitted = () => textSize !== undefined && em() !== fitted;
     // Focus that moves into another scene, a Tab's say, steps the strip to that scene once the browser
     // has brought it into view, so the snap never carries the strip off what the Tab reached. The step
     // is a cut, as the browser's own focus scroll is: a glide would carry what has focus on under the
@@ -1619,6 +1644,7 @@ function LiveStage(props: StageProps) {
       window.removeEventListener('beforeprint', beforePrint);
       window.removeEventListener('afterprint', afterPrint);
       delete rootElement.dataset.pin;
+      delete rootElement.dataset.travel;
       delete rootElement.dataset.fit;
       rootElement.style.removeProperty('--layout-pin-length');
       rootElement.querySelector<HTMLElement>('.hc-card')?.style.removeProperty('--layout-card-fit');

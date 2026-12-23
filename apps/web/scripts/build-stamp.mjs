@@ -11,8 +11,9 @@
 // git tracks it or not. The inputs are every file under apps/web and
 // packages, and the root files and directories pnpm install and the build
 // read (BUILD_ROOT_FILES, BUILD_ROOT_DIRS, the ones the fixture host copies),
-// less installs, build output, caches, and tests. A build that fails runs no
-// postbuild, so it writes no stamp.
+// less installs, build output, caches, tests, and the agent file `next dev`
+// rewrites (SKIPPED_PATHS). A build that fails runs no postbuild, so it
+// writes no stamp.
 //
 // The inputs are read twice (the K-5 round 7 review's B-L1): prebuild, once
 // build:registry has written the registry, lists them in
@@ -89,6 +90,14 @@ const SKIPPED_DIRS = new Set([
  * src/components/test/ or studio/reports/ would be, so it counts (B-L2).
  */
 const PACKAGE_SKIPPED_DIRS = new Set(['test', 'tests', 'reports']);
+/**
+ * Paths from the root that are no input. apps/web/AGENTS.md: at its start, `next dev` writes
+ * into it any managed block for AI agents that it lacks, as Next 16.5's nextjs-agent-upgrade.
+ * No build reads it, and the e2e run starts `next dev` partway through
+ * (tests/e2e/preview-dev.spec.ts), so as an input it made every server after that refuse the
+ * build as stale.
+ */
+const SKIPPED_PATHS = new Set(['apps/web/AGENTS.md']);
 /** Files that are no input: what a type check, an editor, or `next build` itself writes, logs, and tests. */
 const SKIPPED_FILE =
   /(?:\.tsbuildinfo|\.log|^next-env\.d\.ts|^\.DS_Store|^\.eslintcache|\.(?:test|spec)\.[cm]?[jt]sx?)$/;
@@ -161,6 +170,7 @@ export function buildInputFiles(web, { warn = () => {} } = {}) {
     const lineage = new Set([...ancestors, real]);
     for (const entry of entries) {
       const child = path.join(relative, entry.name);
+      if (SKIPPED_PATHS.has(slash(child))) continue;
       const link = entry.isSymbolicLink();
       let isDirectory = entry.isDirectory();
       let isFile = entry.isFile();

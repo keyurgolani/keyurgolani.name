@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type DragEvent,
@@ -123,6 +124,14 @@ interface Landing {
   readonly end?: boolean;
 }
 
+/** A landing as it waits: for a commit of this list after it was set, and its edit's text. */
+interface Waiting extends Landing {
+  /** This list's commits when the landing was set. */
+  readonly after: number;
+  /** For an edit of the document, the text it sent: a commit holding other text didn't take it. */
+  readonly sent?: string;
+}
+
 /** Each index after a move from `from` to `to`. */
 const moved = (from: number, to: number) => (index: number) => {
   if (index === from) return to;
@@ -168,7 +177,9 @@ export function ListEditor({
   const ids = useId();
   const rows = useContext(ListRowsContext);
   const root = useRef<HTMLFieldSetElement | null>(null);
-  const landing = useRef<Landing | null>(null);
+  const landing = useRef<Waiting | null>(null);
+  // This list's commits, counted as each commits, before any effect runs after it.
+  const commits = useRef(0);
   const dragged = useRef<number | null>(null);
   // A row whose item other lists point at, asking before it goes.
   const [asking, setAsking] = useState<{ index: number; line: string } | null>(null);
@@ -186,13 +197,27 @@ export function ListEditor({
     choices.find((choice) => choice.id === id)?.title ??
     `No ${to ? TARGET_WORDS[to] : 'item'} named ${String(id)}`;
 
+  /** Where focus goes once this list commits again: once its edit, `sent`, is in the page. */
+  const land = (next: Landing | null, sent?: string) => {
+    landing.current = next && { ...next, after: commits.current, sent };
+  };
+  useLayoutEffect(() => {
+    commits.current += 1;
+  });
   // Focus follows the edit: the moved item's button, the next line, the row after a removal, a
   // new row's first field. Each looks in this list's own rows, never a list inside one.
   useEffect(() => {
     const next = landing.current;
     const fieldset = root.current;
     if (!next || !fieldset) return;
+    // The effects of a commit from before the landing: React runs them as the edit's own render
+    // starts, when input comes in before they've run, as on a busy machine. That commit's rows
+    // are the old ones, so the landing waits for the next.
+    if (commits.current === next.after) return;
     landing.current = null;
+    // An edit the page didn't take, or one another edit overtook: focus stays where it is, never
+    // moved later, when the reader has gone on.
+    if (next.sent !== undefined && document.sourceText !== next.sent) return;
     const own = (selector: string) => fieldset.querySelector<HTMLElement>(selector);
     const add = () => own(':scope > [data-control="add"]');
     const row = own(`:scope > .studio-list__rows > [data-item="${next.index}"]`);
@@ -230,7 +255,7 @@ export function ListEditor({
       return false;
     }
     if (edit.sourceText === document.sourceText) return false;
-    landing.current = next;
+    land(next, edit.sourceText);
     onEdit(edit.sourceText, step);
     return true;
   };
@@ -276,7 +301,7 @@ export function ListEditor({
     const id = isRecord(item) && typeof item.id === 'string' ? item.id : null;
     const found = records && id ? referrers(data, id) : [];
     if (records && found.length > 0) {
-      landing.current = { index, control: 'keep' };
+      land({ index, control: 'keep' });
       setAsking({ index, line: referrerLine(found, records.what) });
       return;
     }
@@ -514,7 +539,7 @@ export function ListEditor({
                       className="studio-button studio-button--quiet"
                       data-control="keep"
                       onClick={() => {
-                        landing.current = { index, control: 'remove' };
+                        land({ index, control: 'remove' });
                         setAsking(null);
                       }}
                     >

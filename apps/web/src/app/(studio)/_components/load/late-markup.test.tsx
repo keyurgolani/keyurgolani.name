@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import * as React from 'react';
 import { renderToStaticMarkup, renderToString } from 'react-dom/server';
+import { forgetOwnSignOut, OWN_SIGN_OUT_KEY, ownSignOutPosted } from '../own-sign-out';
+import { SIGN_OUT_ACTION } from '../sign-out-form';
 import { createLateAlert, StudioLoadAlert, type LateHost } from './late-alert';
 import { StudioLoadBoundary } from './load-boundary';
 import {
@@ -194,6 +196,52 @@ test('the inline clock reads no cookie, no storage and nothing from the network,
   vm.runInNewContext(inlineLateClockScript('demo'), sandbox);
   assert.equal(window[LATE_CLOCK_KEY], first);
   assert.equal(timers.length, 1);
+});
+
+test("under owner, the inline script keeps the page's own Sign out, a submit to auth.logout heard on window in the capture phase, which the shell reads as on its way unless something prevented it; under demo it hears none (row 88c-RC2)", () => {
+  /** A submit of a form whose action attribute is `action`, prevented or not. */
+  const submit = (action: string, defaultPrevented = false) => ({
+    target: { getAttribute: (name: string) => (name === 'action' ? action : null) },
+    defaultPrevented,
+  });
+  for (const profile of PROFILES) {
+    const heard: { type: string; capture: unknown; run: (event: unknown) => void }[] = [];
+    const window: Record<string, unknown> = {
+      addEventListener: (type: string, run: (event: unknown) => void, capture: unknown) =>
+        heard.push({ type, capture, run }),
+    };
+    const sandbox = {
+      window,
+      performance: { now: () => 1 },
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+    };
+    vm.runInNewContext(inlineLateClockScript(profile), sandbox);
+    const submits = heard.filter(({ type }) => type === 'submit');
+    if (profile === 'demo') {
+      assert.deepEqual(submits, [], 'demo: no submit listener');
+      continue;
+    }
+    assert.equal(submits.length, 1, 'owner: one submit listener');
+    assert.equal(submits[0]!.capture, true, "in the capture phase, ahead of React's root");
+    const run = submits[0]!.run;
+    assert.equal(ownSignOutPosted(window), false, 'nothing yet');
+    run(submit('/studio/elsewhere'));
+    assert.equal(ownSignOutPosted(window), false, 'another form is no sign-out');
+    run({ target: null, defaultPrevented: false });
+    assert.equal(ownSignOutPosted(window), false, 'a submit with no form');
+    const native = submit(SIGN_OUT_ACTION);
+    run(native);
+    assert.equal(window[OWN_SIGN_OUT_KEY], native, 'the event itself, read when a 401 comes');
+    assert.equal(ownSignOutPosted(window), true, 'the native post is on its way');
+    native.defaultPrevented = true;
+    assert.equal(ownSignOutPosted(window), false, 'the hydrated shell took it, and prevented it');
+    run(submit(SIGN_OUT_ACTION));
+    assert.equal(ownSignOutPosted(window), true);
+    forgetOwnSignOut(window);
+    assert.equal(ownSignOutPosted(window), false, 'forgotten, as a page back from the cache is');
+    assert.equal(OWN_SIGN_OUT_KEY in window, false);
+  }
 });
 
 test('the load boundary sends exactly one inline script, nonced, holding the clock for its profile, and none without a nonce', () => {

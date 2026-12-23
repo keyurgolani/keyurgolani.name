@@ -660,6 +660,8 @@ test(
     };
     expect(body.expectedVersion).toBe(draft.version);
     expect(body.documents.portfolio.sourceText).toContain('Sent in the body.');
+    // And it saves: the test ends once the store has it, not with the write on its way.
+    await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 1}`);
   },
 );
 
