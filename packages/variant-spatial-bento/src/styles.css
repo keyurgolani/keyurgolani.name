@@ -136,6 +136,15 @@
   text-decoration: none;
 }
 
+/*
+ * A work's link is a block of its own in the line, so its ring is one box round the line: it doesn't
+ * step out at the arrow, which is taller than the words, and it's clear of the underline, which in
+ * a face with a short descent runs where the ring would.
+ */
+[data-variant='spatial-bento'] .sb-work a[data-outbound]:not(.sb-btn) {
+  display: inline-block;
+}
+
 [data-variant='spatial-bento'] :focus-visible {
   outline: var(--ui-focus-width) var(--ui-focus-style) var(--color-focus);
   outline-offset: var(--ui-focus-offset);
@@ -3396,7 +3405,13 @@
 
   [data-variant='spatial-bento']:not([data-motion='reduced'], [data-motion='static'])
     :is(.sb-work--plate, .sb-work--band, .sb-work--note):focus-within {
+    /*
+     * Whole pixels, so a ring in the tile paints on its own box: rounded away from 0, since the token
+     * is a thousandth over 4.5px on a phone, too near a tie to round to the nearest. The first line is
+     * for a browser without round().
+     */
     translate: 0 calc(var(--space-3xs) * -1);
+    translate: 0 round(down, calc(var(--space-3xs) * -1), 1px);
   }
 
   [data-variant='spatial-bento']:not([data-motion='reduced'], [data-motion='static']) .sb-dock {
@@ -3410,6 +3425,7 @@
   [data-variant='spatial-bento']:not([data-motion='reduced'], [data-motion='static'])
     :is(.sb-work--plate, .sb-work--band, .sb-work--note):hover {
     translate: 0 calc(var(--space-3xs) * -1);
+    translate: 0 round(down, calc(var(--space-3xs) * -1), 1px);
   }
 
   [data-variant='spatial-bento']:not([data-motion='reduced'], [data-motion='static'])
