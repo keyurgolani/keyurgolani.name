@@ -18,6 +18,7 @@ import { axeFor } from '../lib/axe';
 import { checkEmulation } from '../lib/emulation';
 import { DEFAULT_ROW, PREFERENCE_ROWS, VIEWPORTS } from '../lib/matrix';
 import {
+  animationsEnded,
   enhancementFindings,
   failureStateFindings,
   inventoryFindings,
@@ -46,6 +47,7 @@ import {
   type SettleRecord,
 } from '../lib/a11y/interaction';
 import { killSwitches, MOTION_SAMPLER, motionFindings, osWinsFindings } from '../lib/a11y/motion';
+import { pinPageClock } from '../lib/clock';
 import { decodePng, encodePng } from '../lib/pixels';
 import { inPage, type Active } from '../lib/a11y/probe';
 import { applyRow, audit, landscapeOcclusionFindings, loadForPass, runPass } from '../lib/run-cell';
@@ -1703,6 +1705,23 @@ const overlaysAsTheyCome = (page: Page): Promise<Finding[]> => {
   return overlays(page);
 };
 
+/** A page that starts its 200 ms animation again each time it ends. */
+const RESTARTED_ENTRANCE = built(
+  'An entrance that starts again',
+  '',
+  `<p id="again">A paragraph that fades in, again and again.</p>
+  <script>const again = document.getElementById('again'); const enter = () => { again.animate({ opacity: [0, 1] }, 200).onfinish = enter; }; enter();</script>`,
+);
+
+/** A paragraph that fades in over 200 ms, on a page where no animation's finished promise settles. */
+const UNSETTLED_ENTRANCE = built(
+  'An entrance that ends unannounced',
+  '',
+  `<script>Object.defineProperty(Animation.prototype, 'finished', { get: () => new Promise(() => {}) });</script>
+  <p id="once">A paragraph that fades in once.</p>
+  <script>document.getElementById('once').animate({ opacity: [0, 1] }, 200);</script>`,
+);
+
 /** A surface of `fill` below the fold, which the scroll that brings it into view sets gliding 60px. */
 const arrivingSurface = (fill: string) =>
   built(
@@ -3271,6 +3290,65 @@ export const A11Y_CASES: readonly MetaCase[] = [
   bad('sliver', 'reflow-sliver.html', 'reflow', 'reflow|zoom|root-text', (page) =>
     reflowFindings(page, '/'),
   ),
+  // #301: a label its entrance holds transparent for 1.5 s after load, which then runs out past
+  // the window's start. Each condition reads once the page's finite animations have ended, so
+  // when a cell reads never decides whether late-entering text is judged.
+  bad('late-entrance', 'reflow-late-entrance.html', 'reflow', 'reflow|zoom|root-text', (page) =>
+    reflowFindings(page, '/'),
+  ),
+  // And that wait has an end on a cell's page, whose Date is pinned: a page that starts a finite
+  // animation each time one ends is read as it stands once the limit is up.
+  {
+    id: 'reflow/entrance-without-end',
+    gate: 'reflow',
+    input: 'a finite animation started again each time it ends, on a page whose Date is pinned',
+    expect: 'pass',
+    browser: true,
+    run: () =>
+      onPage(RESTARTED_ENTRANCE, async (page) => {
+        await pinPageClock(page);
+        const ended = await Promise.race([
+          animationsEnded(page, 500),
+          new Promise<'waiting'>((done) => setTimeout(() => done('waiting'), 5_000)),
+        ]);
+        return ended === false
+          ? []
+          : [
+              {
+                gate: 'meta',
+                rule: 'unbounded',
+                actual:
+                  ended === true
+                    ? 'the wait says the animations ended'
+                    : 'the wait was still running 5 s after a 500 ms limit',
+              },
+            ];
+      }),
+  },
+  // Nor does it wait out the limit on an animation that has ended with its finished promise
+  // unsettled, as Chromium leaves some of Schematic's: it goes by the playState.
+  {
+    id: 'reflow/entrance-unsettled',
+    gate: 'reflow',
+    input: 'a 200 ms animation whose finished promise never settles',
+    expect: 'pass',
+    browser: true,
+    run: () =>
+      onPage(UNSETTLED_ENTRANCE, async (page) => {
+        const start = performance.now();
+        const ended = await animationsEnded(page, 5_000);
+        const took = performance.now() - start;
+        return ended && took < 4_000
+          ? []
+          : [
+              {
+                gate: 'meta',
+                rule: 'unsettled',
+                actual: `the wait answered ${ended} after ${Math.round(took)} ms of a 5 s limit`,
+              },
+            ];
+      }),
+  },
   good('reflow', (page) => reflowFindings(page, '/')),
   // Each reflow condition's reload reads the page once its enhancements have mounted or failed,
   // and only then switches the root text (the coordinator, 7 Nov 2026, push 3, for row 50's
