@@ -121,6 +121,82 @@ test(
   },
 );
 
+// The strip travels with the page, and the pin snaps it to a scene in script once the page rests. A
+// snap of the stage's own as well held the strip still under the page and then jumped it a scene, and
+// the controller then cut the page to the strip, ending the pin's glide in one frame (styles.css, where
+// the strip's rule outweighed the pin's). At rest the stage keeps its snap, which lands a jump.
+test(
+  "between scenes the pinned strip sits where the page's scroll has it, in step through the pin's glide, with no snap of the stage's own until it rests",
+  { annotation, tag },
+  async ({ page }) => {
+    await load(page);
+    // An instant scroll by script to 200 px into the pin, short of scene 1, then every frame until the
+    // pin's snap has glided on to scene 1: the strip as far along as the page each time, no snap of the
+    // stage's own, and no cut of the page's (an instant scroll of the controller's) ending the glide.
+    const { steps, cuts } = await page.evaluate(
+      () =>
+        new Promise<{
+          steps: { progress: number; along: number; snap: string }[];
+          cuts: number[];
+        }>((done) => {
+          const stage = document.querySelector<HTMLElement>('.hc-stage')!;
+          const shell = document.querySelector<HTMLElement>('.hc-shell')!;
+          const frame = document.querySelector<HTMLElement>('.hc-frame')!;
+          const start =
+            shell.getBoundingClientRect().top +
+            scrollY -
+            (Number.parseFloat(getComputedStyle(frame).top) || 0);
+          const scene = document.querySelectorAll<HTMLElement>('.hc-track .hc-scene')[1]!;
+          const inset = Number.parseFloat(getComputedStyle(stage).scrollPaddingInlineStart) || 0;
+          const one =
+            scene.getBoundingClientRect().left -
+            stage.getBoundingClientRect().left +
+            stage.scrollLeft -
+            inset;
+          const seen: { progress: number; along: number; snap: string }[] = [];
+          const cuts: number[] = [];
+          const until = performance.now() + 3000;
+          window.scrollTo({ top: start + 200, behavior: 'instant' });
+          const scrollTo = window.scrollTo;
+          window.scrollTo = ((options: ScrollToOptions) => {
+            if (options.behavior === 'instant') cuts.push(scrollY - start);
+            Reflect.apply(scrollTo, window, [options]);
+          }) as typeof window.scrollTo;
+          const look = () => {
+            seen.push({
+              progress: scrollY - start,
+              along: Math.abs(stage.scrollLeft),
+              snap: getComputedStyle(stage).scrollSnapType,
+            });
+            if (scrollY - start >= one - 1 || performance.now() > until) {
+              window.scrollTo = scrollTo;
+              done({ steps: seen, cuts });
+            } else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }),
+    );
+    const apart = steps.filter(({ progress, along }) => Math.abs(progress - along) > 1);
+    expect.soft(apart, `frames with the strip out of step: ${JSON.stringify(steps)}`).toEqual([]);
+    const snapped = steps.filter(
+      ({ progress, snap }) => progress < steps.at(-1)!.progress - 1 && snap !== 'none',
+    );
+    expect
+      .soft(snapped, `frames on the way with a snap of the stage's own: ${JSON.stringify(steps)}`)
+      .toEqual([]);
+    expect(cuts, `the page cut, from where it was in the pin: ${JSON.stringify(steps)}`).toEqual(
+      [],
+    );
+    await expectRestsOn(page, 1);
+    // At rest on the scene the stage's snap holds again, to land a jump the browser makes.
+    await expect
+      .poll(() =>
+        page.locator('.hc-stage').evaluate((stage) => getComputedStyle(stage).scrollSnapType),
+      )
+      .toBe('x mandatory');
+  },
+);
+
 test(
   'a slow wheel, a notch at a time with the page at rest between, travels on scene by scene and never back',
   { annotation, tag },
