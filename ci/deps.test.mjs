@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // pnpm check:deps sees every import in the web app's source (#7): the ~/
-// alias resolves through the baseUrl in apps/web/tsconfig.depcruise.json,
+// alias resolves through apps/web/tsconfig.depcruise.json,
 // an import the cruise can't resolve fails it, and the preview rule follows
 // a shared module to what it imports. Each test cruises a small tree, at the
 // paths the rules name, with the repository's own .dependency-cruiser.cjs
@@ -229,14 +229,16 @@ test("check:deps fails an import in the web app's source it can't resolve, so no
   assert.deepEqual(of(violations, 'not-to-unresolvable'), [
     { rule: 'not-to-unresolvable', from: 'apps/web/src/lib/typo.ts', to: '~/lib/no-such-module' },
   ]);
-  // Without tsconfig.depcruise.json's baseUrl every alias is one, and fails the same way.
-  const withoutBaseUrl = (text) => {
+  // Without the paths tsconfig.depcruise.json extends from tsconfig.json every alias is one,
+  // and fails the same way. (Before dependency-cruiser 18.7.1 its baseUrl was needed too: those
+  // releases resolved no path without one.)
+  const withoutPaths = (text) => {
     const config = JSON.parse(text);
-    assert.equal(config.compilerOptions.baseUrl, '.');
-    delete config.compilerOptions.baseUrl;
+    assert.equal(config.extends, './tsconfig.json');
+    delete config.extends;
     return JSON.stringify(config);
   };
-  assert.deepEqual(of(cruise(t, {}, { tsconfig: withoutBaseUrl }), ...RULES), [
+  assert.deepEqual(of(cruise(t, {}, { tsconfig: withoutPaths }), ...RULES), [
     {
       rule: 'not-to-unresolvable',
       from: 'apps/web/src/app/(preview)/document.tsx',
