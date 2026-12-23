@@ -26,7 +26,25 @@ function stubs() {
   const calls: string[] = [];
   const listeners = new Map<string, (event: Event) => void>();
   let open = false;
-  const root = { dataset: {} as Record<string, string> };
+  // The capsule's two copies of the Index, and what has focus: focusing one says whether the page was live.
+  const plain = { name: 'plain' };
+  const live = {
+    name: 'live',
+    focus: (options?: FocusOptions) => {
+      calls.push(`focus live, live ${'agLive' in root.dataset}, ${JSON.stringify(options ?? {})}`);
+      doc.activeElement = live;
+    },
+  };
+  const doc = { activeElement: null as unknown };
+  const root = {
+    dataset: {} as Record<string, string>,
+    querySelector: (selector: string) =>
+      selector === '.ag-capsule__index--plain'
+        ? plain
+        : selector === '.ag-capsule__index--live'
+          ? live
+          : null,
+  };
   const attributes = new Map<string, string>();
   const index = {
     id: 'ag--index',
@@ -66,7 +84,11 @@ function stubs() {
     index,
     click,
     setOpen: (value: boolean) => (open = value),
+    plain,
+    live,
+    doc,
     args: [root as unknown as HTMLElement, index as unknown as HTMLElement] as const,
+    active: () => doc.activeElement,
   };
 }
 
@@ -77,9 +99,12 @@ test('popover support is the prototype owning popover', () => {
 });
 
 test('without popover support the page never goes live and nothing touches the Index', () => {
-  const { calls, root, index, args } = stubs();
-  const undo = liveIndex(...args, supportsPopover({}));
+  const { calls, root, index, plain, doc, args, active } = stubs();
+  doc.activeElement = plain;
+  const undo = liveIndex(...args, supportsPopover({}), active);
   assert.equal('agLive' in root.dataset, false);
+  // The link stays shown, so focus stays on it.
+  assert.equal(doc.activeElement, plain);
   assert.deepEqual(calls, []);
   // It stays the contents list: no dialog role.
   assert.equal(index.attributes.has('role'), false);
@@ -89,8 +114,8 @@ test('without popover support the page never goes live and nothing touches the I
 });
 
 test('with popover support the page goes live, a followed link closes it, and the undo restores the fallback', () => {
-  const { calls, root, index, click, setOpen, args } = stubs();
-  const undo = liveIndex(...args, supportsPopover({ popover: null }));
+  const { calls, root, index, click, setOpen, args, active } = stubs();
+  const undo = liveIndex(...args, supportsPopover({ popover: null }), active);
   assert.equal(root.dataset.agLive, '');
   // Live, it's the popover the capsule's button opens; served, it was a plain list (row 62).
   assert.equal(index.attributes.get('popover'), 'auto');
@@ -113,6 +138,27 @@ test('with popover support the page goes live, a followed link closes it, and th
     after.indexOf('hide') < after.indexOf('unset popover'),
     'hidden before it stops being a popover',
   );
+});
+
+// The mark hides the plain link, so focus on it fell to the body (the keys walk's failure in main's
+// push run 50546301753): it goes to the button shown in the link's place, once the button shows.
+test('going live moves focus from the plain Index link to the button in its place, and leaves any other focus', () => {
+  const supported = supportsPopover({ popover: null });
+  const held = stubs();
+  held.doc.activeElement = held.plain;
+  liveIndex(...held.args, supported, held.active);
+  assert.equal(held.doc.activeElement, held.live);
+  assert.deepEqual(
+    held.calls.filter((call) => call.startsWith('focus')),
+    ['focus live, live true, {"preventScroll":true}'],
+  );
+  for (const elsewhere of [null, { name: 'body' }, { name: 'another link' }]) {
+    const { doc, calls, args, active } = stubs();
+    doc.activeElement = elsewhere;
+    liveIndex(...args, supported, active);
+    assert.equal(doc.activeElement, elsewhere);
+    assert.ok(!calls.some((call) => call.startsWith('focus')));
+  }
 });
 
 /** Two Pause copies and a document, as stubs: each copy shown or not, the document's focus and its listeners. */
