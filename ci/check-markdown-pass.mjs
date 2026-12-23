@@ -24,6 +24,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { readClientManifest } from './lib/client-manifest.mjs';
 import { currentGate, REPO_ROOT, reportError, writeFailureRecord } from './lib/reports.mjs';
 
 export const NEXT_DIR = path.join(REPO_ROOT, 'apps', 'web', '.next');
@@ -91,8 +92,6 @@ export function chunksOf(nextDir, page) {
 }
 
 const MANIFEST_SUFFIX = '_client-reference-manifest.js';
-/** A manifest's one assignment: globalThis.__RSC_MANIFEST["<entry>"] = {...}; */
-const MANIFEST = /^globalThis\.__RSC_MANIFEST\[("(?:[^"\\]|\\.)*")\] = (\{.*\});\s*$/m;
 /** A browser chunk a chunk loads on demand: Turbopack's e.l("static/chunks/...") for an import(). */
 const STATIC_ON_DEMAND = /"(static\/chunks\/[^"]+\.js)"/g;
 
@@ -107,10 +106,9 @@ export function clientManifests(nextDir) {
   const found = new Map();
   for (const file of files(app).filter((name) => name.endsWith(MANIFEST_SUFFIX))) {
     const text = readFileSync(path.join(app, file), 'utf8');
-    const match = MANIFEST.exec(text);
     const entry = path.join('server', 'app', file.slice(0, -MANIFEST_SUFFIX.length));
     // One the check can't read reaches every chunk, so it can't let one pass.
-    found.set(entry, match ? JSON.parse(match[2]) : null);
+    found.set(entry, readClientManifest(text));
   }
   return found;
 }
