@@ -1009,8 +1009,8 @@
   background-color: var(--color-text-primary);
 }
 
-/* A sticker straightens while its link has focus: its ring, inside the sticker's border on
-   its own ground, is square and whole, not a tilted line half lost to antialiasing. */
+/* A sticker straightens while its link has focus, so its ring, square round the outside, is
+   whole, not a tilted line half lost to antialiasing. */
 [data-variant='raw-grid'] .rg-stickers > .rg-sticker:has(a:focus-visible) {
   rotate: none;
 }
@@ -1019,6 +1019,9 @@
   display: grid;
   justify-items: center;
   padding: var(--space-2xs) var(--space-m);
+  /* The ring stands on the board, a step outside the sticker: clear of its rule, of a pill's
+     corners, and of the raised edge a language paints inside it or out. */
+  --ui-focus-offset: var(--space-xs);
   text-align: center;
   text-decoration: none;
   color: var(--color-text-primary);
