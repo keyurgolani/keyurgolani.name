@@ -224,7 +224,7 @@ test(
   "on a phone a failed save keeps Not saved · Retry in the bar while it holds, and Retry there saves it (the review's M13)",
   { annotation: [STUDIO] },
   async ({ page, app }) => {
-    await open(page, app, 'Rowan Phone Fails');
+    const draft = await open(page, app, 'Rowan Phone Fails');
     const saves = ['**/api/studio/draft.applyEdits**', '**/api/studio/draft.save**'];
     for (const at of saves) await page.route(at, (route) => route.abort());
     const colors = await openTray(page, 'Colors');
@@ -250,6 +250,13 @@ test(
     // Saved, the state goes back under More, and the bar to its four slots.
     await expect(bar(page).locator('[data-slot="save"]')).toHaveCount(0, { timeout: 15_000 });
     await expect(bar(page).locator('[data-slot]')).toHaveCount(4);
+    // And Retry saved it. The slot leaves the bar as the state leaves Not saved, with Retry's write
+    // still on its way, so the test waits for the version it saved as. A test that ended there left
+    // the write to land in the next test's seed, which failed draft_conflict (PR #337's run
+    // 50578113542).
+    await expect(status(page)).toHaveText(`Draft saved, version ${draft.version + 1}.`, {
+      timeout: 15_000,
+    });
   },
 );
 

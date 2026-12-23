@@ -90,9 +90,12 @@ for (const id of MARKED) {
         // when the frame shows another.
         await expect.poll(() => inFrame(page, 'data-variant')).not.toBeNull();
         if ((await inFrame(page, 'data-variant')) !== id) {
+          // The pick saves, and the test waits for it: the worker's next test opens on this draft.
+          const saved = page.waitForResponse(/\/api\/studio\/draft\.applyEdits/);
           const layout = await openTray(page, 'Layout');
           await pickInTray(layout, id);
           await page.keyboard.press('Escape');
+          expect((await saved).ok(), 'the pick saved').toBe(true);
         }
         await expect.poll(() => inFrame(page, 'data-variant')).toBe(id);
         await expect(stage(page)).toHaveAttribute('data-phase', 'ready');

@@ -8,11 +8,12 @@
 // origin fails, and the blocked URLs are attached to the test. A blocked
 // request to a host outside EXPECTED_BLOCKED_HOSTS fails the test. The server
 // itself reaches no host outside the app: any attempt it makes while a test
-// runs fails that test. `request` gives each API request a connection of its
+// runs fails that test. A test that ends with a write to the store still on
+// its way waits for it, and fails. `request` gives each API request a connection of its
 // own. Only `request` does: `page.request`, `context.request`, and a context
 // a spec makes itself keep Playwright's shared keep-alive sockets.
 import path from 'node:path';
-import { test as base } from '@playwright/test';
+import { test as base, type Page, type Request } from '@playwright/test';
 import { startApp } from './app-server.mjs';
 import { fixtureHostWeb } from './fixture-host.mjs';
 
@@ -107,6 +108,8 @@ interface TestFixtures {
   blockedRequests: string[];
   /** Fails the test when the server tried to reach a host outside the app during it. */
   serverEgress: void;
+  /** Fails the test when it ends with a write to the store still on its way, once it's done. */
+  storeWrites: void;
   /**
    * The task Owner Studio's tab last used, as its sessionStorage keeps it,
    * set in each of the context's pages before Studio loads, or null for a
@@ -133,6 +136,40 @@ export function serverEgressMessage(attempts: readonly string[]): string {
     'Expected: no outbound request from the server under test',
     `Received: ${attempts.join(', ')}`,
   ].join('\n');
+}
+
+/**
+ * Whether a request is a Studio command that writes to the store: any operation sent as more than
+ * GET or HEAD (studio-fetch sends a command as POST, a query as GET), but a preview grant's and a
+ * session's, which a page sends as it comes and goes (it revokes its grant as it goes, with
+ * keepalive, by design), and the demo's.
+ */
+export function storeWrite(method: string, pathname: string): boolean {
+  if (method === 'GET' || method === 'HEAD') return false;
+  const name = /^\/api\/studio\/([^/]+)$/.exec(pathname)?.[1];
+  return name !== undefined && !/^(preview\.grant|auth|fake)\./.test(name);
+}
+
+/** How long the end of a test waits for its writes to the store to be done. */
+const STORE_WRITES_WAIT_MS = 10_000;
+
+/** storeWrites' error, for the writes to the store a test left on their way as it ended. */
+export function storeWritesMessage(writes: readonly string[]): string {
+  return [
+    `The test ended with ${writes.length} write(s) to the store still on their way: ${[...new Set(writes)].join(', ')}`,
+    '',
+    "Expected: the test waits for what each write it starts does, as the worker's next test shares the store",
+    `Received: ${writes.join(', ')}`,
+  ].join('\n');
+}
+
+/** The page a request came from, or null for one no page sent (a service worker's). */
+function pageOf(request: Request): Page | null {
+  try {
+    return request.frame().page();
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -247,6 +284,64 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         }, studioLastTask);
       }
       await provide();
+    },
+    { auto: true },
+  ],
+
+  // A worker's tests share its server and its store, so a write that lands after its test can move
+  // the store under the next one: a phone test's Retry, still saving as the test ended, moved the
+  // working draft while the next test seeded its own, which failed draft_conflict (PR #337's run
+  // 50578113542). A test that ends with one on its way waits for it, so the next starts on a
+  // settled store, and then fails, unless it failed already.
+  storeWrites: [
+    async ({ context }, provide, testInfo) => {
+      const writes = new Map<Request, { name: string; page: Page | null; at: number }>();
+      let settle = () => {};
+      const end = (request: Request) => {
+        if (writes.delete(request)) settle();
+      };
+      // A document that goes takes its requests' events with it: Playwright reports nothing more
+      // of a write it sent as it went (a reload's pagehide save), so the page's next document, or
+      // its close, ends them.
+      const gone = (page: Page, before: number) => {
+        for (const [request, write] of writes) {
+          if (write.page === page && write.at <= before) writes.delete(request);
+        }
+        settle();
+      };
+      const watch = (page: Page) => {
+        page.on('domcontentloaded', () => gone(page, Date.now()));
+        page.on('close', () => gone(page, Number.POSITIVE_INFINITY));
+      };
+      context.pages().forEach(watch);
+      context.on('page', watch);
+      context.on('request', (request) => {
+        const { pathname } = new URL(request.url());
+        if (!storeWrite(request.method(), pathname)) return;
+        writes.set(request, {
+          name: `${request.method()} ${pathname}`,
+          page: pageOf(request),
+          at: Date.now(),
+        });
+      });
+      // Answered is done: the store has written by the time it answers.
+      context.on('response', (response) => end(response.request()));
+      context.on('requestfinished', end);
+      context.on('requestfailed', end);
+      await provide();
+      if (writes.size === 0) return;
+      const left = [...writes.values()].map((write) => write.name);
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, STORE_WRITES_WAIT_MS);
+        settle = () => {
+          if (writes.size > 0) return;
+          clearTimeout(timer);
+          resolve();
+        };
+        settle();
+      });
+      if (testInfo.status !== 'passed') return;
+      throw new Error(storeWritesMessage(left));
     },
     { auto: true },
   ],

@@ -214,8 +214,10 @@ test(
     const colors = page.locator('#studio-tray-colorScheme');
     await expect(colors).toBeVisible();
     await expect(setting(page, 'Colors')).toHaveAttribute('aria-expanded', 'true');
-    // A pick keeps it open, and focus in it.
+    // A pick keeps it open, and focus in it. The pick saves, and the test waits for it at its end:
+    // autosave sends it 400 ms on, which a quick run of the steps below can outlast.
     const before = await checkedInTray(colors);
+    const saved = page.waitForResponse(/\/api\/studio\/draft\.applyEdits/);
     await page.keyboard.press('ArrowRight');
     await expect.poll(() => checkedInTray(colors)).not.toBe(before);
     await expect(colors).toBeVisible();
@@ -252,5 +254,6 @@ test(
     await page.locator('iframe.preview-surface__frame').focus();
     await expect(fonts).toBeHidden();
     await expect(setting(page, 'Fonts')).toHaveAttribute('aria-expanded', 'false');
+    expect((await saved).ok(), 'the pick saved').toBe(true);
   },
 );

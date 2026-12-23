@@ -333,6 +333,7 @@ test(
     await page.keyboard.press('Backspace');
     await expect(highlights.getByRole('textbox', { name: 'Line 2' })).toBeFocused();
     expect(await lines(highlights)).toEqual(['Shipped it', 'Grew it', 'Kept it up']);
+    await saved(page, '      - Shipped it\n      - Grew it\n      - Kept it up\n');
   },
 );
 
