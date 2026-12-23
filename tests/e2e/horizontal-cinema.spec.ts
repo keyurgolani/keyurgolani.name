@@ -106,8 +106,11 @@ test(
       await page.mouse.wheel(0, 400);
       await page.waitForTimeout(80);
     }
-    // The strip moved with the page, and once the scroll rests it sits on a scene's start.
+    // The strip moved with the page, and once the scroll rests it sits on a scene's start. Read once
+    // it rests: the pin's glide onto that scene runs whole, so a scene read on its way can be the one
+    // it set out past, not the one it rests on.
     await expect.poll(async () => (await read(page)).current).toBeGreaterThan(0);
+    await rested(page);
     const travelled = await read(page);
     expect(travelled.along).toBeGreaterThan(0);
     await expectAt(page, travelled.current);
@@ -921,14 +924,20 @@ test(
   },
 );
 
-// The pin's snap, taken over. Seen from the page, its glide eases in over its first 70 to 80 ms, a
-// fifth of the way at most, then reaches its scene in one frame (a probe at 1440 by 900, row 53 r2),
-// so a visitor's hand takes it over inside those first frames. What finishes the travel is the way
-// their own input went, never the page's place: the browser's own scroll can step back a little as
-// it takes a glide over. An instant scroll by script isn't folded into the glide: it stops it where
-// it puts the page, and with no input the way that last step went says how it finishes. A wheel
-// notch against the glide in those first frames is one Chromium doesn't apply: the page never steps
-// back, and the glide goes on to its scene (r2/probe-de, on base and on the rework alike).
+// The pin's snap, taken over. Seen from the page, its glide from 200 px eases in over its first 100
+// ms or so, a sixth of the way, and reaches scene 1 some 450 ms after it sets out (a probe at 1440
+// by 900). Until the stage's own snap was turned off for the travel (1.1.0's follow-up), it jumped
+// the strip a scene at about half way and the page was cut to it, so the glide seemed to reach its
+// scene in one frame (row 53 r2's probe). A visitor's hand takes it over inside the glide. What
+// finishes the travel is the way their own input went, never the page's place: the browser's own
+// scroll can step back a little as it takes a glide over. An instant scroll by script isn't folded
+// into the glide: it stops it where it puts the page, and with no input the way that last step went
+// says how it finishes. A wheel notch against the glide in those first frames is one Chromium doesn't
+// apply: the page never steps back, and the glide goes on to its scene (r2/probe-de, on base and on
+// the rework alike). Nor, mostly, later in the glide: in 1.1.0's follow-up probes 24 notches back
+// whose events came from 316 to 922 px, the glide reaching 923, all let it arrive. But Chromium can
+// hold a notch's scroll until the glide has got there (seen with events at 813 and 834 px), and it
+// is then a fresh step from the scene, which travels on from it (inGlide's `late`).
 
 /** Waits until the snap has set out from `from` the way `way` goes, `by` px: inside its first frames. */
 async function glideSetOut(page: Page, from: number, way: 1 | -1, by = 8): Promise<void> {
@@ -936,6 +945,31 @@ async function glideSetOut(page: Page, from: number, way: 1 | -1, by = 8): Promi
     ([from, way, by]) => (way > 0 ? window.scrollY >= from + by : window.scrollY <= from - by),
     [from, way, by] as const,
     { polling: 'raf' },
+  );
+}
+
+/** Waits until the page and the strip have held still for `ms`: past the pin's settle and its glide. */
+async function rested(page: Page, ms = 400): Promise<void> {
+  await page.evaluate(
+    (ms) =>
+      new Promise<void>((done) => {
+        const stage = document.querySelector<HTMLElement>('.hc-stage')!;
+        let last = '';
+        let since = performance.now();
+        const look = () => {
+          const now = `${window.scrollY},${stage.scrollLeft}`;
+          if (now !== last) {
+            last = now;
+            since = performance.now();
+          } else if (performance.now() - since >= ms) {
+            done();
+            return;
+          }
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+    ms,
   );
 }
 
@@ -967,7 +1001,14 @@ async function snapFromStart(page: Page): Promise<void> {
  * An input as its event came: the page's scroll then (`at`), in the three frames before it and in
  * the two after, beside where the snap comes to rest on scene 1 (`top`), and the set-ups it took.
  */
-type NotchRead = { tries: number; top: number; at: number; before: number[]; after: number[] };
+type NotchRead = {
+  tries: number;
+  top: number;
+  at: number;
+  before: number[];
+  after: number[];
+  late?: boolean;
+};
 
 /** What's sent inside the snap's glide: a wheel notch of `wheel` px, or a key pressed. */
 type GlideInput = { readonly wheel: number } | { readonly key: string };
@@ -983,8 +1024,11 @@ const NOTCH_TRIES = 8;
  * The input counts as one inside the glide only if `inside` holds of that read, beside where the
  * snap rests on scene 1, read first from a plain snap. One that comes as the glide arrives, or
  * after, is a fresh step on from that scene, not the take-over the test means, so the strip goes
- * back to its start and the input is sent again, up to NOTCH_TRIES set-ups. One that never lands
- * inside the glide fails as that, with the last read.
+ * back to its start and the input is sent again, up to NOTCH_TRIES set-ups. So is a notch whose
+ * event came inside the glide but whose scroll Chromium held until the glide had arrived: `late`,
+ * read once the page rests, when the page left scene 1 before the controller next moved it. A turn
+ * of the controller's own, from scene 1 with nothing having moved the page off it, isn't late, and
+ * fails the test. One that never lands inside the glide fails as that, with the last read.
  */
 async function inGlide(
   page: Page,
@@ -1002,7 +1046,7 @@ async function inGlide(
     // The watch starts before the glide sets out and resolves in the frame it first moves, so the
     // input comes as early in the glide as the round trip allows.
     await page.evaluate(
-      (event) =>
+      ([event, top]) =>
         new Promise<void>((done) => {
           const notch = {
             at: null as number | null,
@@ -1010,6 +1054,32 @@ async function inGlide(
             after: [] as number[],
           };
           (window as unknown as { __notch?: typeof notch }).__notch = notch;
+          // After the input: whether the page, once on scene 1, left it before the controller next
+          // moved the page, which it does by window.scrollTo and scrollBy.
+          const late = { arrived: false, moved: false, late: false };
+          (window as unknown as { __late?: typeof late }).__late = late;
+          const own = { scrollTo: window.scrollTo, scrollBy: window.scrollBy };
+          const watch = (name: 'scrollTo' | 'scrollBy') =>
+            ((...args: unknown[]) => {
+              if (late.arrived && !late.moved) {
+                late.moved = true;
+                if (Math.abs(window.scrollY - top) > 1) late.late = true;
+              }
+              Reflect.apply(own[name], window, args);
+            }) as typeof window.scrollTo;
+          window.scrollTo = watch('scrollTo');
+          window.scrollBy = watch('scrollBy');
+          const until = performance.now() + 4000;
+          const arrival = () => {
+            if (notch.at !== null && !late.moved) {
+              const on = Math.abs(window.scrollY - top) <= 1;
+              if (on) late.arrived = true;
+              else if (late.arrived) late.late = true;
+            }
+            if (performance.now() < until && !late.late) requestAnimationFrame(arrival);
+            else Object.assign(window, own);
+          };
+          requestAnimationFrame(arrival);
           const seen: number[] = [];
           addEventListener(
             event,
@@ -1033,7 +1103,7 @@ async function inGlide(
           };
           requestAnimationFrame(frame);
         }),
-      event,
+      [event, top] as const,
     );
     if ('wheel' in input) await page.mouse.wheel(0, input.wheel);
     else await page.keyboard.press(input.key);
@@ -1049,8 +1119,16 @@ async function inGlide(
     ).jsonValue()) as Omit<NotchRead, 'tries' | 'top'>;
     last = { tries, top, ...notch };
     if (notch.before.length > 0 && inside(last)) {
-      test.info().annotations.push({ type: event, description: JSON.stringify(last) });
-      return last;
+      if ('wheel' in input) {
+        await rested(page);
+        last.late = await page.evaluate(
+          () => (window as unknown as { __late: { late: boolean } }).__late.late,
+        );
+      }
+      if (!last.late) {
+        test.info().annotations.push({ type: event, description: JSON.stringify(last) });
+        return last;
+      }
     }
   }
   const what = 'wheel' in input ? `a ${input.wheel} px notch` : input.key;
@@ -1066,6 +1144,7 @@ async function inGlide(
  * reach its scene between that frame and the event, or have reached it already and a notch back
  * taken it off again, so a page short of the scene at the event isn't enough. Inside the glide
  * Chromium never steps the page back for a notch against it (see above), so one that has is late.
+ * Nor is one whose scroll comes once the glide has arrived (inGlide reads that as `late`).
  */
 function notchInGlide(page: Page, by: number): Promise<NotchRead> {
   return inGlide(
@@ -1170,9 +1249,11 @@ test(
 // A guard, not a pin: the snap before the rework finishes there too, so it keeps the rework from
 // reading the unapplied notch as a turn. A notch back once the snap has arrived turns the strip back
 // (the slow wheel's last notch, and the notch that comes as the snap arrives back on a scene), so the
-// notch counts only when its event comes inside the glide, as notchInGlide reads it. On a slow
-// machine a notch sent as the glide sets out can come once it has arrived: #334's flake, where the
-// stage's own snap also cut the glide short at about half way (styles.css, its follow-up).
+// notch counts only when its event comes inside the glide and its scroll doesn't wait for the glide
+// to arrive, as notchInGlide reads it. #334's flake was the stage's own snap cutting the glide short
+// at about half way (styles.css, until 1.1.0's follow-up); with that gone, on a slow machine a notch
+// sent as the glide sets out can still come once it has arrived, or have its scroll held until then,
+// and that one turns back by design.
 test(
   "the pin's snap, a wheel notch against it during its eased frames, finishes on scene 1 and stays",
   { annotation, tag },
@@ -1220,12 +1301,15 @@ test(
     }
     await page.waitForTimeout(400);
     const three = (await read(page)).scrollY;
-    // Back a notch from scene 3: the snap glides back to scene 2. A notch on, sent 100 px into that
-    // glide, comes as it reaches scene 2 (its last eased frame or the one after), and travels on to 3.
+    // Back a notch from scene 3: the snap glides back to scene 2. A notch on, sent the frame the glide
+    // reaches scene 2, comes as it arrives (or just after), and travels on to 3 from there, not back
+    // to 2 from scene 3 where the glide set out. The glide runs whole, some 450 ms; until 1.0.2's
+    // follow-up the stage's own snap cut it short, so 100 px into it was already its arrival.
     await page.mouse.move(720, 450);
     await page.mouse.wheel(0, -300);
     await page.waitForFunction((y) => window.scrollY <= y + 1, three - 300, { polling: 'raf' });
-    await glideSetOut(page, three - 300, -1, 100);
+    await glideSetOut(page, three - 300, -1);
+    expect(await arrivedAt(page, 2), 'the glide back reaches scene 2').toBe(true);
     await page.mouse.wheel(0, 40);
     await expectRestsOn(page, 3);
   },
@@ -1264,7 +1348,14 @@ test(
     await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), end + 300);
     await page.waitForTimeout(300);
     await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), end - 100);
-    await expect.poll(async () => (await read(page)).atEnd).toBe(true);
+    // The strip moves with the page, so it's 100 px short of its end view until the pin's snap has
+    // glided the two back: the page back where the end view rests, and the strip at its end.
+    await expect
+      .poll(async () => {
+        const { atEnd, scrollY } = await read(page);
+        return atEnd && Math.abs(scrollY - end) <= 1;
+      })
+      .toBe(true);
     for (let wait = 0; wait < 1000; wait += 100) {
       await page.waitForTimeout(100);
       expect((await read(page)).atEnd).toBe(true);
