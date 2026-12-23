@@ -84,9 +84,9 @@ const RELEASE_PLATFORMS = parse(
   readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8'),
 ).env.PLATFORMS.split(',');
 
-// v1.0.2's 12 busybox entries are arm64's: Alpine's aarch64 mirror still had busybox 1.37.0-r32
-// when x86_64 built r35. An entry that matched by id and package alone would let the same finding
-// through on amd64 too, or at any other version.
+// v1.0.2's 12 busybox entries were arm64's: Alpine's aarch64 mirror still had busybox 1.37.0-r32
+// when x86_64 built r35. An entry that matched by id and package alone would have let the same
+// finding through on amd64 too, or at any other version.
 test('an exception scoped to a platform and a version covers its finding there, and nowhere else', () => {
   const arm64 = onPlatform('grype-image', 'linux', 'arm64');
   const amd64 = onPlatform('grype-image', 'linux', 'amd64');
@@ -225,6 +225,33 @@ test('an expired exception is a problem, and so is one more than 90 days out', (
   // An expired entry no longer lets its finding through.
   const expired = exceptions([entry({ expires: '2026-01-01' })]).exceptions;
   assert.equal(evaluateImage(grype('grype-image'), expired).failing.length, 2);
+});
+
+test('an entry that matches nothing changes no verdict until it expires, and then fails every mode', () => {
+  const file = (name) => fileURLToPath(new URL(`./fixtures/${name}.json`, import.meta.url));
+  const deps = file('grype-deps-base');
+  const modes = [['exceptions'], ['image', file('grype-clean')], ['deps', deps, deps]];
+  // Its package is in no fixture, as an entry's is once the fix has landed.
+  const unmatched = entry({ package: 'no-such-package', expires: '2026-11-30' });
+  const verdict = (argv, entries, on) => {
+    const lines = [];
+    const code = main(argv, {
+      log: (line) => lines.push(String(line)),
+      env: {},
+      exceptionsText: entries.length ? yaml(entries) : 'exceptions: []\n',
+      on: parseDate(on),
+    });
+    return { code, out: lines.join('\n') };
+  };
+  for (const argv of modes) {
+    // The gate doesn't say an entry matches nothing: what it prints is the same as with no entry.
+    const none = verdict(argv, [], '2026-11-30');
+    assert.equal(none.code, 0, argv[0]);
+    assert.deepEqual(verdict(argv, [unmatched], '2026-11-30'), none, argv[0]);
+    const expired = verdict(argv, [unmatched], '2026-12-01');
+    assert.equal(expired.code, 1, argv[0]);
+    assert.match(expired.out, /entry 1 \(CVE-2026-1001\) expired on 2026-11-30/, argv[0]);
+  }
 });
 
 test('an exception needs exactly its five fields, a real id and date, and no twin', () => {
