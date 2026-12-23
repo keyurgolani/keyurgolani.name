@@ -1496,12 +1496,6 @@
 
 [data-variant='spatial-bento']
   :is(.sb-entries, .sb-episodes, .sb-ev, .sb-focus, .sb-rings, .sb-custom)
-  > li:first-child {
-  padding-block-start: 0;
-}
-
-[data-variant='spatial-bento']
-  :is(.sb-entries, .sb-episodes, .sb-ev, .sb-focus, .sb-rings, .sb-custom)
   > li:last-child {
   padding-block-end: 0;
 }
@@ -1810,6 +1804,9 @@
   padding-block: var(--space-xs);
 }
 
+[data-variant='spatial-bento']
+  :is(.sb-entries, .sb-episodes, .sb-ev, .sb-focus, .sb-rings, .sb-custom)
+  > li:first-child,
 [data-variant='spatial-bento'] .sb-spec > div:first-child {
   padding-block-start: 0;
 }
