@@ -437,6 +437,53 @@ test(
 );
 
 test(
+  "the wait for the frame's reload counts a read the reload cuts off as not yet (PR #297's CI run 51453790799, the F10 check above)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Read Race');
+    // Reads back to back while the frame reloads, so a read is on its way as the old
+    // document goes, as one was on CI's busy runner.
+    for (let round = 0; round < 10; round += 1) {
+      await markDocument(page);
+      await (
+        await grantFrame(page)
+      ).evaluate(() => {
+        setTimeout(() => location.reload(), 0);
+      });
+      await expect.poll(() => reloaded(page), { intervals: [0], timeout: 15_000 }).toBe(true);
+      await expect(stage(page)).toHaveAttribute('data-phase', 'ready');
+    }
+  },
+);
+
+test(
+  "the wait for the frame's reload still fails on a frame that never reloads, and on a read that fails for any other reason",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Read Guard');
+    await markDocument(page);
+    const outcome = await expect
+      .poll(() => reloaded(page), { timeout: 2_000 })
+      .toBe(true)
+      .then(
+        () => 'reloaded',
+        (error: Error) => error.message,
+      );
+    expect(outcome).toMatch(/2000ms/);
+    await (
+      await grantFrame(page)
+    ).evaluate(() => {
+      Object.defineProperty(window, 'kept', {
+        get: () => {
+          throw new Error('a read that no reload cut off');
+        },
+      });
+    });
+    await expect(reloaded(page)).rejects.toThrow('a read that no reload cut off');
+  },
+);
+
+test(
   "by keyboard a section is a stop too: it says its name, and Enter opens it in the drawer (the review's M11)",
   { annotation: [STUDIO] },
   async ({ page, app }) => {
