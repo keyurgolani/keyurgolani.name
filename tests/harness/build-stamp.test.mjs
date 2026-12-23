@@ -168,6 +168,34 @@ test('a change outside the inputs passes: docs, tests, build output, installs, c
   assert.equal(buildProblem(web, { env }), null);
 });
 
+test('apps/web/AGENTS.md, which `next dev` rewrites at its start, is no input: a dev server started mid-run leaves the build fresh', (t) => {
+  // `next dev` adds any managed block for AI agents that the file lacks (Next 16.5 added one),
+  // and tests/e2e/preview-dev.spec.ts starts `next dev` partway through the e2e run.
+  const { web, root, stamp } = builtWeb(t);
+  put(
+    web,
+    'AGENTS.md',
+    '<!-- BEGIN:nextjs-agent-rules -->\nrules\n<!-- END:nextjs-agent-rules -->\n',
+  );
+  stamp();
+  assert.ok(!Object.keys(stampOf(web).files).includes('apps/web/AGENTS.md'));
+  put(
+    web,
+    'AGENTS.md',
+    '<!-- BEGIN:nextjs-agent-rules -->\nrules\n<!-- END:nextjs-agent-rules -->\n\n' +
+      '<!-- BEGIN:nextjs-agent-upgrade -->\nupgrade\n<!-- END:nextjs-agent-upgrade -->\n',
+  );
+  assert.equal(buildProblem(web, { env }), null);
+  rmSync(path.join(web, 'AGENTS.md'));
+  assert.equal(buildProblem(web, { env }), null);
+  // That one file alone: an AGENTS.md anywhere else under the inputs still counts.
+  for (const file of ['apps/web/src/AGENTS.md', 'packages/kit/AGENTS.md']) {
+    put(root, file, 'notes\n');
+    assert.match(buildProblem(web, { env }) ?? '', new RegExp(`${file} \\(new\\)`), file);
+    rmSync(path.join(root, file));
+  }
+});
+
 test(
   'a fresh build of a dirty tree passes, and a later edit to an untracked input fails (A-H1, real git)',
   { skip: !hasGit },
@@ -323,6 +351,7 @@ test("this checkout's inputs read in well under the harness's second, and leave 
     'skipped dirs',
   );
   assert.ok(!files.some((file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)), 'test files');
+  assert.ok(!files.includes('apps/web/AGENTS.md'), 'the agent file `next dev` rewrites');
 });
 
 test(
@@ -349,6 +378,8 @@ test(
     const files = new Set(Object.keys(buildInputFiles(path.join(REPO_ROOT, 'apps', 'web'))));
     const known = [
       /^packages\/appearance\/test\//,
+      // `next dev` rewrites it (the AGENTS.md test above).
+      /^apps\/web\/AGENTS\.md$/,
       /(?:^|\/)src\/__tests__\//,
       /\.(?:test|spec)\.[cm]?[jt]sx?$/,
     ];
