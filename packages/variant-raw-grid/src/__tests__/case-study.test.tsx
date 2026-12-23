@@ -95,7 +95,7 @@ test('the sample case: the poster, the fact sheet, the bands in the parts’ ord
   // The stickers: the award in ink, then the write-up, each landing on its cell.
   assert.match(
     html,
-    /<li class="rg-sticker" data-tone="emphasis" data-ui-surface="inverse"><a href="#srecon-practitioner-award">/,
+    /<li class="rg-sticker" data-tone="emphasis"><a href="#srecon-practitioner-award"><span class="rg-sticker__line" data-ui-surface="inverse">/,
   );
   assert.match(html, /<article class="rg-cell rg-item" id="srecon-practitioner-award"/);
   // The fact sheet holds only what the work has, with no repeat of the poster's meta line.
