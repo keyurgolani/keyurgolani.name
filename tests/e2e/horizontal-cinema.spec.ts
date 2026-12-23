@@ -1364,6 +1364,134 @@ test(
   },
 );
 
+/** A jump the browser makes to something in a scene: a script's scroll into view, a focus, or a link. */
+type Jump =
+  { readonly into: ScrollLogicalPosition } | { readonly focus: true } | { readonly link: true };
+
+/**
+ * From rest at the strip's start, `jump` to `target`, then each frame read as it was painted (in a
+ * task after the frame's callbacks) for a second: the page's and the strip's places it went through,
+ * the scene at the stage's start at the end, whether the strip is in step with the page there, and
+ * whether `target` shows whole in the stage. `target` is a selector, or `scene 6` and a selector in
+ * it after that; a link goes to its id.
+ */
+async function jumpFromRest(page: Page, target: string, jump: Jump) {
+  await load(page);
+  await page.waitForTimeout(400);
+  return page.evaluate(
+    ([target, jump]) =>
+      new Promise<{
+        glides: number;
+        places: string[];
+        scene: number;
+        inStep: boolean;
+        shown: boolean;
+      }>((done) => {
+        const stage = document.querySelector<HTMLElement>('.hc-stage')!;
+        const shell = document.querySelector<HTMLElement>('.hc-shell')!;
+        const frame = document.querySelector<HTMLElement>('.hc-frame')!;
+        // A scene by its place, `scene 6`, and what's in it after that, or a selector.
+        const [, index, within] = /^scene (\d+) ?(.*)$/.exec(target) ?? [];
+        const scene =
+          index === undefined
+            ? undefined
+            : document.querySelectorAll<HTMLElement>('.hc-track .hc-scene')[Number(index)]!;
+        const element = scene
+          ? within
+            ? scene.querySelector<HTMLElement>(within)!
+            : scene
+          : document.querySelector<HTMLElement>(target)!;
+        const start =
+          shell.getBoundingClientRect().top +
+          scrollY -
+          (Number.parseFloat(getComputedStyle(frame).top) || 0);
+        const inset = Number.parseFloat(getComputedStyle(stage).scrollPaddingInlineStart) || 0;
+        const places: string[] = [];
+        // The pin's snap glides the page by a smooth scroll of the controller's: a cut never does.
+        let glides = 0;
+        const scrollTo = window.scrollTo;
+        window.scrollTo = ((options: ScrollToOptions) => {
+          if (options.behavior === 'smooth') glides++;
+          Reflect.apply(scrollTo, window, [options]);
+        }) as typeof window.scrollTo;
+        const until = performance.now() + 1000;
+        const look = () =>
+          setTimeout(() => {
+            const place = `${Math.round(scrollY - start)}/${Math.round(Math.abs(stage.scrollLeft))}`;
+            if (places.at(-1) !== place) places.push(place);
+            if (performance.now() < until) {
+              requestAnimationFrame(look);
+              return;
+            }
+            window.scrollTo = scrollTo;
+            const view = stage.getBoundingClientRect();
+            const scenes = [...document.querySelectorAll<HTMLElement>('.hc-track .hc-scene')];
+            const box = element.getBoundingClientRect();
+            done({
+              glides,
+              places,
+              scene: scenes.findIndex(
+                (one) => Math.abs(one.getBoundingClientRect().left - view.left - inset) <= 1,
+              ),
+              inStep: Math.abs(scrollY - start - Math.abs(stage.scrollLeft)) <= 1,
+              shown: box.left >= view.left - 1 && box.right <= view.right + 1,
+            });
+          }, 0);
+        look();
+        if ('into' in jump)
+          element.scrollIntoView({ block: 'nearest', inline: jump.into, behavior: 'instant' });
+        else if ('focus' in jump) element.focus();
+        else window.location.hash = `#${element.id}`;
+      }),
+    [target, jump] as const,
+  );
+}
+
+// A jump the browser makes to something in a scene lands on its scene at once, as the stage's own
+// snap lands it at rest, then holds still: the strip glides only with the page's scroll. The browser
+// moves the strip and the controller cuts the page to it, with no glide of the pin's snap after. With
+// the stage's snap off at rest as well, a scroll into view left the strip where the scroll put it, and
+// the pin's snap then glided it to its scene for half a second. Find in page reveals its match with
+// a scroll like these, and has no script of its own to test it by.
+const LABEL = 'a[href$="#project-entry"] .hc-timeline-figure__title';
+const jumps: readonly { name: string; target: string; jump: Jump; scene: number }[] = [
+  {
+    name: "a script's scroll into view (nearest) of a label in a later scene",
+    target: LABEL,
+    jump: { into: 'nearest' },
+    scene: 4,
+  },
+  {
+    name: "a script's scroll into view (centred) of a label in a later scene",
+    target: LABEL,
+    jump: { into: 'center' },
+    scene: 4,
+  },
+  {
+    name: 'a focus on a link in a later scene',
+    target: 'scene 6 a[href]',
+    jump: { focus: true },
+    scene: 6,
+  },
+  { name: 'a link to a later scene', target: 'scene 6', jump: { link: true }, scene: 6 },
+];
+for (const { name, target, jump, scene } of jumps) {
+  test(
+    `${name} lands on that scene at once, and holds there`,
+    { annotation, tag },
+    async ({ page }) => {
+      const landed = await jumpFromRest(page, target, jump);
+      expect(landed, JSON.stringify(landed.places)).toMatchObject({
+        glides: 0,
+        scene,
+        inStep: true,
+        shown: true,
+      });
+      await expectRestsOn(page, scene);
+    },
+  );
+}
+
 test.describe('reduced motion', () => {
   test(
     'the strip stays, and every step is a cut onto its scene',
