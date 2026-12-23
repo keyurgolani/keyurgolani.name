@@ -44,6 +44,7 @@ import {
   reportRecord,
   reproCommand,
 } from './lib/budgets.mjs';
+import { readClientManifest } from './lib/client-manifest.mjs';
 import {
   currentGate,
   REPO_ROOT,
@@ -251,10 +252,7 @@ export function staticChunks(id, web = WEB) {
   );
   let entryJSFiles;
   try {
-    // globalThis.__RSC_MANIFEST["…/page"] = {…};
-    const text = readFileSync(manifest, 'utf8');
-    const json = text.slice(text.indexOf('] = ') + 4).replace(/;\s*$/, '');
-    ({ entryJSFiles } = JSON.parse(json));
+    ({ entryJSFiles } = readClientManifest(readFileSync(manifest, 'utf8')) ?? {});
   } catch {
     return null;
   }

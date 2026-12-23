@@ -153,6 +153,38 @@ const manifest = (entry, entryFiles, ...modules) =>
     },
   )};\n`;
 
+/**
+ * The same manifest as Next 16.5 writes it: a script that builds the object
+ * from a table of its chunk paths and assigns it, rather than one JSON
+ * assignment.
+ */
+const asStringTable = (text) => {
+  const [, key, json] = /^globalThis\.__RSC_MANIFEST\[("(?:[^"\\]|\\.)*")\] = (\{.*\});\s*$/m.exec(
+    text,
+  );
+  const table = [];
+  const code = JSON.stringify(JSON.parse(json), (name, value) => {
+    if (typeof value !== 'string' || !/^\/?(_next\/)?static\/chunks\//.test(value)) return value;
+    if (!table.includes(value)) table.push(value);
+    return `@@${table.indexOf(value)}@@`;
+  }).replace(/"@@(\d+)@@"/g, 's[$1]');
+  const p0 = '/_next/static/chunks/';
+  const p2 = 'static/chunks/';
+  const cell = (chunk) =>
+    chunk.startsWith(p0)
+      ? `p0+${JSON.stringify(chunk.slice(p0.length))}`
+      : `p2+${JSON.stringify(chunk.slice(p2.length))}`;
+  return [
+    '(() => {',
+    `const p0 = ${JSON.stringify(p0)}, p2 = ${JSON.stringify(p2)};`,
+    `const s = [${table.map(cell).join(',')}];`,
+    `const m = ${code};`,
+    `(globalThis.__RSC_MANIFEST ??= {})[${key}] = m;`,
+    '})();',
+    '',
+  ].join('\n');
+};
+
 /** Turbopack's on-demand load of `chunks`, as a browser chunk holds it. */
 const loads = (...chunks) =>
   `e.v(t=>Promise.all(${JSON.stringify(chunks)}.map(t=>e.l(t))).then(()=>t(1)))`;
@@ -285,6 +317,47 @@ test('a chunk with the post-pass that the local frame shares with any other page
     unreadable ?? '',
     /static\/chunks\/pass\.js holds sanitize-html's code \(recursiveEscape\), and server\/app\/\(studio\)\/studio\/page has a client reference manifest the check can't read/,
   );
+});
+
+test("Next 16.5's client reference manifests, scripts with a table of chunk paths, read as 16.4's JSON ones do", (t) => {
+  const tabled = (files) =>
+    Object.fromEntries(
+      Object.entries(files).map(([file, text]) => [
+        file,
+        file.endsWith('_client-reference-manifest.js') ? asStringTable(text) : text,
+      ]),
+    );
+  assert.equal(checkMarkdownPass(nextTree(t, tabled(LOCAL))), null);
+  // Read, not passed over: one that reaches the post-pass beside the local frame still fails, by name.
+  const shared = checkMarkdownPass(
+    nextTree(
+      t,
+      tabled({
+        ...LOCAL,
+        'server/app/(site)/page_client-reference-manifest.js': manifest('(site)/page', [
+          'static/chunks/app.js',
+          'static/chunks/pass.js',
+        ]),
+      }),
+    ),
+  );
+  assert.match(
+    shared ?? '',
+    /static\/chunks\/pass\.js holds sanitize-html's code \(recursiveEscape\), and server\/app\/\(site\)\/page reaches it beside server\/app\/\(preview\)\/preview\/local\/page/,
+  );
+  // One that doesn't run, or assigns no manifest, still can't be read.
+  for (const text of ['(() => { throw new Error("no") })();', '(() => {})();']) {
+    const unreadable = checkMarkdownPass(
+      nextTree(t, {
+        ...tabled(LOCAL),
+        'server/app/(studio)/studio/page_client-reference-manifest.js': text,
+      }),
+    );
+    assert.match(
+      unreadable ?? '',
+      /server\/app\/\(studio\)\/studio\/page has a client reference manifest the check can't read/,
+    );
+  }
 });
 
 test("the local frame's post-pass counts toward its route budget in runtime-budgets.json, and a build over either ceiling, or with no row, fails (#9)", (t) => {
