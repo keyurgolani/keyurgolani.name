@@ -6,6 +6,7 @@ settings:
 
 overrides:
   source-map-js: 1.2.2
+  dom-serializer>entities: 8.1.0
 
 pnpmfileChecksum: sha256-UBY1qYSRRfpCa8TuUEbQO4q+nwpGPfH8Bj5mzdvToks=
 
