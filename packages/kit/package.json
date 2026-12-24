@@ -42,7 +42,7 @@
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",
     "clsx": "^2.1.1",
-    "marked": "^15.0.6",
+    "marked": "^18.4.2",
     "sanitize-html": "2.19.0",
     "three": "^0.170.0"
   },
