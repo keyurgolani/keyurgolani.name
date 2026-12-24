@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>White text in a clear scroller over a fixed glow, known-bad</title>
+    <!--
+      contrast-glow.html's glow with its text in a box that scrolls on its
+      own and has no background: the glow shows through it, so the text is
+      about 1.16:1.
+    -->
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 Arial,
+          'Liberation Sans',
+          Helvetica,
+          sans-serif;
+        background: #000;
+        color: #fff;
+      }
+      .glow {
+        position: fixed;
+        inset: 0;
+        background: linear-gradient(#eee, #eee);
+      }
+      main {
+        position: relative;
+        height: 60vh;
+        overflow-y: auto;
+        padding: 1rem;
+      }
+      .tall {
+        height: 200vh;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="glow"></div>
+    <main tabindex="0" aria-label="Notes">
+      <h1>A glow</h1>
+      <p>White text in a scroller over the glow.</p>
+      <div class="tall"></div>
+    </main>
+  </body>
+</html>
