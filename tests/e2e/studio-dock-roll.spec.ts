@@ -194,6 +194,11 @@ test(
     await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 1}`);
     expect((await appearance(page)).designLanguage).toBe('ant-inspired');
     await lock(page, 'Style').click();
+    // Roll may draw the survivor itself, which the dock already shows, and that save rightly
+    // leaves the retired id. So this Roll takes the first option of every list.
+    await page.evaluate(() => {
+      Math.random = () => 0;
+    });
     await roll(page).click();
     await expect(saveState(page)).toContainText(`Draft saved, version ${draft.version + 2}`);
     expect((await appearance(page)).designLanguage).not.toBe('ant-inspired');
