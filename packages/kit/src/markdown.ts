@@ -71,6 +71,13 @@ markdown.use({
     },
     emStrong,
     del,
+    // marked takes the angle brackets off a destination with an expression
+    // that stops at U+2028 and U+2029, so one that holds either would link to
+    // an address with the brackets in it. It's no definition instead.
+    def(src) {
+      const token = Tokenizer.prototype.def.call(this, src);
+      return token?.href.startsWith('<') && /[\u2028\u2029]/.test(token.href) ? undefined : token;
+    },
   },
 });
 
@@ -260,8 +267,12 @@ function inlines(tokens: readonly Token[], inLink: boolean): string {
   return html;
 }
 
+/**
+ * A text's own source: marked decodes the numeric character references in a
+ * text token's text, and a reference renders as its author wrote it.
+ */
 function textOf(token: Tokens.Text, inLink: boolean): string {
-  return token.tokens ? inlines(token.tokens, inLink) : escapeText(token.text);
+  return token.tokens ? inlines(token.tokens, inLink) : escapeText(token.raw);
 }
 
 /** Tokens' text alone, escaped: an image's alt text, or a token the allowlist has no place for. */
@@ -272,6 +283,7 @@ function plainText(tokens: readonly Token[]): string {
     else if (token.type === 'codespan' || token.type === 'code') {
       text += escapeHtml(token.text as string);
     } else if ('tokens' in token && Array.isArray(token.tokens)) text += plainText(token.tokens);
+    else if (token.type === 'text') text += escapeText(token.raw);
     else if ('text' in token && typeof token.text === 'string') text += escapeText(token.text);
   }
   return text;
