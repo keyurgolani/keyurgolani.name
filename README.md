@@ -1,57 +1,39 @@
 # Portfolio Platform
 
-An open-source, self-hostable portfolio platform with pluggable variants.
+Describe yourself in one YAML file, choose a layout in another, and get a complete portfolio site you host yourself. You can switch between 15 layouts without changing your content.
 
-You write two documents. `portfolio.yml` says who you are and what you've done, and `site.yml` says how the site presents it: the variant, color scheme, typography, display mode, motion, and which sections show. The platform validates them as a pair and renders the portfolio through the site's variant, a composition package that decides how the sections are arranged, navigated, and revealed; color, type, and display modes belong to the appearance system (#19). Changing `site.yml` changes the presentation without touching content, and editing `portfolio.yml` changes content without touching code. Deployment settings and secrets stay in the environment.
-
-```
-portfolio.yml + site.yml ── @portfolio/schema ── apps/web ── a variant package ── browser
-                             (validate)           (host)       (compose)
-```
-
-Designed for engineers, makers, photographers, writers, musicians, designers, consultants, and academics who want to own their portfolio without learning a templating engine. The content model doesn't assume a profession, and a profession package can add its own fields and sections.
-
-**In use:** [keyurgolani.name](https://keyurgolani.name), the maintainer's own portfolio. It isn't a demo deployment.
-
-**Live demo:** the demo deployment (self-hosted, see [docs](docs/deployment.md#demo)).
+**Status:** released (v1.1). It runs my own site, [keyurgolani.name](https://keyurgolani.name). [Try the demo](https://demo.keyurgolani.name) · [See every layout](SHOWCASE.md)
 
 <p align="center">
-  <img src="docs/screenshots/01-editorial-evidence-home-1440-light.png" alt="Editorial Evidence composition" width="49%" />
-  <img src="docs/screenshots/05-kinetic-cosmos-home-1440-light.png" alt="Kinetic Cosmos composition" width="49%" />
+  <img src="docs/screenshots/01-editorial-evidence-home-1440-light.png" alt="Editorial Evidence layout" width="49%" />
+  <img src="docs/screenshots/05-kinetic-cosmos-home-1440-light.png" alt="Kinetic Cosmos layout" width="49%" />
 </p>
 
-<p align="center"><em>The same <code>portfolio.yml</code> rendered through two of the fifteen compositions, Editorial Evidence and Kinetic Cosmos.</em><br/>
-<strong><a href="SHOWCASE.md">See the full visual showcase »</a></strong></p>
+I designed and built this project, directing AI agents to deliver my design.
 
 ## Quick start
 
+You need Node.js 22 or later and pnpm 10.33 or later.
+
 ```sh
+git clone https://github.com/keyurgolani/keyurgolani.name.git
+cd keyurgolani.name
 pnpm install
 pnpm dev
 ```
 
-Visit `http://127.0.0.1:3000`. With neither document in `config/` yet, it renders the bundled examples. Copy `portfolio.example.yml` to `config/portfolio.yml` and `site.example.yml` to `config/site.yml`, and edit them; the page picks up each save.
+Open http://127.0.0.1:3000 to see the example site. To make it yours, copy `portfolio.example.yml` to `config/portfolio.yml` and `site.example.yml` to `config/site.yml`, then edit them.
 
-To run in Docker (production), with both documents in `config/` and `PORTFOLIO_ORIGIN` set in `.env`:
-
-```sh
-docker compose up --build
-```
-
-That runs the `read-only` profile, which serves `config/` as it is. Under the `owner` profile (`deploy/compose.owner.yml`), the first start imports the mounted files, and from then on they're import input: an edit goes live only through `portfolio-store import` or a Studio publish ([docs/deployment.md](docs/deployment.md#the-revision-store)).
-
-To run the published image instead, with nothing to build, start from [`selfhost/`](selfhost/): [docs/self-hosting.md](docs/self-hosting.md) takes you from your own `portfolio.yml` and `site.yml` to `docker compose up -d` behind a reverse proxy.
-
-See [docs/getting-started.md](docs/getting-started.md) for the full walkthrough.
+To run the published Docker image instead, follow [Self-hosting](docs/self-hosting.md).
 
 ## What's in the box
 
-- **28 section kinds**: hero, lede, experience, projects, skills, GitHub, gallery, discography, episodes, testimonials, publications, talks, awards, and more. See [docs/features.md](docs/features.md).
+- **14 section kinds**, including works, evidence, chronology, practice and contact. See [docs/features.md](docs/features.md).
 - **Content extensions**: namespaced fields and section kinds from a profession package, checked when the build registers it and kept out of visitors' view when it doesn't.
 - **Variants as compositions**: each is a package, installed as a dependency and registered at build time. A variant arranges the content through the kit's shared section renderers or its own; when the site's variant isn't installed, the fallback composition renders in its place and the owner gets a warning. Building one: [docs/variants.md](docs/variants.md).
-- **Appearance in the site document**: the variant, and the design language, color scheme, typography, and display mode that #19 (appearance axes) resolves. Every page renders in them from the server, and visitors change the `selectable` ones in the Appearance control.
+- **Appearance in the site document**: the variant, and the design language, color scheme, typography, and display mode. Every page renders in them from the server, and visitors change the `selectable` ones in the Appearance control.
 - **Validation that says where**: every problem in either document comes with its code, file, line and column, and fix, from `pnpm config:validate` or the server at startup. A missing, doubled, or unreadable document is about the file, so its record has no line or column.
-- **GitHub sections** link the profile; repository data reaches variants through the render input with #10. Public pages never send a token.
+- **GitHub sections** link the profile. Public pages never send a token.
 - **Feed, structured data, canonical links, and a generated share image**, each rendered per request from the live revision on the deployment's one origin.
 - **Drift gates** keep the schema, kit catalog, and skill references in sync (`pnpm check:skills`).
 - **AI-assisted authoring and variant development** via two skills under [skills/](skills/).
