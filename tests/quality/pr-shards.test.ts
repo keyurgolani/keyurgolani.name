@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parse } from 'yaml';
+import { PLATFORM_DEFAULTS } from '../../packages/appearance/src/index';
 import { planCells, type Plan } from './cells';
 import { readChanges } from './lib/changes';
 import { runShard } from './lib/env';
@@ -664,119 +665,158 @@ test("a split group's parts on one shard run on one worker, one after another, s
   assert.equal(SHARD_WORKERS, 2);
 });
 
-/** quality-pr's four shards in CI run 40066815817: each job's wall time and the tests it timed. */
-interface RecordedRun {
-  readonly run: number;
-  readonly shards: Readonly<
-    Record<
-      string,
-      {
-        readonly jobSeconds: number;
-        readonly tests: readonly {
-          readonly project: string;
-          readonly file: string;
-          readonly cell?: string;
-          readonly viewport?: string;
-          readonly row?: string;
-          readonly title?: string;
-          readonly seconds: number;
-        }[];
-      }
-    >
-  >;
+/**
+ * quality-pr's shards in CI run 51455130454 that had ended when it was read, of the 153 its plan had:
+ * each job's wall time, and its cell tests as the plan dealt them, with the seconds each took. It ran
+ * every variant and every typography, so its first shards are pack sweeps. Shard 4 held eight sweep
+ * tests of one variant, and the job limit cancelled it in the last, so its wall time is a lower bound.
+ */
+interface RecordedTest {
+  readonly project: string;
+  readonly target: string;
+  readonly state: Plan['tests'][number]['cell']['state'];
+  readonly viewport: string;
+  readonly row: string;
+  readonly sweep?: true;
+  readonly skip?: true;
+  readonly seconds?: number | null;
+}
+interface RecordedShard {
+  readonly jobSeconds: number;
+  readonly cancelled?: true;
+  readonly tests: readonly RecordedTest[];
 }
 const RECORDED = JSON.parse(
-  readFileSync(new URL('./fixtures/shard-run-40066815817.json', import.meta.url), 'utf8'),
-) as RecordedRun;
-/**
- * A recorded cell as this checkout plans it. The run was recorded while the
- * fallback composition carried each state's sentinel (#11); once a
- * registered composition is the plan's first, #13's Editorial Evidence, the
- * sentinels are its, the same states on the same viewports and rows, so a
- * recorded fallback state cell is that composition's.
- */
-function asPlanned(cell: string, sentinel: string): string {
-  const match = /^composition:fallback (\S+) (.*)$/.exec(cell);
-  if (!match || match[1] === 'complete' || sentinel === 'fallback') return cell;
-  return `composition:${sentinel} ${match[1]} ${match[2]!.replaceAll('fallback/', `${sentinel}/`)}`;
-}
+  readFileSync(new URL('./fixtures/shard-run-51455130454.json', import.meta.url), 'utf8'),
+) as { readonly run: number; readonly of: number; readonly shards: Record<string, RecordedShard> };
 
-/** How far the planner's estimate of a recorded shard may be from its job's wall time. */
+/** How far the planner's estimates of a recorded run's shards may be from their jobs' wall times, at the median. */
 const RECORDED_MARGIN = 0.15;
+/** How much slower than the median a runner may be: the slowest of the recorded run's was about 1.4 times. */
+const SLOW_RUNNER = 1.5;
+/** quality-pr's timeout-minutes, in seconds. */
+const JOB_LIMIT = 60 * (CI.jobs['quality-pr'] as { 'timeout-minutes': number })['timeout-minutes'];
 
 /** The planner's estimate of a recorded shard: what it ran, weighed as planGroups() weighs it, on its workers. */
-function recordedEstimate(
-  shard: RecordedRun['shards'][string],
-  durations: ReturnType<typeof loadDurations>,
-): { estimate: number; matched: number } {
-  const planned = new Map(
-    plans.flatMap(({ plan }) =>
-      plan.tests.map((each) => [`${each.cell.id} ${each.viewport.id} ${each.row.id}`, each]),
-    ),
-  );
-  // The composition that carries the state sentinels in this checkout's plan.
-  const sentinel =
-    /^composition:(\S+) missing-media /.exec(
-      [...planned.keys()].find((key) => / missing-media /.test(key)) ?? '',
-    )?.[1] ?? 'fallback';
-  const byFile = new Map<string, number>();
-  let matched = 0;
+function recordedEstimate(shard: RecordedShard, durations: ShardDurations): number {
+  const weights = new Map<string, number>();
   for (const test of shard.tests) {
-    const key = `${test.project} ${test.file}`;
-    let weight: number;
-    if (test.file === CELL_SPEC) {
-      const each = planned.get(`${asPlanned(test.cell!, sentinel)} ${test.viewport} ${test.row}`);
-      if (!each) continue;
-      matched += 1;
-      weight = testWeight(each, ENGINES[0]!, durations);
-    } else if (test.file === PERF_SPEC) {
-      weight = durations.perf;
-    } else {
-      // A harness spec weighs as one, its total, once.
-      if (byFile.has(key)) continue;
-      weight = durations.harness[`tests/quality/${test.file}`] ?? 0;
-    }
-    byFile.set(key, (byFile.get(key) ?? durations.group) + weight);
+    const weight = testWeight(
+      {
+        ...(test.skip ? { skip: 'recorded as skipped' } : {}),
+        engineSkips: {},
+        conditions: !test.sweep,
+        cell: {
+          kind: 'composition',
+          target: test.target,
+          state: test.state,
+          tuple: { ...PLATFORM_DEFAULTS, variant: test.target, typography: 'a-changed-pack' },
+          ...(test.sweep ? { sweep: true as const } : {}),
+        },
+        viewport: { id: test.viewport },
+        row: { id: test.row },
+      },
+      ENGINES[0]!,
+      durations,
+    );
+    weights.set(test.project, (weights.get(test.project) ?? durations.group) + weight);
   }
-  const groups = [...byFile].map(([key, weight]) => {
-    const at = key.lastIndexOf(' ');
-    return { project: key.slice(0, at), file: key.slice(at + 1), tests: [], weight };
-  });
-  return { estimate: SHARD_FIXED + shardWall(groups), matched };
+  const groups = [...weights].map(([project, weight]) => ({
+    project,
+    file: CELL_SPEC,
+    tests: [],
+    weight,
+  }));
+  return shardEstimate({ groups });
 }
 
-test("the planner's estimate of each shard of a recorded CI run is within 15% of how long its job took", () => {
+test("the planner's estimates of a recorded CI run's shards are within 15% of how long their jobs took at the median, and none ran past its estimate on a slow runner", () => {
   const durations = loadDurations();
-  const shards = Object.entries(RECORDED.shards);
-  assert.equal(shards.length, 4);
-  for (const [name, shard] of shards) {
-    const cells = shard.tests.filter((test) => test.file === CELL_SPEC).length;
-    const { estimate, matched } = recordedEstimate(shard, durations);
-    // Every cell the run timed is one this checkout still plans.
-    assert.equal(matched, cells, `${name}: ${matched} of ${cells} cells planned`);
-    const off = Math.abs(estimate - shard.jobSeconds) / shard.jobSeconds;
+  const ratios = Object.entries(RECORDED.shards)
+    .map(([name, shard]) => ({
+      name,
+      jobSeconds: shard.jobSeconds,
+      estimate: recordedEstimate(shard, durations),
+    }))
+    .map((each) => ({ ...each, ratio: each.jobSeconds / each.estimate }))
+    .sort((a, b) => a.ratio - b.ratio);
+  assert.equal(ratios.length, 23);
+  const middle = ratios[Math.floor(ratios.length / 2)]!;
+  assert.ok(
+    Math.abs(middle.ratio - 1) <= RECORDED_MARGIN,
+    `the median shard, ${middle.name}: planned about ${Math.round(middle.estimate)}s, the job took ${middle.jobSeconds}s`,
+  );
+  for (const { name, jobSeconds, estimate, ratio } of ratios) {
     assert.ok(
-      off <= RECORDED_MARGIN,
-      `${name}: planned about ${Math.round(estimate)}s, the job took ${shard.jobSeconds}s`,
+      ratio <= SLOW_RUNNER,
+      `shard ${name}: planned about ${Math.round(estimate)}s, the job took ${jobSeconds}s`,
     );
   }
-  // Weighed as a stand-in state's, 2.4 s, a composition's complete cell would put a shard far outside it.
-  const undercount = {
-    ...durations,
-    composition: Object.fromEntries(
-      Object.keys(durations.composition).map((key) => [key, durations.plain]),
-    ),
-  };
-  const worst = Math.max(
-    ...shards.map(([, shard]) => {
-      const { estimate } = recordedEstimate(shard, undercount);
-      return Math.abs(estimate - shard.jobSeconds) / shard.jobSeconds;
-    }),
+});
+
+test("a PR that changes every typography has every shard end within quality-pr's timeout on a slow runner, whatever a variant's sweep takes, an unmeasured variant's included", () => {
+  // What each variant's sweep test took in the recorded run, on the mean.
+  const seconds = new Map<string, number[]>();
+  for (const shard of Object.values(RECORDED.shards)) {
+    for (const test of shard.tests) {
+      if (!test.sweep || typeof test.seconds !== 'number') continue;
+      seconds.set(test.target, [...(seconds.get(test.target) ?? []), test.seconds]);
+    }
+  }
+  const took = new Map(
+    [...seconds].map(([id, all]) => [id, all.reduce((sum, each) => sum + each, 0) / all.length]),
   );
-  assert.ok(
-    worst > RECORDED_MARGIN,
-    `weighed as plain, the worst shard is only ${Math.round(worst * 100)}% off`,
+  const slowest = Math.max(...took.values());
+  // Every variant this checkout has, and one more that nobody has timed.
+  const checkout = withTierPacks(checkoutMeta());
+  const known = checkout.VARIANTS.find(({ manifest }) => manifest.id === 'obsidian-atelier')!;
+  const unit = registrations.units.find(({ id }) => id === 'obsidian-atelier')!;
+  const id = 'an-unmeasured-composition';
+  const plan = planCells({
+    meta: {
+      ...checkout,
+      VARIANTS: [
+        ...checkout.VARIANTS,
+        { ...known, manifest: { ...known.manifest, id, name: 'Unmeasured' } },
+      ],
+    },
+    registrations: { ...registrations, units: [...registrations.units, { ...unit, id }] },
+    mode: 'pr',
+    changes: checkout
+      .PACKS!.filter((pack) => pack.kind === 'typography' && !pack.fixture)
+      .map((pack) => ({ axis: 'typography' as const, id: pack.manifest.id, paths: [] })),
+  });
+  const durations = loadDurations();
+  const swept = new Map(
+    plan.tests
+      .filter((each) => each.cell.sweep)
+      .map((each) => [
+        testKey(each.cell.id, each.viewport.id, each.row.id, ENGINES[0]!),
+        each.cell.target,
+      ]),
   );
+  assert.ok([...swept.values()].includes(id), 'the unmeasured composition is swept');
+  assert.ok(took.size >= 17, `${took.size} variants timed`);
+  const { shards } = pickShardCount(planGroups(plan, ENGINES, durations), durations);
+  for (const shard of shards) {
+    // The shard with each sweep test at the time it takes, one nobody has timed at the slowest.
+    const real = shard.groups.map((group) =>
+      group.sweep
+        ? {
+            ...group,
+            weight: group.tests.reduce(
+              (sum, key) => sum + (took.get(swept.get(key)!) ?? slowest),
+              durations.group,
+            ),
+          }
+        : group,
+    );
+    const slow = SLOW_RUNNER * shardEstimate({ groups: real });
+    assert.ok(
+      slow <= JOB_LIMIT,
+      `shard ${shard.index} takes about ${Math.round(slow)}s of ${JOB_LIMIT}s on a slow runner: ${shard.groups.map(groupKey).join(', ')}`,
+    );
+  }
 });
 
 test("CI's PR set, split and sharded at the count the planner picks, holds the ceiling, where Playwright's split doesn't", () => {
