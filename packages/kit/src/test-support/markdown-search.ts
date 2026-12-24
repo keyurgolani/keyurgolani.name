@@ -9,7 +9,8 @@
 // builds: a field it then finds costs what the limit was there to stop.
 //
 // Stage one times every structure with every filler at the length limit, all
-// the openers at once, and none for the fillers that open marks themselves;
+// the openers at once, and none for the fillers that open marks themselves,
+// and emphasis and strikethrough alone where one closer waits at the end;
 // stage two tries every opener set on the slowest pairs. Stage three builds
 // shorter fields, which hold fewer marks but more of which fit a document,
 // from the shortest that holds the fewest marks up. Inline, where block
@@ -88,6 +89,7 @@ function backtickRuns(marks: number): string {
 const OPENERS: Record<string, (marks: number) => string> = {
   none: () => '',
   emphasis: (marks) => '*a '.repeat(marks),
+  strikethrough: (marks) => '~a '.repeat(marks),
   'word marks': (marks) => `${'a!'.repeat(marks)} `,
   'backtick runs': backtickRuns,
   angles: () => `${'<?'.repeat(fit(MARKDOWN_MAX_ANGLE_BRACKETS))} `,
@@ -164,6 +166,9 @@ const LINES = MARKDOWN_MAX_LIST_ITEM_LINES;
 
 const PLAIN = 'quotes 0, lists 0, item lines 0';
 const FENCE = 'a fence';
+/** marked looks for a closer only while one is still ahead, so these keep every opener looking to the end. */
+const LATE_CLOSERS = 'one closer of each mark at the end';
+const CLOSED_OPENERS = ['emphasis', 'strikethrough'];
 
 /** The corners of stream D's grid of quotes, lists, and item lines, and the families the review added. */
 function structures(): Record<string, Structure> {
@@ -204,6 +209,7 @@ function structures(): Record<string, Structure> {
     mid: '\n',
     tail: '',
   };
+  out[LATE_CLOSERS] = { head: '', mid: '\n', tail: ' a* a~' };
   out[FENCE] = { head: '```\n', mid: '\n', tail: '\n```' };
   return out;
 }
@@ -316,6 +322,11 @@ export function searchMarkdown(): { fields: SearchedField[]; unfit: string[] } {
     for (const fillerName of Object.keys(FILLERS)) {
       add(structureName, 'all', fillerName);
       if (OPENING_FILLERS.includes(fillerName)) add(structureName, 'none', fillerName);
+    }
+  }
+  for (const openersName of CLOSED_OPENERS) {
+    for (const fillerName of Object.keys(FILLERS)) {
+      add(LATE_CLOSERS, openersName, fillerName, true);
     }
   }
   const worst = (field: SearchedField) => Math.max(field.block, field.inline);

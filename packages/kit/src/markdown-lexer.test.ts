@@ -70,6 +70,8 @@ const SAMPLES = [
   'a|b\n-|-\nc|d\n\n[x]: https://a.test "t"\n\n[x] and [y][x]',
   'Title\n===\n\n<div>\n*a*\n</div>\n\n- [ ] task\n- [x] done',
   'a\r\n> b\r\nc\r\n',
+  // An inline tag that stops marked reading references, left open in one block.
+  'a <pre> b\n\nc &#38; d',
   ...generated(600),
 ];
 
