@@ -4,7 +4,7 @@ import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
 import { inPlaceEditor, openDockStudio, openSection, pickInFrame } from '../harness/studio-dock';
-import { grantFrame, stage } from '../harness/studio-preview';
+import { grantFrame, markDocument, reloaded, stage } from '../harness/studio-preview';
 
 // Click to edit over a page that copies its own marked words at runtime (Studio v1.1, §5.4.2):
 // Pull Request's split view copies each diff's cells into a split table, and every marked word
@@ -170,15 +170,6 @@ test(
     await release();
   },
 );
-
-/** Marks the frame's document, so a test knows when a reload replaced it. */
-const markDocument = async (page: Page) =>
-  (await grantFrame(page)).evaluate(() => {
-    (window as unknown as { kept?: boolean }).kept = true;
-  });
-/** Whether the frame shows a new document since markDocument. */
-const reloaded = async (page: Page) =>
-  (await grantFrame(page)).evaluate(() => !(window as unknown as { kept?: boolean }).kept);
 
 test(
   "Studio's lookups count no copy: Done by keyboard on the second file's title, with the split tables' copies between the files, brings focus back to that title once the frame reloads",

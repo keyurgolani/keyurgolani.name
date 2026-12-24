@@ -15,7 +15,7 @@ import {
   status,
   workingPortfolio,
 } from '../harness/studio-dock';
-import { grantFrame, stage } from '../harness/studio-preview';
+import { grantFrame, markDocument, reloaded, stage } from '../harness/studio-preview';
 import { axeFor } from '../quality/lib/axe';
 
 // Click to edit in Content (Studio v1.1, §5.4.2): a click on a marked piece of the preview opens
@@ -359,15 +359,6 @@ test(
       .toBe(true);
   },
 );
-
-/** Marks the frame's document, so a test knows when a reload replaced it. */
-const markDocument = async (page: Page) =>
-  (await grantFrame(page)).evaluate(() => {
-    (window as unknown as { kept?: boolean }).kept = true;
-  });
-/** Whether the frame shows a new document since markDocument. */
-const reloaded = async (page: Page) =>
-  (await grantFrame(page)).evaluate(() => !(window as unknown as { kept?: boolean }).kept);
 
 test(
   "by keyboard, Done on a later copy of a field brings focus back to that copy once the frame reloads (the fix-pass check's N1, F2)",
