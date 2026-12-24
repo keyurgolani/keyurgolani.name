@@ -136,7 +136,7 @@ export function releaseSlices(
   });
 }
 /**
- * A full shard job's fixed part, in seconds: quality-pr's (SHARD_FIXED, 95 s)
+ * A full shard job's fixed part, in seconds: quality-pr's as first measured (95 s)
  * plus the reference variant's worktree, installed from its tarball and
  * built with the quality flags, about the 328 s CI's external-variant job
  * takes (run 40081904981).
@@ -235,7 +235,7 @@ export const RELEASE_CEILING = fitReleaseCeiling(RELEASE_PACE);
  * The slowest a nightly shard may be estimated at, in seconds, its fixed part included: the night's
  * 120 minutes over TIMEOUT_MARGIN at the release's measured pace, as RELEASE_CEILING is fitted to
  * rc-quality's (row 151). A night is sized by the release's weights (releaseDurations()), the same
- * tests in the same image as a release shard; the PR's weights, which sized it before, run about
+ * tests in the same image as a release shard; the PR's weights then, which sized it before, ran about
  * 4.5 times light for the full plan, so every night from 11-04 ran past its 90 minutes.
  */
 export const NIGHTLY_CEILING = fitReleaseCeiling(RELEASE_PACE, NIGHTLY_TIMEOUT_MINUTES);
@@ -264,9 +264,12 @@ export const releaseTimeoutMinutes = () => RELEASE_TIMEOUT_MINUTES;
  */
 export function releaseDurations(durations: ShardDurations = loadDurations()): ShardDurations {
   const release = durations.release;
-  if (!release) return durations;
+  // The PR's own measured cells never weigh a release test: a key the release's `targets` leave
+  // out takes the release's p90s.
+  if (!release) return { ...durations, cells: undefined };
   return {
     ...durations,
+    cells: undefined,
     conditions: { ...durations.conditions, ...release.conditions },
     pack: { ...durations.pack, ...release.pack },
     perf: release.perf,

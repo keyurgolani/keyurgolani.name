@@ -28,16 +28,18 @@
 // sweep group (lib/sweep.ts) is one cell group whose cells are its changed
 // packs, so it splits by pack, each pack's rows kept together.
 //
-// The weights: a skipped test none; a cell test that runs the default row's
-// reload conditions (cells.ts) its viewport and row's mean, from `pack` when
-// the cell's tuple names a pack other than the platform default on any axis
-// (a tier sentinel, or since #20 a change-directed cell on any pack axis),
-// else from `conditions`; any other cell test `plain`; a perf test `perf`;
-// a harness spec its own total; a swept cell's test (lib/sweep.ts) its
-// row's `sweep` weight, whatever else it is. They were measured from the list reporter's
-// durations in quality-pr job logs (`gh api .../actions/jobs/<id>/logs`),
-// each the mean of its tests: `pack` from the tier sentinels' nine cells in
-// three runs (#20), the rest from #84's and #89's.
+// The weights are seconds a test took in CI, on the mean, each composition's
+// and surface's own: a cell test's from `cells`, a swept cell's test
+// (lib/sweep.ts) from `sweep`, a skipped test `skipped`, a perf test `perf`,
+// and a harness spec its own total. Compositions differ up to ten times in a
+// sweep test, and one weight for them all put eight of the slowest on one
+// worker, past the job limit (run 51455130454, shard 4). A composition nobody
+// has timed takes the heaviest measured weight for the same test, not a middle
+// one, since a shard that runs past the limit fails and one that ends early
+// costs nothing. A test `cells` has nothing for at all takes the weights by
+// row alone, `pack`, `conditions`, `composition` or `plain`. They were
+// measured from the list reporter's durations in job logs
+// (`gh api .../actions/jobs/<id>/logs`); shard-durations.json names the runs.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -58,19 +60,27 @@ export const PERF_SPEC = 'perf.spec.ts';
 export const harnessProject = (engine: string) => `${engine} harness`;
 export const serverProject = (engine: string, id: string) => `${engine} ${id}`;
 
-/** The slowest a shard may take, in seconds, its fixed part included. */
-export const SHARD_CEILING = 300;
-/** A shard job's fixed part: container, checkout, install, the quality host's build, and Playwright's start, about 95 s on #84 and #89. */
-export const SHARD_FIXED = 95;
+/**
+ * The slowest a shard may be estimated at, in seconds, its fixed part
+ * included: half of quality-pr's 30-minute timeout (ci.yml), so a shard at the
+ * ceiling still ends within it on a runner twice as slow as the median. The
+ * slowest seen took about 1.5 times what the same tests took elsewhere (run
+ * 51455130454). It was 300 while the weights were too light: that run's shards,
+ * planned within 300 s, took 7 to 26 minutes.
+ */
+export const SHARD_CEILING = 900;
+/** A shard job's fixed part: container, checkout, install, the quality host's build, and Playwright's start, 120 to 130 s at the median of runs 51434682493 and 51455130454. */
+export const SHARD_FIXED = 125;
 /** Playwright's workers in one shard (playwright.config.ts). */
 export const SHARD_WORKERS = 2;
 /**
  * The most shards quality-pr-plan hands out, whatever the plan: needing more
  * fails, naming the heaviest group. A push that changes every first-party
- * variant at once, beside the pack sweep, is what comes near it, at about
- * 126: [37] keeps every changed pack against every variant and every changed
- * variant against every stable language, so neither is cut to fit. The
- * matrix holds 256 jobs, and PR_QUALITY_PARALLEL still runs 10 at a time.
+ * variant at once, beside the pack sweep, is what comes near it, at 116 with
+ * 17 variants and every typography: [37] keeps every changed pack against
+ * every variant and every changed variant against every stable language, so
+ * neither is cut to fit. The matrix holds 256 jobs, and PR_QUALITY_PARALLEL
+ * still runs 10 at a time.
  */
 export const CATALOG_MAX_SHARDS = 160;
 /**
@@ -87,7 +97,7 @@ export const CATALOG_SCALE_SHARDS = 16;
 //   when it starts, not from when it was queued, so waiting costs it nothing.
 // - The scheduled night peaks at 8 jobs: quality-full's 8 shards, then
 //   catalog-full's 7 beside quality-verdict (scheduled.yml).
-// - quality-pr peaks at 10, this constant, so the base PR set, 10 shards
+// - quality-pr peaks at 10, this constant, so the base PR set, 7 shards
 //   today, runs in one wave, and only a larger plan, such as a changed
 //   variant's, takes a second (lead A's ruling).
 // - The rest of PR CI is about 20 short fixed jobs that all start together
@@ -122,8 +132,14 @@ export interface ShardDurations {
    */
   readonly composition: Readonly<Record<string, number>>;
   /**
+   * The PR plan's cell tests, by `<target> <state> <viewport> <row>`, the
+   * target a composition or surface id. The release plan has its own
+   * `targets`, and never reads these (releaseDurations()).
+   */
+  readonly cells?: Readonly<Record<string, number>> | undefined;
+  /**
    * A swept cell's test (lib/sweep.ts), a changed pack on its variant's
-   * sweep server without the reload conditions, by `<viewport> <row>`.
+   * sweep server without the reload conditions, by `<target> <viewport> <row>`.
    */
   readonly sweep: Readonly<Record<string, number>>;
   /**
@@ -212,14 +228,30 @@ export type WeighedTest = Pick<Plan['tests'][number], 'skip' | 'engineSkips' | '
   readonly row: { readonly id: string };
 };
 
+/** The weight of `target`'s test named `rest` in `weights`, or for a target nobody has timed the heaviest any target has. */
+function measuredWeight(
+  weights: Readonly<Record<string, number>> | undefined,
+  target: string | undefined,
+  rest: string,
+): number | undefined {
+  if (!weights) return undefined;
+  const own = target === undefined ? undefined : weights[`${target} ${rest}`];
+  if (own !== undefined) return own;
+  const others = Object.entries(weights).filter(([key]) => key.endsWith(` ${rest}`));
+  return others.length > 0 ? Math.max(...others.map(([, weight]) => weight)) : undefined;
+}
+
 /**
  * About how long one planned cell test takes on `engine`: a skipped one
- * `skipped`; a swept cell's its row's `sweep` weight; with the release's
+ * `skipped`; a swept cell's its target's `sweep` weight; with the release's
  * measured `targets`, a test of a measured `<target> <viewport> <row>` that
- * mean; a test with the reload conditions its row's measured mean, from `pack` on a
- * pack's tuple, else `conditions`; a composition's complete cell without
- * them `composition`'s; and any other, a stand-in state's or a surface's,
- * `plain`. A row with no measured weight takes `fallback`.
+ * mean; with the PR's measured `cells`, its target's and state's; each of
+ * those two PR weights the heaviest target's when its own was never timed.
+ * With neither, a test with the reload conditions takes its row's measured
+ * mean, from `pack` on a pack's tuple, else `conditions`; a composition's
+ * complete cell without them `composition`'s; and any other, a stand-in
+ * state's or a surface's, `plain`. A row with no measured weight takes
+ * `fallback`.
  */
 export function testWeight(
   test: WeighedTest,
@@ -229,10 +261,12 @@ export function testWeight(
 ): number {
   if (test.skip !== undefined || test.engineSkips[engine] !== undefined) return durations.skipped;
   const key = `${test.viewport.id} ${test.row.id}`;
-  if (test.cell.sweep) return durations.sweep[key] ?? fallback;
+  if (test.cell.sweep) return measuredWeight(durations.sweep, test.cell.target, key) ?? fallback;
   const measured =
     test.cell.target === undefined ? undefined : durations.targets?.[`${test.cell.target} ${key}`];
   if (measured !== undefined) return measured;
+  const cell = measuredWeight(durations.cells, test.cell.target, `${test.cell.state} ${key}`);
+  if (cell !== undefined) return cell;
   if (!test.conditions) {
     return test.cell.kind === 'composition' && test.cell.state === APPEARANCE_STATE.id
       ? (durations.composition[key] ?? fallback)

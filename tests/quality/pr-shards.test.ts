@@ -44,6 +44,7 @@ import {
   type ShardGroup,
 } from './lib/pr-shards';
 import { QUALITY_BUILD_ENV } from './lib/build.mjs';
+import { releaseDurations } from './lib/full-shards';
 import { shardOutputs } from './pr-count';
 import { loadRegistrations, type Registrations } from './lib/registration';
 import { cellServer, planServers, serverId } from './lib/server';
@@ -199,55 +200,55 @@ function assertFewest(
 
 test('the count is the fewest shards whose estimates all hold the ceiling, whatever the plan, and more than 160 fails, naming the group', () => {
   const durations = { group: 5 };
-  // 95 s fixed and two workers a shard: two 100 s groups fit one shard, and two 200 s groups a shard.
-  assert.equal(pickShardCount(synthetic(2, 100), durations).count, 1);
-  assert.equal(pickShardCount(synthetic(8, 200), durations).count, 4);
+  // 125 s fixed and two workers a shard: two 385 s groups fit one shard, and two 770 s groups a shard.
+  assert.equal(pickShardCount(synthetic(2, 385), durations).count, 1);
+  assert.equal(pickShardCount(synthetic(8, 770), durations).count, 4);
   // No base cap: a plan that needs 12, 14, or 160 gets them.
-  assert.equal(pickShardCount(synthetic(24, 200), durations).count, 12);
-  assert.equal(pickShardCount(synthetic(28, 200), durations).count, 14);
+  assert.equal(pickShardCount(synthetic(24, 770), durations).count, 12);
+  assert.equal(pickShardCount(synthetic(28, 770), durations).count, 14);
   assert.equal(CATALOG_MAX_SHARDS, 160);
-  assert.equal(pickShardCount(synthetic(320, 200), durations).count, CATALOG_MAX_SHARDS);
+  assert.equal(pickShardCount(synthetic(320, 770), durations).count, CATALOG_MAX_SHARDS);
   assert.throws(
-    () => pickShardCount(synthetic(321, 200), durations),
+    () => pickShardCount(synthetic(321, 770), durations),
     new RegExp(
-      `^Error: Even ${CATALOG_MAX_SHARDS} shards leave one at about 495s, over the ${SHARD_CEILING}s ceiling\\. Its heaviest group is chromium s\\d+ ${CELL_SPEC}, at about 200s\\.$`,
+      `^Error: Even ${CATALOG_MAX_SHARDS} shards leave one at about 1665s, over the ${SHARD_CEILING}s ceiling\\. Its heaviest group is chromium s\\d+ ${CELL_SPEC}, at about 770s\\.$`,
     ),
   );
   // One fewer always breaks the ceiling: the count is the least that holds.
   for (const groups of [
-    synthetic(2, 100),
-    synthetic(8, 200),
-    synthetic(24, 200),
-    synthetic(28, 200),
-    synthetic(320, 200),
+    synthetic(2, 385),
+    synthetic(8, 770),
+    synthetic(24, 770),
+    synthetic(28, 770),
+    synthetic(320, 770),
   ]) {
     assertFewest(groups, pickShardCount(groups, durations), durations, `${groups.length} groups`);
   }
 });
 
-test('a push that changes every first-party variant at once, about 126 shards, takes the fewest that fit, and changed variants that alone need more than 160 fail, naming the group', () => {
+test('a push that changes every first-party variant at once, 126 shards here, takes the fewest that fit, and changed variants that alone need more than 160 fail, naming the group', () => {
   const durations = { group: 5 };
-  // Two 200 s groups a shard, one a worker.
+  // Two 770 s groups a shard, one a worker.
   const varied = (count: number): ShardGroup[] =>
-    synthetic(count, 200).map((group, at) => ({
+    synthetic(count, 770).map((group, at) => ({
       ...group,
       project: `chromium variant${at}`,
       variant: true as const,
     }));
   // A base of 10 shards beside the changed variants' 116: 126 in all.
-  const landing = [...synthetic(20, 200), ...varied(232)];
+  const landing = [...synthetic(20, 770), ...varied(232)];
   const picked = pickShardCount(landing, durations);
   assert.deepEqual([picked.variantShards, picked.count], [116, 126]);
   assertFewest(landing, picked, durations, 'every variant changed at once');
   assert.throws(
     () => pickShardCount(varied(330), durations),
-    /^Error: Even 160 shards leave one at about \d+s, over the 300s ceiling \(the directed groups alone need more than 160 shard\(s\), the pack sweep's 0 and the changed variants' more than 160\)\. Its heaviest group is chromium variant\d+ cells\.spec\.ts, at about 200s\.$/,
+    /^Error: Even 160 shards leave one at about \d+s, over the 900s ceiling \(the directed groups alone need more than 160 shard\(s\), the pack sweep's 0 and the changed variants' more than 160\)\. Its heaviest group is chromium variant\d+ cells\.spec\.ts, at about 770s\.$/,
   );
 });
 
 test("a PR's directed load, its pack sweep and its changed variants, counts as any other load does, and the log says what it alone needs", () => {
   const durations = { group: 5 };
-  // A shard holds two 200 s groups, one a worker.
+  // A shard holds two 770 s groups, one a worker.
   const directed = (count: number, weight: number, kind: 'sweep' | 'variant'): ShardGroup[] =>
     synthetic(count, weight).map((group, at) => ({
       ...group,
@@ -257,7 +258,7 @@ test("a PR's directed load, its pack sweep and its changed variants, counts as a
   const swept = (count: number, weight: number) => directed(count, weight, 'sweep');
   const varied = (count: number, weight: number) => directed(count, weight, 'variant');
   // No directed load: nothing for the log.
-  assert.deepEqual(directedLoad(synthetic(28, 200), durations), {
+  assert.deepEqual(directedLoad(synthetic(28, 770), durations), {
     directedShards: 0,
     sweepShards: 0,
     variantShards: 0,
@@ -265,7 +266,7 @@ test("a PR's directed load, its pack sweep and its changed variants, counts as a
     reason: null,
   });
   // 2a's shape: a sweep that alone needs 8 beside the base's 6, so 14.
-  const catalog = pickShardCount([...synthetic(12, 200), ...swept(16, 200)], durations);
+  const catalog = pickShardCount([...synthetic(12, 770), ...swept(16, 770)], durations);
   assert.deepEqual(
     [catalog.directedShards, catalog.sweepShards, catalog.variantShards, catalog.count],
     [8, 8, 0, 14],
@@ -275,15 +276,15 @@ test("a PR's directed load, its pack sweep and its changed variants, counts as a
     "the directed groups alone need 8 shard(s), the pack sweep's 8 and the changed variants' 0",
   );
   // A changed variant's cells count the same way: 2c's shape, which needs 13.
-  const variant = pickShardCount([...synthetic(13, 200), ...varied(12, 200)], durations);
+  const variant = pickShardCount([...synthetic(13, 770), ...varied(12, 770)], durations);
   assert.deepEqual(
     [variant.directedShards, variant.sweepShards, variant.variantShards, variant.count],
     [6, 0, 6, 13],
   );
   // Both kinds count together, once.
-  assert.equal(directedLoad([...swept(4, 200), ...varied(4, 200)], durations).directedShards, 4);
+  assert.equal(directedLoad([...swept(4, 770), ...varied(4, 770)], durations).directedShards, 4);
   // One small pack: the count is still the fewest that fit.
-  const small = [...synthetic(8, 200), ...swept(1, 50)];
+  const small = [...synthetic(8, 770), ...swept(1, 50)];
   assert.deepEqual(directedLoad(small, durations), {
     directedShards: 1,
     sweepShards: 1,
@@ -297,16 +298,16 @@ test("a PR's directed load, its pack sweep and its changed variants, counts as a
   assertFewest(small, fewest, durations, 'one small pack');
   // The base needs no room of its own any more: a base of 13 beside a small directed load or a
   // large one takes the fewest the whole plan fits.
-  for (const load of [swept(1, 50), varied(1, 50), [...swept(8, 200), ...varied(8, 200)]]) {
-    const groups = [...synthetic(26, 200), ...load];
+  for (const load of [swept(1, 50), varied(1, 50), [...swept(8, 770), ...varied(8, 770)]]) {
+    const groups = [...synthetic(26, 770), ...load];
     assertFewest(groups, pickShardCount(groups, durations), durations, `${load.length} directed`);
   }
   // A changed variant's load takes what it needs, past the old 16, and fails only past 160.
-  const many = pickShardCount(varied(40, 200), durations);
+  const many = pickShardCount(varied(40, 770), durations);
   assert.deepEqual([many.variantShards, many.count], [20, 20]);
   assert.throws(
-    () => pickShardCount(varied(330, 200), durations),
-    /^Error: Even 160 shards leave one at about \d+s, over the 300s ceiling \(the directed groups alone need more than 160 shard\(s\), the pack sweep's 0 and the changed variants' more than 160\)\. Its heaviest group is chromium variant\d+ cells\.spec\.ts, at about 200s\.$/,
+    () => pickShardCount(varied(330, 770), durations),
+    /^Error: Even 160 shards leave one at about \d+s, over the 900s ceiling \(the directed groups alone need more than 160 shard\(s\), the pack sweep's 0 and the changed variants' more than 160\)\. Its heaviest group is chromium variant\d+ cells\.spec\.ts, at about 770s\.$/,
   );
 });
 
@@ -314,7 +315,7 @@ test('a catalog-scale sweep, one that alone needs more than 16, takes the fewest
   const durations = { group: 5 };
   assert.equal(CATALOG_MAX_SHARDS, 160);
   assert.equal(CATALOG_SCALE_SHARDS, 16);
-  // Each pack one 195 s test on a variant's sweep server: two packs a shard, one a worker.
+  // Each pack one 765 s test on a variant's sweep server: two packs a shard, one a worker.
   const packs = (count: number, from = 0): ShardGroup[] =>
     Array.from({ length: count }, (_, at) => {
       const cell = `composition:v complete / v/pack-${from + at}/s/t/system`;
@@ -322,27 +323,27 @@ test('a catalog-scale sweep, one that alone needs more than 16, takes the fewest
         project: `chromium sweep${from + at}`,
         file: CELL_SPEC,
         tests: [testKey(cell, '1440x900', 'default', 'chromium')],
-        costs: [195],
+        costs: [765],
         packs: [`language: pack-${from + at}`],
-        weight: 200,
+        weight: 770,
         sweep: true as const,
       };
     });
   const varied = (count: number): ShardGroup[] =>
-    synthetic(count, 200).map((group, at) => ({
+    synthetic(count, 770).map((group, at) => ({
       ...group,
       project: `chromium variant${at}`,
       variant: true as const,
     }));
   // A normal PR's sweep: the base's 6 and the sweep's 8.
-  const normal = pickShardCount([...synthetic(12, 200), ...packs(16)], durations);
+  const normal = pickShardCount([...synthetic(12, 770), ...packs(16)], durations);
   assert.deepEqual([normal.catalogScale, normal.count], [false, 14]);
   // A sweep that alone needs 16 exactly isn't catalog-scale.
   const full = pickShardCount(packs(32), durations);
   assert.deepEqual([full.catalogScale, full.sweepShards, full.count], [false, 16, 16]);
   // #20's whole catalog in a PR: the sweep alone needs 33, so the count is the fewest the plan
   // fits, here 39 with the base's 6.
-  const catalogGroups = [...synthetic(12, 200), ...packs(66)];
+  const catalogGroups = [...synthetic(12, 770), ...packs(66)];
   const catalog = pickShardCount(catalogGroups, durations);
   assert.deepEqual([catalog.catalogScale, catalog.sweepShards, catalog.count], [true, 33, 39]);
   assert.equal(
@@ -352,7 +353,7 @@ test('a catalog-scale sweep, one that alone needs more than 16, takes the fewest
   assertFewest(catalogGroups, catalog, durations, "#20's whole catalog");
   // Every language changed after #20: 13 shards alone and 19 with the base. Not catalog-scale,
   // and the count is the fewest that fit all the same.
-  const bandGroups = [...synthetic(12, 200), ...packs(26)];
+  const bandGroups = [...synthetic(12, 770), ...packs(26)];
   const band = pickShardCount(bandGroups, durations);
   assert.deepEqual([band.catalogScale, band.sweepShards, band.count], [false, 13, 19]);
   assertFewest(bandGroups, band, durations, 'every language');
@@ -368,7 +369,7 @@ test('a catalog-scale sweep, one that alone needs more than 16, takes the fewest
       assert.match(pack, /^(language|scheme|typography): [a-z0-9-]+$/);
   }
   // Changed variants' groups beside a catalog-scale sweep add their own.
-  const shared = pickShardCount([...synthetic(12, 200), ...packs(66), ...varied(4)], durations);
+  const shared = pickShardCount([...synthetic(12, 770), ...packs(66), ...varied(4)], durations);
   assert.deepEqual(
     [shared.catalogScale, shared.variantShards, shared.directedShards, shared.count],
     [true, 2, 35, 41],
@@ -376,7 +377,7 @@ test('a catalog-scale sweep, one that alone needs more than 16, takes the fewest
   // Past 160 it fails, naming the heaviest group and its changed pack.
   assert.throws(
     () => pickShardCount(packs(321), durations),
-    /^Error: Even 160 shards leave one at about \d+s, over the 300s ceiling \(the directed groups alone need more than 160 shard\(s\), the pack sweep's more than 160 and the changed variants' 0, a catalog-scale sweep\)\. Its heaviest group is chromium sweep\d+ cells\.spec\.ts, at about 200s, its heaviest changed pack language: pack-\d+\.$/,
+    /^Error: Even 160 shards leave one at about \d+s, over the 900s ceiling \(the directed groups alone need more than 160 shard\(s\), the pack sweep's more than 160 and the changed variants' 0, a catalog-scale sweep\)\. Its heaviest group is chromium sweep\d+ cells\.spec\.ts, at about 770s, its heaviest changed pack language: pack-\d+\.$/,
   );
   // As the real sweep is: one group per variant, each test a changed pack, split into parts. A part
   // still names its heaviest pack.
@@ -394,9 +395,9 @@ test('a catalog-scale sweep, one that alone needs more than 16, takes the fewest
         ),
       ),
       // Four packs a part, the second of each the heaviest.
-      costs: ids.map((pack) => (pack % 4 === 1 ? 50 : 45)),
+      costs: ids.map((pack) => (pack % 4 === 1 ? 190 : 185)),
       packs: ids.map((pack) => `language: lang-${pack}`),
-      weight: 5 + 15 * 45 + 5 * 50,
+      weight: 5 + 15 * 185 + 5 * 190,
       sweep: true as const,
     };
   });
@@ -411,10 +412,10 @@ test('a catalog-scale sweep, one that alone needs more than 16, takes the fewest
   }
   assert.throws(
     () => pickShardCount(perVariant, durations),
-    /^Error: Even 160 shards leave one at about \d+s, over the 300s ceiling \(the directed groups alone need more than 160 shard\(s\), the pack sweep's more than 160 and the changed variants' 0, a catalog-scale sweep\)\. Its heaviest group is chromium sweep-v\d+ cells\.spec\.ts #\d, at about 190s, its heaviest changed pack language: lang-(1|5|9|13|17)\.$/,
+    /^Error: Even 160 shards leave one at about \d+s, over the 900s ceiling \(the directed groups alone need more than 160 shard\(s\), the pack sweep's more than 160 and the changed variants' 0, a catalog-scale sweep\)\. Its heaviest group is chromium sweep-v\d+ cells\.spec\.ts #\d, at about 750s, its heaviest changed pack language: lang-(1|5|9|13|17)\.$/,
   );
   // A base of 13 beside the whole catalog takes 46, with no room of its own.
-  const wideGroups = [...synthetic(26, 200), ...packs(66)];
+  const wideGroups = [...synthetic(26, 770), ...packs(66)];
   const wide = pickShardCount(wideGroups, durations);
   assert.deepEqual([wide.catalogScale, wide.count], [true, 46]);
   assertFewest(wideGroups, wide, durations, 'a base of 13 and the whole catalog');
@@ -507,7 +508,7 @@ test('a cell group too heavy for one worker is split, by cell or by test, and it
   const durations = { group: 5 };
   const viewports = ['1440x900', '1024x768', '390x844'];
   const cells = Array.from({ length: 6 }, (_, at) => `composition:x c${at} / tuple`);
-  // Six cells of three 30 s tests, then a tier sentinel's like: nine 25 s tests, too heavy for one part.
+  // Six cells of three 120 s tests, then a tier sentinel's like: nine 100 s tests, too heavy for one part.
   const sentinel = 'composition:fallback complete / fixture/dark';
   const rows = ['default', 'reduced-motion', 'forced-colors'];
   const tests = [
@@ -518,7 +519,7 @@ test('a cell group too heavy for one worker is split, by cell or by test, and it
       rows.map((row) => testKey(sentinel, viewport, row, 'chromium')),
     ),
   ];
-  const costs = tests.map((key) => (key.includes(sentinel) ? 25 : 30));
+  const costs = tests.map((key) => (key.includes(sentinel) ? 100 : 120));
   const heavy: ShardGroup = {
     project: 'chromium heavy',
     file: CELL_SPEC,
@@ -526,7 +527,7 @@ test('a cell group too heavy for one worker is split, by cell or by test, and it
     costs,
     weight: costs.reduce((sum, cost) => sum + cost, 5),
   };
-  const light = synthetic(1, 50)[0]!;
+  const light = synthetic(1, 190)[0]!;
   const split = splitGroups([heavy, light], GROUP_BUDGET, durations);
   // The light group is as it was; the heavy one is parts, each within one worker's share.
   assert.deepEqual(split.at(-1), light);
@@ -572,23 +573,23 @@ test('a cell group too heavy for one worker is split, by cell or by test, and it
   const lone: ShardGroup = {
     ...heavy,
     tests: [testKey('composition:x huge / tuple', '1440x900', 'default', 'chromium')],
-    costs: [250],
-    weight: 255,
+    costs: [900],
+    weight: 905,
   };
   assert.throws(
     () => splitGroups([lone], GROUP_BUDGET, durations),
-    /The test composition:x huge \/ tuple at 1440x900, default alone takes about 255s on chromium heavy, over the 205s/,
+    /The test composition:x huge \/ tuple at 1440x900, default alone takes about 905s on chromium heavy, over the 775s/,
   );
   assert.throws(
-    () => splitGroups([{ ...synthetic(1, 250)[0]!, file: PERF_SPEC }], GROUP_BUDGET, durations),
+    () => splitGroups([{ ...synthetic(1, 900)[0]!, file: PERF_SPEC }], GROUP_BUDGET, durations),
     /only a cell group splits/,
   );
 });
 
 test('a group split N ways goes on N shards, each part on its own, and the planner picks N', () => {
   const durations = { group: 5 };
-  // Five one-test cells, 100, 100, 100, 100, and 30 s: three parts, 205, 205, and 35 s.
-  const cells = [100, 100, 100, 100, 30].map((cost, at) => ({
+  // Five one-test cells, 385, 385, 385, 385, and 110 s: three parts, 775, 775, and 115 s.
+  const cells = [385, 385, 385, 385, 110].map((cost, at) => ({
     key: testKey(`composition:x c${at} / tuple`, '1440x900', 'default', 'chromium'),
     cost,
   }));
@@ -600,16 +601,16 @@ test('a group split N ways goes on N shards, each part on its own, and the plann
     weight: cells.reduce((sum, each) => sum + each.cost, 5),
   };
   // Two whole groups beside it. Heaviest first onto the lightest shard, the
-  // 35 s part would land beside a 205 s part of its own file, and the two
+  // 115 s part would land beside a 775 s part of its own file, and the two
   // would run one after another, past the ceiling.
   const others = [
-    { ...synthetic(1, 190)[0]!, project: 'chromium a' },
-    { ...synthetic(1, 150)[0]!, project: 'chromium b' },
+    { ...synthetic(1, 720)[0]!, project: 'chromium a' },
+    { ...synthetic(1, 570)[0]!, project: 'chromium b' },
   ];
   const parts = splitGroups([heavy], GROUP_BUDGET, durations);
   assert.deepEqual(
     parts.map((part) => part.weight),
-    [205, 205, 35],
+    [775, 775, 115],
   );
   const { count, shards } = pickShardCount([heavy, ...others], durations);
   assert.equal(count, parts.length);
@@ -631,7 +632,7 @@ test('a group split N ways goes on N shards, each part on its own, and the plann
 
 test("a split group's parts on one shard run on one worker, one after another, so they weigh together", () => {
   const durations = { group: 5 };
-  // Two 150 s cells on one project: too heavy for a part together, so a part each.
+  // Two 570 s cells on one project: too heavy for a part together, so a part each.
   const tests = ['a', 'b'].map((cell) =>
     testKey(`composition:x ${cell} / tuple`, '1440x900', 'default', 'chromium'),
   );
@@ -639,16 +640,16 @@ test("a split group's parts on one shard run on one worker, one after another, s
     project: 'chromium twin',
     file: CELL_SPEC,
     tests,
-    costs: [150, 150],
-    weight: 305,
+    costs: [570, 570],
+    weight: 1145,
   };
   const parts = splitGroups([twin], GROUP_BUDGET, durations);
   assert.deepEqual(
     parts.map((part) => part.weight),
-    [155, 155],
+    [575, 575],
   );
-  // On one shard they're one file in one project, which runs on one worker: 310 s, not 155 s.
-  assert.equal(shardWall(parts), 310);
+  // On one shard they're one file in one project, which runs on one worker: 1,150 s, not 575 s.
+  assert.equal(shardWall(parts), 1150);
   assert.ok(SHARD_FIXED + shardWall(parts) > SHARD_CEILING);
   const { count, slowest } = pickShardCount([twin], durations);
   assert.equal(count, 2, `count ${count} at ${slowest}s`);
@@ -1046,7 +1047,11 @@ test('the weights file has every row a conditions test can plan, and a perf, har
     }
     for (const each of plan.tests.filter((test) => test.cell.sweep)) {
       const key = `${each.viewport.id} ${each.row.id}`;
-      assert.ok(durations.sweep[key]! > 0, `${key} has a weight on a swept cell`);
+      assert.ok(
+        testWeight(each, ENGINES[0]!, durations) > 0,
+        `${key} has a weight on a swept cell`,
+      );
+      assert.ok(durations.sweep[`fallback ${key}`]! > 0, `${key} is timed on a swept cell`);
     }
   }
 });
@@ -1091,18 +1096,74 @@ test("a changed pack's cells run in each variant's sweep group, at the sweep's r
         sum +
         (each.skip !== undefined || each.engineSkips[ENGINES[0]!] !== undefined
           ? durations.skipped
-          : durations.sweep[`${each.viewport.id} ${each.row.id}`]!),
+          : durations.sweep[`${each.cell.target} ${each.viewport.id} ${each.row.id}`]!),
       durations.group,
     );
     assert.ok(Math.abs(group.weight - expected) < 1e-6, `${id}: ${group.weight} vs ${expected}`);
   }
   for (const cell of swept) assert.ok(onPack(cell.tuple), cell.id);
-  // A pair's one test costs under half of the eleven it cost as a cell of its own.
-  const sweepPair = durations.sweep[`${SWEEP_VIEWPORT_ID} default`]!;
-  const cellPair = Object.values(durations.pack).reduce((sum, each) => sum + each, 0);
-  assert.ok(sweepPair < cellPair / 2, `${sweepPair}s against ${cellPair}s`);
+  // A pair's one test costs under half of what its rows cost as a cell of its own, on every variant.
+  for (const { id } of variants) {
+    const sweepPair = durations.sweep[`${id} ${SWEEP_VIEWPORT_ID} default`]!;
+    const cellPair = Object.entries(durations.cells!)
+      .filter(([key]) => key.startsWith(`${id} complete `))
+      .reduce((sum, [, each]) => sum + each, 0);
+    assert.ok(sweepPair < cellPair / 2, `${id}: ${sweepPair}s against ${cellPair}s`);
+  }
   // The platform default's tuple is no pack cell.
   assert.ok(!onPack(plan.cells.find((cell) => !cell.pack && !cell.changed)!.tuple));
+});
+
+test("a cell test weighs what its own composition's took, one nobody has timed what the heaviest did, and the release plan reads neither", () => {
+  const durations: ShardDurations = {
+    ...loadDurations(),
+    cells: {
+      'light complete 1440x900 default': 60,
+      'heavy complete 1440x900 default': 150,
+      'light sparse 1440x900 default': 10,
+    },
+    sweep: { 'light 1440x900 default': 24, 'heavy 1440x900 default': 225 },
+  };
+  const weigh = (
+    target: string,
+    state: RecordedTest['state'],
+    sweep: boolean,
+    weights = durations,
+  ) =>
+    testWeight(
+      {
+        engineSkips: {},
+        conditions: true,
+        cell: {
+          kind: 'composition',
+          target,
+          state,
+          tuple: PLATFORM_DEFAULTS,
+          ...(sweep ? { sweep: true as const } : {}),
+        },
+        viewport: { id: '1440x900' },
+        row: { id: 'default' },
+      },
+      ENGINES[0]!,
+      weights,
+    );
+  assert.deepEqual(
+    ['light', 'heavy', 'untimed'].map((target) => weigh(target, 'complete', false)),
+    [60, 150, 150],
+  );
+  assert.deepEqual(
+    ['light', 'heavy', 'untimed'].map((target) => weigh(target, 'complete', true)),
+    [24, 225, 225],
+  );
+  // A state is its own test: a sparse page takes a fraction of a complete one's time.
+  assert.deepEqual([weigh('light', 'sparse', false), weigh('heavy', 'sparse', false)], [10, 10]);
+  // The release plan's weights are its own, for a composition it never timed too.
+  const release = releaseDurations(durations);
+  assert.equal(release.cells, undefined);
+  assert.equal(
+    weigh('untimed', 'complete', false, release),
+    durations.release!.conditions['1440x900 default'],
+  );
 });
 
 test('a sweep group too heavy for one worker splits by pack, each pack whole in one part, and every pack runs once', () => {
@@ -1110,7 +1171,7 @@ test('a sweep group too heavy for one worker splits by pack, each pack whole in 
   const language = meta.PACKS!.find((pack) => pack.kind === 'design-language' && !pack.fixture)!;
   // Enough packs that one variant's sweep is more than a worker's share.
   const durations = loadDurations();
-  const pair = durations.sweep[`${SWEEP_VIEWPORT_ID} default`]!;
+  const pair = Math.max(...Object.values(durations.sweep));
   const count = Math.ceil(GROUP_BUDGET / pair) + 1;
   const ids = Array.from({ length: count }, (_, at) => `swept-language-${at + 1}`);
   const plan = planCells({
