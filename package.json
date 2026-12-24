@@ -132,7 +132,7 @@
     "register-variant": "node skills/variant-developer/scripts/register-variant.mjs"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.1",
+    "@axe-core/playwright": "4.14.0",
     "@playwright/test": "1.58.2",
     "@types/node": "^22.20.8",
     "@types/pngjs": "6.0.5",
