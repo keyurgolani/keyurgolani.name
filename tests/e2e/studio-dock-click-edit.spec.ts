@@ -15,7 +15,7 @@ import {
   status,
   workingPortfolio,
 } from '../harness/studio-dock';
-import { grantFrame, stage } from '../harness/studio-preview';
+import { grantFrame, markDocument, reloaded, stage } from '../harness/studio-preview';
 import { axeFor } from '../quality/lib/axe';
 
 // Click to edit in Content (Studio v1.1, §5.4.2): a click on a marked piece of the preview opens
@@ -360,15 +360,6 @@ test(
   },
 );
 
-/** Marks the frame's document, so a test knows when a reload replaced it. */
-const markDocument = async (page: Page) =>
-  (await grantFrame(page)).evaluate(() => {
-    (window as unknown as { kept?: boolean }).kept = true;
-  });
-/** Whether the frame shows a new document since markDocument. */
-const reloaded = async (page: Page) =>
-  (await grantFrame(page)).evaluate(() => !(window as unknown as { kept?: boolean }).kept);
-
 test(
   "by keyboard, Done on a later copy of a field brings focus back to that copy once the frame reloads (the fix-pass check's N1, F2)",
   { annotation: [STUDIO] },
@@ -433,6 +424,53 @@ test(
         return box && piece ? Math.abs(box.y - piece.y) : 1e9;
       })
       .toBeLessThan(4);
+  },
+);
+
+test(
+  "the wait for the frame's reload counts a read the reload cuts off as not yet (PR #297's CI run 51453790799, the F10 check above)",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Read Race');
+    // Reads back to back while the frame reloads, so a read is on its way as the old
+    // document goes, as one was on CI's busy runner.
+    for (let round = 0; round < 10; round += 1) {
+      await markDocument(page);
+      await (
+        await grantFrame(page)
+      ).evaluate(() => {
+        setTimeout(() => location.reload(), 0);
+      });
+      await expect.poll(() => reloaded(page), { intervals: [0], timeout: 15_000 }).toBe(true);
+      await expect(stage(page)).toHaveAttribute('data-phase', 'ready');
+    }
+  },
+);
+
+test(
+  "the wait for the frame's reload still fails on a frame that never reloads, and on a read that fails for any other reason",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Read Guard');
+    await markDocument(page);
+    const outcome = await expect
+      .poll(() => reloaded(page), { timeout: 2_000 })
+      .toBe(true)
+      .then(
+        () => 'reloaded',
+        (error: Error) => error.message,
+      );
+    expect(outcome).toMatch(/2000ms/);
+    await (
+      await grantFrame(page)
+    ).evaluate(() => {
+      Object.defineProperty(window, 'kept', {
+        get: () => {
+          throw new Error('a read that no reload cut off');
+        },
+      });
+    });
+    await expect(reloaded(page)).rejects.toThrow('a read that no reload cut off');
   },
 );
 

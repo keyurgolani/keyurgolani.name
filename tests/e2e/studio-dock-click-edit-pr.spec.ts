@@ -4,7 +4,7 @@ import { ownerSecret } from '../harness/owner-secret.mjs';
 import { seedDraft } from '../harness/preview-grants';
 import { ownerApp } from '../harness/profile-matrix';
 import { inPlaceEditor, openDockStudio, openSection, pickInFrame } from '../harness/studio-dock';
-import { grantFrame, stage } from '../harness/studio-preview';
+import { grantFrame, markDocument, reloaded, stage } from '../harness/studio-preview';
 
 // Click to edit over a page that copies its own marked words at runtime (Studio v1.1, §5.4.2):
 // Pull Request's split view copies each diff's cells into a split table, and every marked word
@@ -171,15 +171,6 @@ test(
   },
 );
 
-/** Marks the frame's document, so a test knows when a reload replaced it. */
-const markDocument = async (page: Page) =>
-  (await grantFrame(page)).evaluate(() => {
-    (window as unknown as { kept?: boolean }).kept = true;
-  });
-/** Whether the frame shows a new document since markDocument. */
-const reloaded = async (page: Page) =>
-  (await grantFrame(page)).evaluate(() => !(window as unknown as { kept?: boolean }).kept);
-
 test(
   "Studio's lookups count no copy: Done by keyboard on the second file's title, with the split tables' copies between the files, brings focus back to that title once the frame reloads",
   { annotation: [STUDIO] },
@@ -208,6 +199,9 @@ test(
     await page.keyboard.type(' charts');
     await page.keyboard.press('Enter');
     await expect.poll(() => reloaded(page), { timeout: 15_000 }).toBe(true);
+    // Read once the new document's own script has set up its tabs, which shows one panel alone:
+    // before that every panel shows, and a focus there can still be lost.
+    await expect(frame.locator('[data-pr-tabbed]')).toHaveCount(1);
     // The pick's index counted the field's own pieces, not the split view's copies: after the
     // reload, which has no copies, the same index is the second file's title again.
     await expect
@@ -221,5 +215,31 @@ test(
         }),
       )
       .toBe(1);
+  },
+);
+
+test(
+  "a save's reload keeps the tab the owner was on: after Done on a file's title in Files changed, the frame shows Files changed again",
+  { annotation: [STUDIO] },
+  async ({ page, app }) => {
+    await open(page, app, 'Rowan Files Kept');
+    const frame = await grantFrame(page);
+    await frame.locator('a[data-pr-tab="files"]').click();
+    const files = frame.locator('[data-pr-panel="files"]');
+    await expect(files).toBeVisible();
+    await openSection(page, 'Content');
+    await markDocument(page);
+    await pickInFrame(page, files.locator('[data-studio-field="works[atlas].title"]').first());
+    const editor = inPlaceEditor(page, 'Title · Atlas');
+    await editor.getByRole('textbox', { name: 'Title · Atlas' }).fill('Atlas charts');
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect.poll(() => reloaded(page), { timeout: 15_000 }).toBe(true);
+    // Once the new document's own script has set up its tabs, Files changed is the one shown.
+    await expect(frame.locator('[data-pr-tabbed]')).toHaveCount(1);
+    await expect(frame.locator('a[data-pr-tab="files"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(files).toBeVisible();
+    await expect(files.locator('[data-studio-field="works[atlas].title"]').first()).toHaveText(
+      'Atlas charts',
+    );
   },
 );

@@ -49,6 +49,32 @@ export async function grantFrame(page: Page): Promise<Frame> {
   return page.frames().find(isGrantFrame)!;
 }
 
+/** Marks the frame's document, so a test knows when a reload replaced it. */
+export async function markDocument(page: Page): Promise<void> {
+  const frame = await grantFrame(page);
+  await frame.evaluate(() => {
+    (window as unknown as { kept?: boolean }).kept = true;
+  });
+}
+
+/** What Playwright says of a read whose document a navigation destroyed on its way. */
+const CUT_OFF = 'Execution context was destroyed, most likely because of a navigation';
+
+/**
+ * Whether the frame shows a new document since markDocument, for an expect.poll. A read the
+ * reload cuts off is a "not yet", and the poll reads again (PR #297's CI run 51453790799); any
+ * other error fails the poll, and a frame that never reloads still runs the poll out.
+ */
+export async function reloaded(page: Page): Promise<boolean> {
+  const frame = await grantFrame(page);
+  try {
+    return await frame.evaluate(() => !(window as unknown as { kept?: boolean }).kept);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes(CUT_OFF)) return false;
+    throw error;
+  }
+}
+
 /**
  * Seeds a draft whose portfolio names `name`, or is `portfolio`'s text, with
  * `site`'s text when one is given, signs in, and opens /studio/preview with

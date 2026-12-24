@@ -147,6 +147,15 @@ const Anchor = once(() => z.string().refine(isSectionId));
 /** Where a fraction of the way through its anchor is: 0 at its top, 1 at its end. */
 const Progress = once(() => z.number().min(0).max(1));
 
+/**
+ * A frame's URL fragment as `fragment` carries it: none, or `#` and an id of the kind a page's
+ * own in-page links name, as Pull Request's tabs do (#pr--files). Anything else is none.
+ */
+export const FRAGMENT = /^(?:#[A-Za-z0-9_-]{1,128})?$/;
+const Fragment = once(() => z.string().regex(FRAGMENT));
+/** A fragment `restore-fragment` puts back: one, never none. */
+const SomeFragment = once(() => Fragment().min(2));
+
 const PATH_SEGMENT = /^[A-Za-z0-9._~!$&'()*+,;=:@%-]+$/;
 /** A dot segment, spelled out or percent-encoded, which URL parsing would resolve away. */
 const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
@@ -308,6 +317,15 @@ export const TO_STUDIO = table({
   navigated: () => z.object({ route: Route() }).strict(),
   /** Where the reader is, while scroll sync is on, at most SCROLLED_PER_SECOND times a second. */
   scrolled: () => z.object({ anchor: Anchor(), progress: Progress() }).strict(),
+  /**
+   * A grant frame's URL fragment, one its page set itself with no navigation, as Pull Request's
+   * tabs do with replaceState, or none: one a link or the reader followed goes as none, since
+   * Studio keeps the reader's place its own way, unless it names a tab panel, whose tab it picks.
+   * After each ready (or status) when there is one,
+   * and after it changes. Studio hands it back with `restore-fragment` to the next document it
+   * loads for the same page, so the page shows the same after a save's reload.
+   */
+  fragment: () => z.object({ hash: Fragment() }).strict(),
   /** A link the frame cancelled instead of following, for Studio to show. */
   link: () =>
     z
@@ -412,6 +430,13 @@ export const TO_FRAME = table({
       .strict(),
   /** Go to `route` below the link base, and nowhere else. */
   navigate: () => z.object({ route: Route() }).strict(),
+  /**
+   * The fragment the document before this one had, from its last `fragment`, for a load Studio
+   * started for the same page (a save's reload): the agent puts it back with replaceState and a
+   * hashchange, as a page's own tab does, on a document with none of its own, before it takes
+   * what Studio sends next (edit mode, a focus, a scroll). A src with it would only move to it.
+   */
+  'restore-fragment': () => z.object({ hash: SomeFragment() }).strict(),
   /** Whether the frame shows and has the user's attention, for #6's runtime to pause on. */
   lifecycle: () =>
     z.object({ state: z.enum(['visible', 'hidden']), focused: z.boolean() }).strict(),
@@ -466,8 +491,17 @@ export const LOCAL_ONLY: ReadonlySet<string> = new Set(['document', 'asset']);
 /** The types only a sample frame takes: a grant's or a local frame's motion is its environment's. */
 export const SAMPLE_ONLY: ReadonlySet<string> = new Set(['motion']);
 
-/** The types only a grant's frame takes: click to edit is the owner's, never Demo's (§5.7). */
-export const GRANT_ONLY: ReadonlySet<string> = new Set(['edit', 'track', 'focus', 'show']);
+/**
+ * The types only a grant's frame takes: click to edit is the owner's, never Demo's (§5.7), and a
+ * save's reload, which `restore-fragment` keeps the page's fragment across, is the owner's too.
+ */
+export const GRANT_ONLY: ReadonlySet<string> = new Set([
+  'edit',
+  'track',
+  'focus',
+  'show',
+  'restore-fragment',
+]);
 
 type Table = Readonly<Record<string, z.ZodTypeAny>>;
 export type ToStudioType = keyof typeof TO_STUDIO;

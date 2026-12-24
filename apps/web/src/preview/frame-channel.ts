@@ -1,6 +1,7 @@
 import { startEditMode } from './frame-edit';
 import {
   envelope,
+  FRAGMENT,
   FRAME_HANDSHAKE,
   GRANT_ONLY,
   isRoute,
@@ -492,6 +493,71 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
     return true;
   };
 
+  /**
+   * A grant frame's URL fragment, as Studio has it: none as each connect's ready says, then the
+   * document's own, and each change after, so Studio can hand it to the next document it loads
+   * for this page. A page can change it with no event (Pull Request's tabs call replaceState), so
+   * the agent reads it again after each click and key as well as a hashchange.
+   */
+  let fragment = '';
+  /**
+   * The fragment the document loaded with, or the last real hashchange brought: one a link or the
+   * reader followed. That is a place, which Studio keeps its own way (`scrolled`), and put back
+   * it would have many a page land on it again as its script starts (open its fold, scroll to it,
+   * focus it) over the place and the focus Studio restores. So it goes as none; only a fragment
+   * the page set itself, with no navigation, goes as it is, and one that names a tab panel:
+   * that picks the tab shown, as Pull Request's tabs, plain links until their script sets them
+   * up and gives the panel its role (watchRoles, below).
+   */
+  let followed = win.location.hash;
+  const picksTab = (hash: string) =>
+    win.document.getElementById(hash.slice(1))?.getAttribute('role') === 'tabpanel';
+  const reportFragment = () => {
+    if (mode !== 'server' || !port) return;
+    const own = win.location.hash;
+    const hash = FRAGMENT.test(own) && (own !== followed || picksTab(own)) ? own : '';
+    if (hash === fragment) return;
+    if (send('fragment', { hash })) fragment = hash;
+  };
+  /**
+   * A followed fragment's target that is no tab panel yet, as a tab whose page's script hasn't
+   * set it up: the document's roles are watched until it is one, so Studio has the tab with no
+   * click or key after the script starts, or until the fragment moves on.
+   */
+  let roles: MutationObserver | null = null;
+  const unwatchRoles = () => {
+    roles?.disconnect();
+    roles = null;
+  };
+  const watchRoles = () => {
+    unwatchRoles();
+    const Watcher = (win as unknown as { MutationObserver?: typeof MutationObserver })
+      .MutationObserver;
+    if (typeof Watcher !== 'function' || !FRAGMENT.test(followed) || followed === '') return;
+    if (picksTab(followed) || !win.document.getElementById(followed.slice(1))) return;
+    roles = new Watcher(() => {
+      if (win.location.hash !== followed) return unwatchRoles();
+      if (!picksTab(followed)) return;
+      unwatchRoles();
+      reportFragment();
+    });
+    roles.observe(win.document, { subtree: true, attributes: true, attributeFilter: ['role'] });
+  };
+  const onHashChange = (event: Event) => {
+    // The agent's own, from restore-fragment, is no navigation.
+    if (event.isTrusted) {
+      followed = win.location.hash;
+      watchRoles();
+    }
+    reportFragment();
+  };
+  let fragmentCheck: ReturnType<typeof setTimeout> | undefined;
+  /** After the page's own handlers for the event, which may change the fragment. */
+  const fragmentAfter = () => {
+    clearTimeout(fragmentCheck);
+    fragmentCheck = setTimeout(reportFragment, 0);
+  };
+
   const announce = () => {
     if (reported) send('status', reported);
     else {
@@ -500,6 +566,8 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
         route: mode === 'local' ? localRoute : routeOf(win.location.pathname, linkBase),
       });
     }
+    fragment = '';
+    reportFragment();
   };
   const onStatus = (status: FrameStatus) => send('status', status);
   const onLocalRoute = (route: string) => {
@@ -646,6 +714,21 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
         return;
       case 'scroll-to':
         return scrollTo(message.payload);
+      case 'restore-fragment': {
+        // Only onto a document with none of its own: one a link or the reader gave it stays.
+        if (win.location.hash) return;
+        const oldURL = win.location.href;
+        win.history.replaceState(win.history.state, '', message.payload.hash);
+        fragment = win.location.hash;
+        // As a page's scripts hear of a fragment change, at once, so a tab shows its panel
+        // before Studio's next message (a focus) looks for a piece in it.
+        win.dispatchEvent(
+          typeof HashChangeEvent === 'function'
+            ? new HashChangeEvent('hashchange', { oldURL, newURL: win.location.href })
+            : new Event('hashchange'),
+        );
+        return;
+      }
       case 'navigate': {
         const { route } = message.payload;
         const url = new URL(route === '/' ? linkBase : `${linkBase}${route}`, win.location.href);
@@ -809,6 +892,12 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
     win.addEventListener('auxclick', onClick, true);
     navigation?.addEventListener('navigate', onNavigate);
     win.addEventListener('scroll', onScroll, { passive: true });
+    if (mode === 'server') {
+      win.addEventListener('hashchange', onHashChange);
+      // Capturing, so a page's stopPropagation() doesn't hide the event; the read waits a task.
+      win.addEventListener('click', fragmentAfter, true);
+      win.addEventListener('keydown', fragmentAfter, true);
+    }
   }
   statusListeners.add(onStatus);
   routeListeners.add(onLocalRoute);
@@ -831,6 +920,11 @@ export function startFrameChannel(win: Window, options: FrameChannelOptions): ((
     win.removeEventListener('auxclick', onClick, true);
     navigation?.removeEventListener('navigate', onNavigate);
     win.removeEventListener('scroll', onScroll);
+    win.removeEventListener('hashchange', onHashChange);
+    unwatchRoles();
+    win.removeEventListener('click', fragmentAfter, true);
+    win.removeEventListener('keydown', fragmentAfter, true);
+    clearTimeout(fragmentCheck);
     win.removeEventListener('load', helloAfterLoad);
     statusListeners.delete(onStatus);
     routeListeners.delete(onLocalRoute);

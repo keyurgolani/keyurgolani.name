@@ -281,6 +281,12 @@ const ASSUMED_CEILING = fitReleaseCeiling({ overheadSeconds: FULL_FIXED, pace: 1
  * (nightly-scope.test.ts, and the release-weights test at the end of this file).
  */
 const PR_WEIGHTS = loadDurations();
+/**
+ * The PR weights as they were until its cells were timed a composition at a time: one mean a row,
+ * whichever composition, a skipped test at nothing and a perf test at 87 s. The release and the
+ * nights were sized by them once, and #20's model was measured at them (CATALOG_SOURCE).
+ */
+const ROW_WEIGHTS: ShardDurations = { ...PR_WEIGHTS, cells: undefined, skipped: 0, perf: 87 };
 
 /**
  * The full plan the nightly and release runs plan: this checkout's, with the
@@ -587,8 +593,8 @@ test("the nightly timeout is 120 minutes, its ceiling the release's measured pac
   t.diagnostic(
     `this checkout: about ${Math.round(total(own))}s, ${today.nights} nights, the slowest shard about ${Math.round(today.slowest)}s of ${NIGHTLY_CEILING}s`,
   );
-  // #20's model, within 15% of the plan 6b403c60's registry gives.
-  const groups = fullGroups(catalog, ENGINES);
+  // #20's model, within 15% of the plan 6b403c60's registry gives, at the weights that was summed by.
+  const groups = fullGroups(catalog, ENGINES, ROW_WEIGHTS);
   const seconds = total(groups);
   const off = (seconds - CATALOG_SOURCE.seconds) / CATALOG_SOURCE.seconds;
   t.diagnostic(
@@ -818,7 +824,7 @@ function weighedAgain(shard: Pick<PrShard, 'groups'>, weights: readonly ShardGro
   });
 }
 
-test("today's weights size the release past rc-quality's timeout at its measured p90s, and the release's own weights keep every shard's sum of p90 weights within the ceiling", (t) => {
+test("the PR's old row weights size the release past rc-quality's timeout at its measured p90s, and the release's own weights keep every shard's sum of p90 weights within the ceiling", (t) => {
   const timeout = releaseTimeoutMinutes() * 60;
   const weights = releaseDurations();
   for (const [name, each] of [
@@ -826,15 +832,15 @@ test("today's weights size the release past rc-quality's timeout at its measured
     ['the model', scopedCatalog],
   ] as const) {
     const measured = fullGroups(each, ENGINES, weights);
-    // Today's: the PR weights, each key at its mean of quality:pr's runs.
-    const today = releaseFor(fullGroups(each, ENGINES, loadDurations()), loadDurations());
+    // The PR's old row weights, each key at its mean of quality:pr's runs.
+    const today = releaseFor(fullGroups(each, ENGINES, ROW_WEIGHTS), ROW_WEIGHTS);
     const todayP90 = today.shards.map((shard) => weighedAgain(shard, measured));
     t.diagnostic(
-      `${name}, today's weights: ${today.count} shards, estimated slowest ${Math.round(today.slowest)}s, its sum of p90 weights ${Math.round(Math.max(...todayP90))}s, ${todayP90.filter((seconds) => seconds > timeout).length} over the ${timeout}s timeout`,
+      `${name}, the row weights: ${today.count} shards, estimated slowest ${Math.round(today.slowest)}s, its sum of p90 weights ${Math.round(Math.max(...todayP90))}s, ${todayP90.filter((seconds) => seconds > timeout).length} over the ${timeout}s timeout`,
     );
     assert.ok(
       Math.max(...todayP90) > timeout,
-      `${name}: today's sizing keeps every shard within the timeout at its p90s`,
+      `${name}: the row weights' sizing keeps every shard within the timeout at its p90s`,
     );
     // The release's, as rc-quality-plan counts it and each shard plans it.
     const release = releaseOf(each);
@@ -1685,7 +1691,7 @@ test("a night plans by the release's measured weights, as a release shard does, 
       );
     }
   }
-  // The PR's weights size the same plan's nights about four times light: what ran past 90 minutes.
-  const light = total(fullGroups(plan, ENGINES, loadDurations()));
+  // The PR's old row weights size the same plan's nights about four times light: what ran past 90 minutes.
+  const light = total(fullGroups(plan, ENGINES, ROW_WEIGHTS));
   assert.ok(total(fullGroups(plan, ENGINES, weights)) > 3 * light);
 });

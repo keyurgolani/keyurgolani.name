@@ -55,6 +55,7 @@ const VALID = {
   ready: { renderedVersion: 4, route: '/' },
   navigated: { route: '/work/small-traces' },
   scrolled: { anchor: 'selected-work', progress: 0.25 },
+  fragment: { hash: '#pr--files' },
   link: { href: 'https://example.test/talk', kind: 'external' },
   rect: { anchor: 'contact', rect: { x: 0, y: -40.5, width: 390, height: 812 } },
   status: { state: 'render_failed', correlationId: '1234567890' },
@@ -74,6 +75,7 @@ const VALID = {
   motion: { motion: 'full' },
   'scroll-to': { anchor: 'contact', progress: 1, seq: 7 },
   navigate: { route: '/work/small-traces' },
+  'restore-fragment': { hash: '#pr--files' },
   lifecycle: { state: 'hidden', focused: false },
   sync: { scroll: true },
   document: {
@@ -105,6 +107,7 @@ const INVALID: Record<string, unknown> = {
   ready: { renderedVersion: 0, route: '/' },
   navigated: { route: 'work' },
   scrolled: { anchor: 'Not An Id', progress: 0.5 },
+  fragment: { hash: 'pr--files' },
   link: { href: 'javascript:alert(1)', kind: 'external' },
   rect: { anchor: 'contact', rect: { x: Number.NaN, y: 0, width: 1, height: 1 } },
   status: { state: 'broken' },
@@ -121,6 +124,7 @@ const INVALID: Record<string, unknown> = {
   motion: { motion: 'system' },
   'scroll-to': { anchor: 'contact', progress: 1.5, seq: 7 },
   navigate: { route: '/../studio' },
+  'restore-fragment': { hash: '' },
   lifecycle: { state: 'visible' },
   sync: { scroll: 'yes' },
   document: { sources: { portfolio: SOURCE }, selection: {} },
@@ -427,7 +431,7 @@ test("click to edit's messages (Studio v1.1, §5.4.2): a target names a field, a
   assert.equal(read('track', { target: null }, TO_FRAME), 'read', 'track null stops tracking');
   assert.equal(read('box', { target: { section: 'about' }, rect }, TO_STUDIO), 'read');
   assert.equal(read('focus', { target: null }, TO_FRAME), 'payload');
-  assert.deepEqual([...GRANT_ONLY].sort(), ['edit', 'focus', 'show', 'track']);
+  assert.deepEqual([...GRANT_ONLY].sort(), ['edit', 'focus', 'restore-fragment', 'show', 'track']);
   assert.equal(BOXES_PER_SECOND, 10);
 });
 

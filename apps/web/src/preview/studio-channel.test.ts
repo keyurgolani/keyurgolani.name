@@ -312,6 +312,23 @@ test("Studio reads the frame's messages over the port, drops what the protocol r
   assert.equal(calls.scrolled.length, 11);
 });
 
+test("Studio reads the frame's URL fragment, none or an id's, and drops one that names no id", async (t) => {
+  const fragments: unknown[] = [];
+  const { channel, hello, lastPort } = setup(t, { now: 0 }, undefined, {
+    fragment: (payload) => fragments.push(payload),
+  });
+  hello();
+  const port = lastPort()!;
+  let seq = 0;
+  for (const hash of ['#pr--files', '', '#pr files', 'pr--files', '#?x=1']) {
+    port.postMessage(envelope('fragment', { hash }, ++seq));
+  }
+  await tick();
+  await tick();
+  assert.deepEqual(fragments, [{ hash: '#pr--files' }, { hash: '' }]);
+  assert.equal(channel.dropped.payload, 3);
+});
+
 test('Studio takes at most 10 navigated a second, as it does scrolled, so a linked pair passes no more on (#7)', async (t) => {
   const clock = { now: 1000 };
   const { channel, calls, hello, lastPort } = setup(t, clock);

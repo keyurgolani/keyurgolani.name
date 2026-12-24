@@ -6,6 +6,7 @@ import {
   createEditLink,
   createSwitchGate,
   EditOutline,
+  reloadFragment,
   SWITCHES_PER_SECOND,
   type EditBridge,
   type FramePick,
@@ -245,4 +246,27 @@ test("show resolves with the frame's shown, and false on a timeout or a load mea
   const other = link.show(change);
   link.shown({ field: 'identity.name', ok: true });
   assert.equal(await other, false);
+});
+
+test("a load Studio starts keeps the fragment the frame sent last, only while it shows the grant's home page, and never one the protocol refuses", () => {
+  // The first load: no page shown yet.
+  assert.equal(reloadFragment({ route: null, fragment: '' }), '');
+  // A save on Pull Request's Files changed tab, which the fragment picks.
+  assert.equal(reloadFragment({ route: '/', fragment: '#pr--files' }), '#pr--files');
+  // The home page with none.
+  assert.equal(reloadFragment({ route: '/', fragment: '' }), '');
+  // Another page: the load is the home page, and Studio takes the frame back to the route alone.
+  assert.equal(reloadFragment({ route: '/work/atlas', fragment: '#pr--files' }), '');
+  // Nothing but an id's characters, so no path, query, or second fragment rides along.
+  for (const fragment of [
+    'pr--files',
+    '#',
+    '#a/b',
+    '#a?b',
+    '#nonce=x',
+    '#a#b',
+    `#${'a'.repeat(129)}`,
+  ]) {
+    assert.equal(reloadFragment({ route: '/', fragment }), '', fragment);
+  }
 });

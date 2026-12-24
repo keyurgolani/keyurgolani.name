@@ -683,8 +683,8 @@ jobs:
   # quality-pr-plan, which every rule that selects quality-pr selects, plans the same PR set from the
   # registry the quality host builds and the paths the run changes since its
   # base (the merge base on a pull request, before on a push), and
-  # picks the fewest shards that keep each within about 5 minutes
-  # (tests/quality/pr-count.ts), whatever the plan, up to 48. Needing more
+  # picks the fewest shards that keep each estimated within 15 minutes, half of
+  # quality-pr's limit (tests/quality/pr-count.ts), whatever the plan, up to 160. Needing more
   # fails, naming the heaviest group. It also says how many run at once,
   # which quality-pr's max-parallel reads: the count, up to 10, so a larger
   # plan runs in waves of 10 (the account rule in tests/quality/lib/pr-shards.ts).
