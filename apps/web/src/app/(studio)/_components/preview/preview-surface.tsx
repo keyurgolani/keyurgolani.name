@@ -27,6 +27,7 @@ import { openStudioChannel, type StudioChannel } from '~/preview/studio-channel'
 import {
   readMessage,
   envelope,
+  FRAGMENT,
   TO_FRAME,
   type EditTarget,
   type Rect,
@@ -393,6 +394,22 @@ const ANNOUNCEMENTS: Readonly<Record<Phase, string>> = {
 const mintKey = ({ subject, appearance, environment }: MintRequest) =>
   JSON.stringify([subject, appearance ?? null, environment.enhancement]);
 
+/**
+ * The fragment a load Studio starts keeps for its new document: the one the frame sent last,
+ * while it shows the grant's home page, which every load shows first, so what the fragment picks
+ * there (Pull Request's tab) shows again after a save. Another page's stays behind, as the route
+ * Studio takes the frame back to carries none, and one the protocol refuses never goes. Studio
+ * hands it over with `restore-fragment`, since a src with it would only move to it, not load.
+ */
+export function reloadFragment(shown: {
+  readonly route: string | null;
+  readonly fragment: string;
+}): string {
+  return shown.route === '/' && shown.fragment !== '' && FRAGMENT.test(shown.fragment)
+    ? shown.fragment
+    : '';
+}
+
 /** The sessionStorage key a page that goes keeps its grants' refs under (#7). */
 export const LEFT_GRANTS_KEY = 'studio.preview.left-grants';
 
@@ -444,10 +461,11 @@ const mintOf = ({
   heldRequest(mintSubject ? { ...request, subject: mintSubject } : request);
 
 /**
- * Sends a linked pair's move over `channel`: false with no channel open, or
- * for a payload the protocol refuses, which reaches the frame never.
+ * Sends a linked pair's move, or a load's kept fragment, over `channel`: false
+ * with no channel open, or for a payload the protocol refuses, which reaches
+ * the frame never.
  */
-function sendSafely<K extends 'navigate' | 'scroll-to'>(
+function sendSafely<K extends 'navigate' | 'scroll-to' | 'restore-fragment'>(
   channel: StudioChannel | null,
   type: K,
   payload: ToFramePayload<K>,
@@ -490,6 +508,15 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
     held: null as { grant: string; nonce: string } | null,
     /** Where the reader was, from the frame's last `scrolled`, which a new load comes back to. */
     place: null as ScrollPosition | null,
+    /**
+     * The frame's URL fragment, from its last `fragment`, which a new load of the same route
+     * keeps: what a page's fragment picks, as Pull Request's tab, shows again after a save.
+     */
+    fragment: '',
+    /** The route the frame last said it shows, from its `ready` or its `navigated`. */
+    route: null as string | null,
+    /** The fragment the load Studio started last keeps, for its document's ready. */
+    restore: '',
   });
   /** The appearance the frame was sent last, as JSON, so the same one never goes twice. */
   const sentAppearance = useRef<string | null>(null);
@@ -610,6 +637,13 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
             ...(origin === undefined ? {} : { frameOrigin: origin }),
             on: {
               ready: ({ route }) => {
+                // A new document: the fragment a load of this page keeps, first of all, so the
+                // panel it picks shows before a focus looks in it; else none, until its own.
+                const restore = route === '/' ? latest.current.restore : '';
+                latest.current.restore = '';
+                latest.current.route = route;
+                latest.current.fragment = restore;
+                if (restore) sendSafely(channel.current, 'restore-fragment', { hash: restore });
                 // Edit mode first, so what the settle asks of the frame (a focus) finds it on.
                 editLink.current?.ready();
                 settle('ready');
@@ -624,7 +658,16 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
                   });
                 }
               },
-              navigated: ({ route }) => latest.current.props.onNavigated?.(route),
+              navigated: ({ route }) => {
+                // Another page, whose fragment comes after its own ready.
+                latest.current.route = route;
+                latest.current.fragment = '';
+                latest.current.restore = '';
+                latest.current.props.onNavigated?.(route);
+              },
+              fragment: ({ hash }) => {
+                latest.current.fragment = hash;
+              },
               scrolled: (position) => {
                 latest.current.place = position;
                 latest.current.props.onScrolled?.(position);
@@ -668,6 +711,7 @@ export function PreviewSurface(props: PreviewSurfaceProps) {
         }
       }
       timers.current.ready = setTimeout(() => settle('failed'), READY_TIMEOUT_MS);
+      latest.current.restore = reloadFragment(latest.current);
       element.src = frameSource(latest.current.props.previewOrigin, held.grant);
     },
     [sendAppearance, sendEnvironment, settle],

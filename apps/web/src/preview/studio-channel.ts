@@ -46,6 +46,8 @@ export interface StudioChannelEvents {
   readonly rect?: (payload: ToStudioPayload<'rect'>) => void;
   readonly navigated?: (payload: ToStudioPayload<'navigated'>) => void;
   readonly scrolled?: (payload: ToStudioPayload<'scrolled'>) => void;
+  /** A server frame's URL fragment, on each connect and after it changes. */
+  readonly fragment?: (payload: ToStudioPayload<'fragment'>) => void;
   /** In edit mode, a piece the reader picked (Studio v1.1, §5.4.2). */
   readonly picked?: (payload: ToStudioPayload<'picked'>) => void;
   /** In edit mode, the piece that took the keyboard's focus. */
@@ -194,6 +196,8 @@ export function openStudioChannel(options: StudioChannelOptions): StudioChannel 
       case 'scrolled':
         if (!within(scrolledAt, SCROLLED_PER_SECOND)) return drop('rate', 'scrolled');
         return on.scrolled?.(message.payload);
+      case 'fragment':
+        return on.fragment?.(message.payload);
       case 'picked':
         return on.picked?.(message.payload);
       case 'focused':

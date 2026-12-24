@@ -1139,6 +1139,99 @@ test('the frame reports its status in place of ready, and sends scrolled only wh
   );
 });
 
+test("a grant frame sends the fragment its page sets itself, once a click, a key, or a hashchange no navigation brought changes it, so a save's reload keeps a Pull Request tab, and none for the one its document loaded with", async (t) => {
+  const { win, received, handshake } = setup(t, SERVER, `${STUDIO}${BASE}#pr--files`);
+  await handshake();
+  const sent = () => received.map(({ type, payload }) => [type, payload]);
+  // The fragment the document loaded with was followed to it: only the ready (or a status).
+  await wait(20);
+  assert.equal(received.length, 1);
+  assert.notEqual(received[0]!.type, 'fragment');
+  // A tab's click handler moves the fragment with replaceState, which no event tells of.
+  received.length = 0;
+  win.fire('click', click(null));
+  win.history.replaceState(null, '', '#pr--conversation');
+  await until(() => received.length > 0, 'the new fragment');
+  // A hashchange no navigation brought, as a page's own script dispatches; then one to a
+  // fragment that names no id, which goes as none.
+  win.url = new URL('#pr--merge', win.url);
+  win.fire('hashchange');
+  win.url = new URL('#a%20b', win.url);
+  win.fire('hashchange');
+  // A click that changes nothing sends nothing.
+  win.fire('click', click(null));
+  await wait(20);
+  assert.deepEqual(sent(), [
+    ['fragment', { hash: '#pr--conversation' }],
+    ['fragment', { hash: '#pr--merge' }],
+    ['fragment', { hash: '' }],
+  ]);
+});
+
+test("Studio's restore-fragment puts the fragment back on a grant frame's document with none of its own, with replaceState and a hashchange at once, and a local frame drops it", async (t) => {
+  const { win, drops, received, send, handshake } = setup(t);
+  const port = await handshake();
+  send(port, 'restore-fragment', { hash: '#pr--files' });
+  send(port, 'fence', {});
+  await until(() => drops.some(({ type }) => type === 'fence'), 'the restore to be read');
+  assert.equal(win.location.hash, '#pr--files');
+  assert.deepEqual(win.replaced, ['#pr--files']);
+  assert.deepEqual(
+    win.events.map(({ type }) => type),
+    ['hashchange'],
+  );
+  // Studio has it already: nothing goes back.
+  await wait(20);
+  assert.equal(received.filter(({ type }) => type === 'fragment').length, 0);
+  // A document with a fragment of its own keeps it.
+  const own = setup(t, SERVER, `${STUDIO}${BASE}#pr--merge`);
+  const ownPort = await own.handshake();
+  own.send(ownPort, 'restore-fragment', { hash: '#pr--files' });
+  own.send(ownPort, 'fence', {});
+  await until(() => own.drops.some(({ type }) => type === 'fence'), 'the restore to be read');
+  assert.equal(own.win.location.hash, '#pr--merge');
+  assert.deepEqual(own.win.events, []);
+  // A local frame has no save's reload to keep a fragment across.
+  const local = setup(
+    t,
+    { mode: 'local', studioOrigin: STUDIO, linkBase: '/preview/local', renderedVersion: null },
+    `${STUDIO}/preview/local#nonce=${NONCE}`,
+  );
+  const localPort = await local.handshake();
+  local.send(localPort, 'restore-fragment', { hash: '#pr--files' });
+  await until(() => local.drops.length > 0, 'the local drop');
+  assert.deepEqual(reasons(local.drops), [['type', 'restore-fragment']]);
+});
+
+test("a fragment a link or the reader followed, which a real hashchange brings, goes to Studio as none, so a save's reload keeps Studio's own place; one the page sets itself goes as it is", async (t) => {
+  const { win, received, handshake } = setup(t);
+  await handshake();
+  const last = () => received.filter(({ type }) => type === 'fragment').at(-1)?.payload;
+  // A tab's own fragment, which the page sets with replaceState and no event.
+  win.fire('click', click(null));
+  win.history.replaceState(null, '', '#pr--files');
+  await until(() => last() !== undefined, "the tab's fragment");
+  assert.deepEqual(last(), { hash: '#pr--files' });
+  // An ordinary in-page link the browser follows: its hashchange comes before the agent's read.
+  win.fire('click', click('#contact'));
+  win.url = new URL('#contact', win.url);
+  win.fire('hashchange', { isTrusted: true });
+  await wait(20);
+  assert.deepEqual(last(), { hash: '' });
+  // And one whose hashchange comes after the agent's read.
+  win.fire('click', click('#about'));
+  win.url = new URL('#about', win.url);
+  await wait(10);
+  win.fire('hashchange', { isTrusted: true });
+  await wait(20);
+  assert.deepEqual(last(), { hash: '' });
+  // The tab again: the page's own fragment goes as it is.
+  win.fire('click', click(null));
+  win.history.replaceState(null, '', '#pr--merge');
+  await wait(20);
+  assert.deepEqual(last(), { hash: '#pr--merge' });
+});
+
 test("a fragment a link followed into a tab panel, as Pull Request's tab clicked before its script sets up its tabs, goes to Studio as it is once its target is one: it picks the tab shown, not a place", async (t) => {
   const { win, received, handshake } = setup(t);
   const panel = el('section', { id: 'pr--files' });
@@ -1195,6 +1288,40 @@ test("a followed fragment whose target becomes a tab panel goes to Studio as soo
   dom.flush();
   await wait(20);
   assert.deepEqual(fragments(), [{ hash: '#pr--files' }, { hash: '' }]);
+});
+
+test("after keys held or pressed fast, Studio has the fragment the page set last: the agent reads it once each key's handlers are done", async (t) => {
+  const { win, received, handshake } = setup(t);
+  await handshake();
+  const last = () => received.filter(({ type }) => type === 'fragment').at(-1)?.payload;
+  // As Pull Request's tab list does: each keydown moves the tab with replaceState, in its own
+  // handler, below the agent's capturing one.
+  win.addEventListener('keydown', (event) => {
+    win.history.replaceState(null, '', (event as { to: string }).to);
+  });
+  const tabs = ['#pr--conversation', '#pr--commits', '#pr--files', '#pr--checks'] as const;
+  // A held key's repeats and fast presses, all in one task.
+  for (const to of [...tabs, tabs[1], tabs[2], tabs[2], tabs[2]]) {
+    win.fire('keydown', { to, repeat: true });
+  }
+  await until(() => last() !== undefined, 'the fragment');
+  await wait(20);
+  assert.deepEqual(last(), { hash: '#pr--files' });
+  // Spread over tasks, each read in turn, and the last is still the one Studio has.
+  for (const to of [tabs[3], tabs[0], tabs[2]]) {
+    win.fire('keydown', { to });
+    await wait(2);
+  }
+  await wait(20);
+  assert.deepEqual(last(), { hash: '#pr--files' });
+});
+
+test('a grant frame whose URL has no fragment sends none after its ready', async (t) => {
+  const { received, handshake } = setup(t);
+  await handshake();
+  await wait(20);
+  assert.equal(received.length, 1);
+  assert.notEqual(received[0]!.type, 'fragment');
 });
 
 test('a section that starts less than a pixel below the top of the viewport is the one scrolled reports, and one a pixel or more below is not (#7, item 7)', async (t) => {
