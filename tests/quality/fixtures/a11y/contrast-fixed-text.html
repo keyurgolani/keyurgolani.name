@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>White text in a clear fixed bar over a light banner, known-bad</title>
+    <!--
+      The other way round from contrast-glow.html: the text is in the fixed
+      layer, a bar with no background of its own, and its background is the
+      banner in the page under it, a #eee gradient. It's about 1.16:1 where
+      the page starts, and 21:1 against the page's own black.
+    -->
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 Arial,
+          'Liberation Sans',
+          Helvetica,
+          sans-serif;
+        background: #000;
+        color: #fff;
+      }
+      header {
+        position: fixed;
+        inset: 0 0 auto;
+        padding: 1rem;
+      }
+      header p {
+        margin: 0;
+      }
+      .banner {
+        height: 40vh;
+        background: linear-gradient(#eee, #eee);
+      }
+      main {
+        padding: 1rem 1rem 200vh;
+      }
+    </style>
+  </head>
+  <body>
+    <header><p>White text in a clear bar</p></header>
+    <div class="banner"></div>
+    <main>
+      <h1>A banner</h1>
+      <p>White text on the page's own black.</p>
+    </main>
+  </body>
+</html>

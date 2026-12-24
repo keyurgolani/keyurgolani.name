@@ -4649,6 +4649,43 @@ export const A11Y_CASES: readonly MetaCase[] = [
     /^contrast (?:text|large-text): 1\.\d\d:1 against its worst background pixel$/,
     contrast,
   ),
+  // axe keeps fixed layers, and absolute ones their scroller doesn't hold, apart from the text over
+  // them (lib/a11y/grids.ts): text a light one makes readable is no violation, and text in a clear
+  // fixed bar, or in a clear scroller, is measured on what's really behind it.
+  goodFile('glow-readable', 'contrast-glow-readable.html', 'contrast', async (page) => [
+    ...(await axeRule('color-contrast')(page)),
+    ...(await contrast(page)),
+  ]),
+  // Nothing of a closed panel paints, wherever its boxes are.
+  goodFile('closed-panel', 'contrast-closed-panel.html', 'contrast', contrast),
+  ...(
+    [
+      [
+        'fixed-text',
+        'contrast-fixed-text.html',
+        'white text in a clear fixed bar over a #eee banner',
+      ],
+      [
+        'glow-scroller',
+        'contrast-glow-scroller.html',
+        'white text in a clear scroller over a fixed #eee glow',
+      ],
+      [
+        'absolute-escape',
+        'contrast-absolute-escape.html',
+        "white text in a scroller over a #eee layer the scroller doesn't hold",
+      ],
+    ] as const
+  ).map(([id, file, what]) =>
+    builtCase(
+      id,
+      'contrast',
+      `tests/quality/fixtures/a11y/${file}: ${what}`,
+      readFileSync(path.join(FIXTURES, file), 'utf8'),
+      /^contrast (?:text|large-text): 1\.\d\d:1 against its worst background pixel$/,
+      contrast,
+    ),
+  ),
   // A color-mix() text color computes to Oklab, which the sampler reads: faint, it still fails.
   builtCase(
     'oklab-faint',

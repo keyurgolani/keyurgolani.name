@@ -41,6 +41,7 @@ import {
 } from './lib/a11y/contrast';
 import { ownWords, seenThrough, showsThrough } from './lib/a11y/conditions';
 import { stuckCoverScript } from './lib/a11y/covers';
+import { unseenLayers } from './lib/a11y/grids';
 import {
   centreLineChange,
   clipAround,
@@ -404,6 +405,44 @@ test("on a framed surface, the sampler leaves out only the incomplete items axe 
     ['main .studio-content p'],
   );
   assert.deepEqual(looked, ['main .studio-content p'], 'nothing samples the frame item');
+});
+
+test('a text axe passed or failed over a layer it never looked at goes to the incomplete results, once a rule, and every other result stays', async () => {
+  const node = (target: string[]) => ({ target });
+  const [over, clear, fails, framed, known] = [
+    node(['main h1']),
+    node(['main p']),
+    node(['main small']),
+    node(['iframe', 'p']),
+    node(['nav a']),
+  ];
+  const rule = (id: string, ...nodes: (typeof over)[]) => ({ id, nodes });
+  const results = {
+    violations: [rule('color-contrast', fails), rule('image-alt', over)],
+    passes: [rule('color-contrast', over, clear, framed), rule('label', over)],
+    incomplete: [rule('color-contrast', known)],
+  } as unknown as Parameters<typeof unseenLayers>[1];
+  let asked: unknown;
+  const answering = (unseen: string[]) =>
+    ({
+      evaluate: async (_script: unknown, selectors?: (string | null)[]) => {
+        if (!selectors) return undefined;
+        asked = selectors;
+        return selectors.map((each) => each !== null && unseen.includes(each));
+      },
+    }) as unknown as Parameters<typeof unseenLayers>[0];
+  const moved = await unseenLayers(answering(['main h1', 'main small']), results);
+  // What a frame holds is no element of this page's, so it's never asked about.
+  assert.deepEqual(asked, ['main small', 'main h1', 'main p', null]);
+  assert.deepEqual(moved.violations, [rule('image-alt', over)]);
+  assert.deepEqual(moved.passes, [rule('color-contrast', clear, framed), rule('label', over)]);
+  assert.deepEqual(moved.incomplete, [rule('color-contrast', known, fails, over)]);
+  // With no such text, or no contrast result, the results are axe's own.
+  assert.equal(await unseenLayers(answering([]), results), results);
+  const none = { violations: [], passes: [], incomplete: [] } as unknown as typeof results;
+  asked = undefined;
+  assert.equal(await unseenLayers(answering(['main h1']), none), none);
+  assert.equal(asked, undefined);
 });
 
 test('the sampler fails closed when its wait for an element to come to rest fails: the element is unresolved, never sampled', async () => {
