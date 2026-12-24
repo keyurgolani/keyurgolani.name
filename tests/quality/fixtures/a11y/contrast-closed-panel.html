@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A closed panel reaching past the viewport's edge, known-good</title>
+    <!--
+      A fixed bar with a closed details in it. The panel in the details keeps
+      its boxes, over the page's own layers and past the right edge of the
+      viewport, and nothing of it paints, so there is no contrast to measure.
+    -->
+    <style>
+      body {
+        margin: 0;
+        overflow-x: clip;
+        font:
+          16px/1.5 Arial,
+          'Liberation Sans',
+          Helvetica,
+          sans-serif;
+        background: #000;
+        color: #fff;
+      }
+      header {
+        position: fixed;
+        inset: auto 0 0;
+        height: 4rem;
+      }
+      details {
+        position: absolute;
+        right: 0;
+        width: 4rem;
+      }
+      .panel {
+        position: absolute;
+        bottom: 100%;
+        left: 0;
+        width: 12rem;
+        background: #eee;
+        color: #111;
+      }
+      main {
+        padding-bottom: 200vh;
+      }
+      .band {
+        width: 150vw;
+        height: 100vh;
+        background: linear-gradient(#222, #222);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>A bar</h1>
+      <div class="band"></div>
+    </main>
+    <header>
+      <details>
+        <summary>Look</summary>
+        <div class="panel">
+          <p>Nothing here paints until it opens.</p>
+          <label
+            >Scheme
+            <select>
+              <option>Light</option>
+            </select></label
+          >
+        </div>
+      </details>
+    </header>
+  </body>
+</html>
