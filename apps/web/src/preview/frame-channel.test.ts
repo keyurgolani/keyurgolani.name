@@ -17,7 +17,7 @@ import {
   startFrameChannel,
   type FrameChannelOptions,
 } from './frame-channel';
-import { el, FakeDocument, type FakeElement } from './test-support/fake-dom';
+import { el, FakeDocument, type FakeElement, FakeMutationObserver } from './test-support/fake-dom';
 
 // The frame's half of the preview channel (#7, Slice 3), against a stand-in
 // window: the agent says hello to Studio's origin alone, takes `connect`
@@ -135,6 +135,11 @@ class FakeFrame extends FakeTarget {
       },
       get activeElement() {
         return dom?.activeElement ?? null;
+      },
+      getElementById: (id: string) => dom?.querySelector(`[id="${id}"]`) ?? null,
+      /** Where a FakeMutationObserver given to the frame keeps itself: the page's document's. */
+      get observers() {
+        return dom?.observers ?? new Set();
       },
       querySelectorAll: (selector: string) => {
         if (dom) return dom.querySelectorAll(selector);
@@ -1132,6 +1137,64 @@ test('the frame reports its status in place of ready, and sends scrolled only wh
     received.map(({ type }) => type),
     ['rect'],
   );
+});
+
+test("a fragment a link followed into a tab panel, as Pull Request's tab clicked before its script sets up its tabs, goes to Studio as it is once its target is one: it picks the tab shown, not a place", async (t) => {
+  const { win, received, handshake } = setup(t);
+  const panel = el('section', { id: 'pr--files' });
+  win.dom = new FakeDocument(el('main', {}, el('a', { href: '#pr--files' }), panel));
+  await handshake();
+  const last = () =>
+    received.filter(({ type }) => type === 'fragment').at(-1)?.payload ?? { hash: '' };
+  // Before the page's script: the tab is a plain link, which the browser follows.
+  win.fire('click', click('#pr--files'));
+  win.url = new URL('#pr--files', win.url);
+  win.fire('hashchange', { isTrusted: true });
+  await wait(20);
+  assert.deepEqual(last(), { hash: '' });
+  // The script sets up its tabs, and shows the panel the fragment names: the next click or key
+  // reads the fragment again, a tab panel's now.
+  panel.setAttribute('role', 'tabpanel');
+  win.fire('click', click(null));
+  await wait(20);
+  assert.deepEqual(last(), { hash: '#pr--files' });
+  // A link followed to a place that is no tab panel still goes as none.
+  win.fire('click', click('#contact'));
+  win.url = new URL('#contact', win.url);
+  win.fire('hashchange', { isTrusted: true });
+  await wait(20);
+  assert.deepEqual(last(), { hash: '' });
+});
+
+test("a followed fragment whose target becomes a tab panel goes to Studio as soon as the page's script gives it the role, with no click or key after, and a later role change for a fragment moved on sends nothing", async (t) => {
+  const { win, received, handshake } = setup(t);
+  const panel = el('section', { id: 'pr--files' });
+  const dom = new FakeDocument(el('main', {}, el('a', { href: '#pr--files' }), panel));
+  win.dom = dom;
+  Object.assign(win, { MutationObserver: FakeMutationObserver });
+  await handshake();
+  const fragments = () =>
+    received.filter(({ type }) => type === 'fragment').map(({ payload }) => payload);
+  win.fire('click', click('#pr--files'));
+  win.url = new URL('#pr--files', win.url);
+  win.fire('hashchange', { isTrusted: true });
+  await wait(20);
+  assert.deepEqual(fragments(), []);
+  // The page's script sets up its tabs: the role alone tells the agent.
+  panel.setAttribute('role', 'tabpanel');
+  dom.flush();
+  await wait(20);
+  assert.deepEqual(fragments(), [{ hash: '#pr--files' }]);
+  // A link followed elsewhere, then a role given to the old target: nothing more goes.
+  win.fire('click', click('#contact'));
+  win.url = new URL('#contact', win.url);
+  win.fire('hashchange', { isTrusted: true });
+  await wait(20);
+  panel.setAttribute('role', 'region');
+  panel.setAttribute('role', 'tabpanel');
+  dom.flush();
+  await wait(20);
+  assert.deepEqual(fragments(), [{ hash: '#pr--files' }, { hash: '' }]);
 });
 
 test('a section that starts less than a pixel below the top of the viewport is the one scrolled reports, and one a pixel or more below is not (#7, item 7)', async (t) => {
