@@ -238,11 +238,11 @@ test('a field over the cap renders as escaped text, at once, when it skipped val
 });
 
 test("marked never nests past the renderer's ceiling, even where it nests a field deeper than the cap counts", () => {
-  // marked reads `2) >>a` as the paragraph's next line rather than a list,
-  // which the measure can't tell from a list, and nests each repeat deeper:
-  // the measure counts 10 levels here and marked opens 121. Past the
-  // renderer's ceiling the field renders as escaped text.
-  const repeat = '>>> > # h\na|b\n2) >>a\n      a|b\n';
+  // A list marker, a space, and a tab leave the quotes after them three
+  // columns in, so marked opens them. The measure takes a tab as four columns
+  // and reads them as indented code, so it counts fewer levels than marked
+  // opens. Past the renderer's ceiling the field renders as escaped text.
+  const repeat = '* \t>>>>';
   const text = repeat.repeat(40);
   assert.equal(markdownOverLimit(text), null);
   assert.ok(!renderMarkdown(text).includes('<blockquote>'), 'it renders as text');
