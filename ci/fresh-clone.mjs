@@ -475,9 +475,11 @@ export const PENDING = Object.freeze([]);
  */
 export const SKIPPED = Object.freeze({
   'README.md': {
+    'git clone https://github.com/keyurgolani/keyurgolani.name.git':
+      'the guide step of the same text covers it',
+    'cd keyurgolani.name': 'the guide step of the same text runs it',
     'pnpm install': 'the guide step of the same text runs it',
     'pnpm dev': 'the guide step of the same text runs it',
-    'docker compose up --build': "deployment.md's read-only Compose steps run it",
   },
   'docs/getting-started.md': {},
 });
