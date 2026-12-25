@@ -34,7 +34,7 @@
     "test": "tsx --test 'src/**/*.test.ts' 'src/**/*.test.tsx'"
   },
   "dependencies": {
-    "@chenglou/pretext": "^0.0.6",
+    "@chenglou/pretext": "^1.0.0",
     "@portfolio/appearance": "workspace:*",
     "@portfolio/schema": "workspace:*",
     "@portfolio/variant-contract": "workspace:*",
