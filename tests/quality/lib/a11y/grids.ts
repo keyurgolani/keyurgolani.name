@@ -112,6 +112,12 @@ export function unseenLayersScript(selectors: readonly (string | null)[]): boole
     const r = el.getBoundingClientRect();
     return r.left <= 1 && r.top <= 1 && r.right >= innerWidth - 1 && r.bottom >= innerHeight - 1;
   };
+  /** Whether `layer` is fixed or sticky, or in a box that is, which `el` isn't in: a header, a dock, or a button hanging off one. */
+  const stuck = (layer: Element, el: Element) => {
+    for (let up: Element | null = layer; up && !up.contains(el); up = up.parentElement)
+      if (['fixed', 'sticky'].includes(styleOf(up).position)) return true;
+    return false;
+  };
   /** Whether a clip-path or clip leaves only a shape of `el`, which its lines don't say. */
   const shaped = (el: Element) => {
     for (let up: Element | null = el; up; up = up.parentElement) {
@@ -170,15 +176,13 @@ export function unseenLayersScript(selectors: readonly (string | null)[]): boole
             // Where the text itself isn't in the stack, it's clipped, and nothing of it paints.
             const own = stack.findIndex((layer) => el.contains(layer));
             if (own === -1) continue;
-            // Over it, a fixed box that leaves some of the viewport clear is a cover, which a visitor
-            // scrolls it out from under (covers.ts): what it's on is what axe looked at.
+            // Over it, a stuck box that leaves some of the viewport clear is a cover, not what it's on
+            // (covers.ts): axe looked at that.
             const over = stack
               .slice(0, own)
               .some(
                 (layer) =>
-                  paints(layer) &&
-                  !looksAt(grid, layer) &&
-                  (gridOf(layer) !== 'fixed' || spans(layer)),
+                  paints(layer) && !looksAt(grid, layer) && (!stuck(layer, el) || spans(layer)),
               );
             if (over) return true;
             for (const layer of stack.slice(own)) {
