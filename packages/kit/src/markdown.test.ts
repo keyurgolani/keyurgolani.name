@@ -359,6 +359,14 @@ const DOCUMENTED: ReadonlyArray<readonly [string, string, string]> = [
   ['3. x\n4. y', '<ol>\n<li>x</li>\n<li>y</li>\n</ol>\n', '3. x\n4. y'],
   ['- [x] y\n- ~~z~~', '<ul>\n<li>y</li>\n<li>z</li>\n</ul>\n', '- [x] y\n- z'],
   ['```js\nx\n```', '<pre><code>x\n</code></pre>\n', '<code>js x </code>'],
+  // A character reference stays as the author wrote it, so the browser reads
+  // it: &#150; is an en dash there, and &#38;lt; the text &lt;.
+  [
+    '&#150; &#x26; &#38;lt; &#60;b&#62; &lt;b&gt; &copy;',
+    '<p>&#150; &#x26; &#38;lt; &#60;b&#62; &lt;b&gt; &copy;</p>\n',
+    '&#150; &#x26; &#38;lt; &#60;b&#62; &lt;b&gt; &copy;',
+  ],
+  ['![&#150; &#38;lt;](https://x.test/x.png)', '<p>&#150; &#38;lt;</p>\n', '&#150; &#38;lt;'],
   // GFM's bare URLs and emails link.
   [
     'www.x.test and x@x.test',

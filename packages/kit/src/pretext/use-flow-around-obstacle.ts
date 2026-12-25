@@ -63,7 +63,7 @@ export function useFlowAroundObstacle(
         y += lineHeight;
         continue;
       }
-      const range = layoutNextLineRange(prepared, cursor, budget);
+      const range = layoutNextLineRange(prepared, budget, cursor);
       if (range === null) break;
       const line = materializeLineRange(prepared, range);
       lines.push({

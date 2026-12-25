@@ -20,6 +20,8 @@ export function lexBlocks(source: string, options: MarkedOptions): TokensList {
   lexer.blockTokens(source.replace(/\r\n|\r/g, '\n'), tokens);
   const kept = reachable(tokens);
   for (const { src, tokens: into } of queue.splice(0) as Array<{ src: string; tokens: Token[] }>) {
+    // An inline <pre> or <code> left open ends with its block, as in marked.
+    lexer.state.inRawBlock = false;
     if (kept.has(into)) lexer.inlineTokens(src, into);
   }
   return tokens;

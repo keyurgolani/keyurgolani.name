@@ -27,6 +27,12 @@ import type * as z from './zod';
 // medians on the development machine. Every fixture, profession pair, the
 // example, and the long-text contract fixture sit at least 4 times inside
 // each limit.
+//
+// With marked 18.4.2 the search's slowest field is still well inside the
+// test's bound. One count is short there. A tab is always four columns here,
+// and marked 18 takes it to the next multiple of four, so a quote after a
+// list marker, a space, and a tab reads as indented code here and opens
+// there. The renderer's own nesting ceiling holds that.
 
 /** What a Markdown field holds that makes marked slow or deep. */
 export interface MarkdownShape {

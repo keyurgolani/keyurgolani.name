@@ -63,7 +63,7 @@ const outOfReach = (page: Page) =>
     ]
       .filter((element) => element.getClientRects().length > 0)
       // A closed More shows its summary alone.
-      .filter((element) => element.matches('summary') || !element.closest('details:not([open])'))
+      .filter((element) => !element.closest('details:not([open])') || element.matches('summary'))
       .filter((element) => {
         const scroller = element.closest('.studio-dock__settings');
         const box = (scroller ?? element).getBoundingClientRect();
