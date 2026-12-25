@@ -99,11 +99,11 @@ test('a guide command the run does not take, or a step the guide lost, fails the
   // A skip whose command the doc dropped is stale too.
   const readme = {
     ...docs,
-    'README.md': read('README.md').replace('docker compose up --build', 'docker compose up'),
+    'README.md': read('README.md').replace('pnpm dev\n', 'pnpm start\n'),
   };
   assert.ok(
     guideProblems((doc) => readme[doc]).some((p) =>
-      p.includes('no longer has "docker compose up --build"'),
+      p.includes('README.md no longer has "pnpm dev"'),
     ),
   );
 });
