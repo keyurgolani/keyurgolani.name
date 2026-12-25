@@ -174,6 +174,38 @@ test("the emphasis closer search reads a field a bounded number of times: the se
   }
 });
 
+test('openers with one closer at the end of the field, emphasis or strikethrough, step the expressions over at most 32 code units a character, at 2,048, 4,096 and 8,192 characters, through both renderers', (t) => {
+  // marked stops looking once no closer is left ahead, so openers alone cost
+  // it little. One closer at the end keeps every opener looking, and all but
+  // the last find it's another's: the openers times the length again.
+  const lengths = [MARKDOWN_MAX_LENGTH / 4, MARKDOWN_MAX_LENGTH / 2, MARKDOWN_MAX_LENGTH];
+  for (const openers of ['emphasis', 'strikethrough']) {
+    for (const mode of ['block', 'inline'] as const) {
+      const counts = lengths.map((length) => {
+        const text = searchField('one closer of each mark at the end', openers, 'cjk', length);
+        assert.ok(text, `a field of ${length} characters`);
+        assert.equal(markdownOverLimit(text), null, `${length}: it keeps to every limit`);
+        assert.equal(markdownOverLimit(text, 'inline'), null, `${length}: and inline`);
+        return { length: text.length, units: steps(RENDER[mode], text) };
+      });
+      t.diagnostic(
+        `${openers}, ${mode}: ${counts.map(({ length, units }) => `${units} code units at ${length} (${(units / length).toFixed(1)} a character)`).join(', ')}`,
+      );
+      for (const { length, units } of counts) {
+        assert.ok(
+          units <= 32 * length,
+          `${openers}, ${mode}: ${units} code units at ${length} characters`,
+        );
+      }
+      const growth = counts[2]!.units / counts[0]!.units;
+      assert.ok(
+        growth < 5,
+        `${openers}, ${mode}: four times the length steps ${growth.toFixed(1)} times the code units`,
+      );
+    }
+  }
+});
+
 test('a field over the cap renders as escaped text, at once, when it skipped validation', () => {
   // The review's slow fields (#65): up to seconds through marked, and the
   // last past what marked can lex at all.
@@ -206,11 +238,11 @@ test('a field over the cap renders as escaped text, at once, when it skipped val
 });
 
 test("marked never nests past the renderer's ceiling, even where it nests a field deeper than the cap counts", () => {
-  // marked reads `2) >>a` as the paragraph's next line rather than a list,
-  // which the measure can't tell from a list, and nests each repeat deeper:
-  // the measure counts 10 levels here and marked opens 121. Past the
-  // renderer's ceiling the field renders as escaped text.
-  const repeat = '>>> > # h\na|b\n2) >>a\n      a|b\n';
+  // A list marker, a space, and a tab leave the quotes after them three
+  // columns in, so marked opens them. The measure takes a tab as four columns
+  // and reads them as indented code, so it counts fewer levels than marked
+  // opens. Past the renderer's ceiling the field renders as escaped text.
+  const repeat = '* \t>>>>';
   const text = repeat.repeat(40);
   assert.equal(markdownOverLimit(text), null);
   assert.ok(!renderMarkdown(text).includes('<blockquote>'), 'it renders as text');

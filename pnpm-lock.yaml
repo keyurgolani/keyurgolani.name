@@ -427,8 +427,8 @@ importers:
         specifier: ^2.1.1
         version: 2.1.1
       marked:
-        specifier: ^15.0.6
-        version: 15.0.12
+        specifier: ^18.4.2
+        version: 18.4.2
       sanitize-html:
         specifier: 2.19.0
         version: 2.19.0
@@ -2861,9 +2861,9 @@ packages:
       '@types/three': '>=0.134.0'
       three: '>=0.134.0'
 
-  marked@15.0.12:
-    resolution: {integrity: sha512-8dD6FusOQSrpv9Z1rdNMdlSgQOIP880DHqnohobOmYLElGEqAL/JvxvuxZO16r4HtjTlfPRDC1hbvxC9dPN2nA==}
-    engines: {node: '>= 18'}
+  marked@18.4.2:
+    resolution: {integrity: sha512-EHujIgGWudiac7qfNcbxZNaxyQej0dGsZhcxGzbnO4HeqaAntrvOnVE5RGrDRMMLjnmooblSINei/xD05Ma0wQ==}
+    engines: {node: '>= 20'}
     hasBin: true
 
   math-intrinsics@1.1.0:
@@ -5438,7 +5438,7 @@ snapshots:
       '@types/three': 0.170.0
       three: 0.170.0
 
-  marked@15.0.12: {}
+  marked@18.4.2: {}
 
   math-intrinsics@1.1.0: {}
 
