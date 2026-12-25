@@ -172,7 +172,9 @@ export function Dialog({
   };
   // A backdrop tap, where the browser has no closedby="any" to close it itself.
   const dismiss = (event: MouseEvent<HTMLDialogElement>, element: HTMLDialogElement) => {
-    if ('closedBy' in element || event.target !== element) return;
+    // `as object`: TypeScript 6's DOM types say every dialog has closedBy, so testing
+    // the element itself would narrow it to never. A browser without it is why this runs.
+    if ('closedBy' in (element as object) || event.target !== element) return;
     if (onBackdrop({ x: event.clientX, y: event.clientY }, element.getBoundingClientRect())) {
       element.close();
     }
