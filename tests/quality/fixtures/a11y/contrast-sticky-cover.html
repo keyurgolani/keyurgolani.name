@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Text a sticky header's button hangs over, known-good</title>
+    <!--
+      A #111 sticky header, whose #eee button hangs 16px below it. Under it, a
+      frame that sticks to the header's edge holds a strip that scrolls
+      sideways, and the strip's #111 bar says "Scene 2 of 8" in #ababab, about
+      8:1. The button's box is over the top of that text's line, and no scroll
+      takes it off: header and frame stick together. The button is a cover,
+      not what the text is on, so axe's own reading of it stands.
+    -->
+    <style>
+      body {
+        margin: 0;
+        font:
+          13px/1.3 Arial,
+          'Liberation Sans',
+          Helvetica,
+          sans-serif;
+        background: #fff;
+        color: #111;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        height: 40px;
+        background: #111;
+      }
+      .button {
+        width: 106px;
+        height: 56px;
+        margin-left: 300px;
+        background: #eee;
+      }
+      .frame {
+        position: sticky;
+        top: 40px;
+        height: 560px;
+      }
+      .strip {
+        overflow-x: auto;
+      }
+      .track {
+        width: 3000px;
+        height: 500px;
+        padding-top: 8px;
+      }
+      .bar {
+        width: 800px;
+        padding: 5px 0 5px 310px;
+        background: #111;
+        color: #ababab;
+      }
+      .room {
+        height: 1500px;
+      }
+    </style>
+  </head>
+  <body>
+    <header><div class="button">Appearance</div></header>
+    <main>
+      <div class="room">
+        <div class="frame">
+          <div class="strip" tabindex="0">
+            <div class="track">
+              <div class="bar"><span>Scene 2 of 8</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

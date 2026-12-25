@@ -4656,6 +4656,8 @@ export const A11Y_CASES: readonly MetaCase[] = [
     ...(await axeRule('color-contrast')(page)),
     ...(await contrast(page)),
   ]),
+  // A sticky header's button over a text is a cover, as a fixed one is, not what the text is on.
+  goodFile('sticky-cover', 'contrast-sticky-cover.html', 'contrast', contrast),
   // Nothing of a closed panel paints, wherever its boxes are.
   goodFile('closed-panel', 'contrast-closed-panel.html', 'contrast', contrast),
   ...(
