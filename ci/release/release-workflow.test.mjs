@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
+import { STANDIN_CAP } from './lost-shards.mjs';
 
 const SOURCE = readFileSync(
   new URL('../../.github/workflows/release.yml', import.meta.url),
@@ -17,10 +18,26 @@ const TAG_IF =
   /^\$\{\{ github\.ref_type == 'tag'( && needs\.classify\.outputs\.kind == '(rc|final)')? \}\}$/;
 // rc-quality's three matrix jobs: one matrix makes at most 256 jobs (tests/quality/lib/full-shards.ts).
 const QUALITY_JOBS = ['rc-quality-1', 'rc-quality-2', 'rc-quality-3'];
+// rc-quality's job once more, for the shards whose runner GitHub lost (ci/release/lost-shards.mjs),
+// and the job that finds them.
+const STANDIN = 'rc-quality-standin';
+const LOST = 'rc-quality-lost';
+/** Every job that runs a release shard: rc-quality's three and the stand-in. */
+const SHARD_JOBS = [...QUALITY_JOBS, STANDIN];
+// The candidate's jobs after its quality gate run on their own needs' results, not on success():
+// a lost shard's job stays failed, and the gate stood in for it.
+const AFTER_GATE = ['rc-tag', 'rc-release', 'rc-promote-rerun'];
+/** The condition of a candidate's job that runs once every need of `needs` succeeded. */
+const allSucceeded = (needs) =>
+  `\${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && ${needs
+    .map((need) => `needs.${need}.result == 'success'`)
+    .join(' && ')} }}`;
 const RC_JOBS = [
   'rc-verify',
   'rc-quality-plan',
   ...QUALITY_JOBS,
+  LOST,
+  STANDIN,
   'rc-quality-verdict',
   'rc-rehearsal',
   'rc-build',
@@ -92,8 +109,8 @@ test('the workflow token is contents: read, and each write is a tag-gated job of
   });
   for (const id of Object.keys(JOBS)) {
     if (DRY_RUN_JOBS.includes(id)) continue;
-    // The quality jobs' own conditions, held exactly below, start with the tag's.
-    if (QUALITY_JOBS.includes(id) || id === 'rc-quality-verdict') {
+    // The quality jobs' own conditions and those after the gate, held exactly below, start with the tag's.
+    if ([...SHARD_JOBS, LOST, 'rc-quality-verdict', ...AFTER_GATE].includes(id)) {
       assert.match(
         JOBS[id].if,
         /github\.ref_type == 'tag' && needs\.classify\.outputs\.kind == 'rc'/,
@@ -140,7 +157,7 @@ test('the dry run holds contents: read, no secret, and never reaches GHCR', () =
 });
 
 test("the candidate's quality gate holds contents: read and no secret, and rc-tag waits on it", () => {
-  for (const id of ['rc-quality-plan', ...QUALITY_JOBS, 'rc-quality-verdict']) {
+  for (const id of ['rc-quality-plan', ...SHARD_JOBS, 'rc-quality-verdict']) {
     assert.equal(JOBS[id].permissions, undefined, `${id} keeps the workflow's contents: read`);
     assert.doesNotMatch(
       JSON.stringify(JOBS[id]),
@@ -151,6 +168,20 @@ test("the candidate's quality gate holds contents: read and no secret, and rc-ta
   }
   // tests/quality/full-shards.test.ts holds its shards, timeout, and commands.
   assert.ok(JOBS['rc-tag'].needs.includes('rc-quality-verdict'));
+  // rc-quality-lost reads the run's jobs, artifacts and annotations, and holds nothing else: its
+  // token reaches one step, the one that reads them, and no registry.
+  const lost = JOBS[LOST];
+  assert.deepEqual(lost.permissions, { contents: 'read', actions: 'read', checks: 'read' });
+  assert.equal(lost.env, undefined, 'no job-wide env, so the token reaches one step');
+  const holding = stepsOf(LOST).filter((each) =>
+    /github\.token|GITHUB_TOKEN/.test(JSON.stringify(each)),
+  );
+  assert.deepEqual(
+    holding.map((each) => each.run),
+    ['node ci/release/lost-shards.mjs find'],
+  );
+  assert.doesNotMatch(JSON.stringify(lost), /secrets\./);
+  assert.deepEqual(uses(LOST, 'docker/login-action'), []);
 });
 
 test("rc-quality's three matrix jobs are one job but for their id, shard list and max-parallel, and the verdict runs only when each passed or was handed no shard", () => {
@@ -185,14 +216,72 @@ test("rc-quality's three matrix jobs are one job but for their id, shard list an
   assert.match(SOURCE, /name: reports-quality-release-\$\{\{ matrix\.shard \}\}/);
   const job = (k) => `needs.rc-quality-${k}.result`;
   const handed = (k) => `needs.rc-quality-plan.outputs.shards${k}`;
+  // Or it failed, and rc-quality-lost found only shards GitHub lost, and their stand-ins passed.
+  const stood = `needs.${LOST}.result == 'success' && needs.${STANDIN}.result == 'success'`;
   assert.equal(
     JOBS['rc-quality-verdict'].if,
     `\${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-plan.result == 'success' && ${[
       1, 2, 3,
     ]
-      .map((k) => `(${job(k)} == 'success' || (${job(k)} == 'skipped' && ${handed(k)} == '[]'))`)
+      .map(
+        (k) =>
+          `(${job(k)} == 'success' || (${job(k)} == 'skipped' && ${handed(k)} == '[]') || (${job(k)} == 'failure' && ${stood}))`,
+      )
       .join(' && ')} }}`,
   );
+  // The stand-in is rc-quality's job but for its name, its condition, its needs, and its shards,
+  // the ones rc-quality-lost hands it, at most STANDIN_CAP of them, all at once.
+  const standin = structuredClone(JOBS[STANDIN]);
+  assert.equal(
+    standin.name,
+    'rc-quality-standin (${{ matrix.shard }}/${{ needs.rc-quality-plan.outputs.count }})',
+  );
+  assert.equal(
+    standin.if,
+    `\${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.${LOST}.result == 'success' }}`,
+  );
+  assert.deepEqual(standin.needs, ['classify', 'rc-quality-plan', LOST]);
+  assert.equal(standin.strategy.matrix.shard, `\${{ fromJSON(needs.${LOST}.outputs.shards) }}`);
+  assert.equal(standin.strategy['max-parallel'], STANDIN_CAP);
+  const shardJob = structuredClone(JOBS['rc-quality-1']);
+  for (const each of [standin, shardJob]) {
+    for (const key of ['name', 'if', 'needs']) delete each[key];
+    delete each.strategy.matrix.shard;
+    delete each.strategy['max-parallel'];
+  }
+  assert.deepEqual(
+    standin,
+    shardJob,
+    'the stand-in runs the shard as rc-quality does, step for step',
+  );
+  // rc-quality-lost runs only once a quality job failed, after all three, and hands on the shards.
+  assert.equal(
+    JOBS[LOST].if,
+    `\${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-plan.result == 'success' && (${[
+      1, 2, 3,
+    ]
+      .map((k) => `${job(k)} == 'failure'`)
+      .join(' || ')}) }}`,
+  );
+  assert.deepEqual(JOBS[LOST].outputs, {
+    shards: '${{ steps.find.outputs.shards }}',
+    standins: '${{ steps.find.outputs.standins }}',
+  });
+  const find = stepsOf(LOST).find((each) => each.id === 'find');
+  assert.deepEqual(find.env, {
+    GITHUB_TOKEN: '${{ github.token }}',
+    SHARD_COUNT: '${{ needs.rc-quality-plan.outputs.count }}',
+  });
+  // The verdict records the stand-ins, when there were any, in its reports and summary.
+  const record = stepsOf('rc-quality-verdict').find((each) =>
+    /lost-shards\.mjs record/.test(each.run ?? ''),
+  );
+  assert.deepEqual(record, {
+    name: 'Record the shards stood in for',
+    if: `\${{ needs.${LOST}.result == 'success' }}`,
+    env: { STANDINS: `\${{ needs.${LOST}.outputs.standins }}` },
+    run: 'node ci/release/lost-shards.mjs record reports/quality/standins.json',
+  });
   // And it judges the merged plan whole: every shard of the count, every job's.
   const merge = stepsOf('rc-quality-verdict').find((each) =>
     /pnpm ci:quality-release/.test(each.run ?? ''),
@@ -393,7 +482,7 @@ test("once a candidate's release is out, rc-promote-rerun re-runs its final tag'
   const job = JOBS['rc-promote-rerun'];
   // It asks GitHub to run the final's promotion again, and promote-check still decides.
   assert.deepEqual(job.permissions, { contents: 'read', actions: 'write' });
-  assert.equal(job.if, "${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}");
+  assert.equal(job.if, allSucceeded(['classify', 'rc-release']));
   const steps = stepsOf('rc-promote-rerun');
   assert.equal(steps.length, 1, 'one step, no checkout, no registry');
   const [rerun] = steps;
@@ -428,12 +517,22 @@ test('each step waits on the one before it', () => {
   assert.deepEqual(needs('rc-scan'), ['classify', 'rc-merge']);
   assert.deepEqual(needs('rc-quality-plan'), ['classify', 'rc-verify']);
   for (const id of QUALITY_JOBS) assert.deepEqual(needs(id), ['classify', 'rc-quality-plan']);
-  assert.deepEqual(needs('rc-quality-verdict'), [
+  assert.deepEqual(needs(LOST), [
     'classify',
     'rc-quality-1',
     'rc-quality-2',
     'rc-quality-3',
     'rc-quality-plan',
+  ]);
+  assert.deepEqual(needs(STANDIN), ['classify', LOST, 'rc-quality-plan']);
+  assert.deepEqual(needs('rc-quality-verdict'), [
+    'classify',
+    'rc-quality-1',
+    'rc-quality-2',
+    'rc-quality-3',
+    LOST,
+    'rc-quality-plan',
+    STANDIN,
   ]);
   assert.deepEqual(needs('rc-rehearsal'), ['classify', 'rc-verify']);
   assert.deepEqual(needs('rc-smoke'), ['classify', 'rc-merge']);
@@ -445,7 +544,7 @@ test('each step waits on the one before it', () => {
     'rc-scan',
     'rc-smoke',
   ]);
-  assert.deepEqual(needs('rc-release'), ['classify', 'rc-merge', 'rc-scan', 'rc-tag']);
+  assert.deepEqual(needs('rc-release'), ['classify', 'rc-merge', LOST, 'rc-scan', 'rc-tag']);
   assert.deepEqual(needs('rc-promote-rerun'), ['classify', 'rc-release']);
   assert.deepEqual(needs('dry-run'), ['dry-run-build']);
   assert.deepEqual(needs('promote-verify'), ['classify']);
@@ -496,10 +595,10 @@ test('scan findings upload for one day only, and the logs get counts from scan-g
       .map((s) => ({ id, ...s.with })),
   );
   const reports = uploads.filter((u) => u.path === 'reports/');
-  // The quality gate's shards (each of its three jobs') and verdict among them: the shards keep
-  // seven days, the rest one.
+  // The quality gate's shards (each of its three jobs' and the stand-in's) and verdict among them:
+  // the shards keep seven days, the rest one.
   assert.deepEqual(reports.map((u) => u.name).sort(), [
-    ...QUALITY_JOBS.map(() => 'reports-quality-release-${{ matrix.shard }}'),
+    ...SHARD_JOBS.map(() => 'reports-quality-release-${{ matrix.shard }}'),
     'reports-quality-release-verdict',
     'reports-release-dry-run',
     'reports-release-promote-scan',
@@ -754,7 +853,7 @@ const RETRIED = [
 ];
 
 /** The minutes each of `id`'s tries of `minutes` stops at. */
-const tryMinutes = (id, minutes) => (QUALITY_JOBS.includes(id) ? minutes.shard : minutes.other);
+const tryMinutes = (id, minutes) => (SHARD_JOBS.includes(id) ? minutes.shard : minutes.other);
 
 /** The retried actions `id` uses. */
 const retriedIn = (id) => RETRIED.filter(({ action }) => uses(id, action).length > 0);
@@ -775,7 +874,8 @@ const retryConditions = (id) =>
 const OWN_MINUTES = {
   'rc-verify': 5,
   'rc-quality-plan': 20,
-  ...Object.fromEntries(QUALITY_JOBS.map((id) => [id, 120])),
+  ...Object.fromEntries(SHARD_JOBS.map((id) => [id, 120])),
+  [LOST]: 5,
   'rc-quality-verdict': 15,
   'rc-rehearsal': 45,
   'rc-build': 45,
@@ -806,14 +906,14 @@ test("no job or step of a candidate's or a final's run sets continue-on-error bu
           .slice(0, 1)
           .map((first) => `${id}, ${first.uses}: continue-on-error`),
       ),
-      ...(QUALITY_JOBS.includes(id) ? [`${id}, Upload the verdict files: continue-on-error`] : []),
+      ...(SHARD_JOBS.includes(id) ? [`${id}, Upload the verdict files: continue-on-error`] : []),
     ]),
   );
   // Storage's "The server is busy" failed shard 633 of v1.0.2-rc.2, whose every test had passed.
   // So the verdict files go up once more when their upload fails: the same action and files, under
   // a name of their own, since the failed upload may still hold its name. The step is held whole,
   // so its own failure fails the shard.
-  for (const id of QUALITY_JOBS) {
+  for (const id of SHARD_JOBS) {
     const steps = stepsOf(id);
     const at = steps.findIndex((each) => each.id === 'verdict-upload');
     const first = steps[at];
@@ -884,7 +984,7 @@ test("every checkout and setup-node of the tag path is tried again in the job's 
     if (uses(id, 'actions/setup-node').length > 0) {
       assert.equal(firstOf('actions/setup-node'), 3, id);
     }
-    if (QUALITY_JOBS.includes(id)) assert.equal(steps[6].name, 'Install, with no cache', id);
+    if (SHARD_JOBS.includes(id)) assert.equal(steps[6].name, 'Install, with no cache', id);
     // The retry is the job's own: no step reads the attempt or asks for a re-run.
     assert.doesNotMatch(JSON.stringify(JOBS[id]), /run_attempt|RUN_ATTEMPT|rerun/i, id);
     // Every try at its timeout and every wait still leave the job its own minutes inside its
@@ -921,24 +1021,33 @@ test("rc-verify's two checks run unconditioned, and every step if: on a candidat
   assert.deepEqual(conditioned, [
     ...retryConditions('rc-verify'),
     ...retryConditions('rc-quality-plan'),
-    ...QUALITY_JOBS.flatMap((id) => [
-      ...retryConditions(id),
-      [id, 'Scrub reports', '${{ always() }}'],
-      [id, 'Failure summary', '${{ always() }}'],
-      [id, 'Pack the verdict files', "${{ always() && steps.scrub.outcome == 'success' }}"],
-      [id, 'Upload the verdict files', "${{ always() && steps.pack.outcome == 'success' }}"],
-      [
-        id,
-        'Upload the verdict files again',
-        "${{ always() && steps.verdict-upload.outcome == 'failure' }}",
-      ],
-      [
-        id,
-        'Upload reports',
-        "${{ always() && steps.scrub.outcome == 'success' && steps.pack.outputs.clean != 'true' }}",
-      ],
-    ]),
+    ...[...QUALITY_JOBS, LOST, STANDIN].flatMap((id) =>
+      id === LOST
+        ? retryConditions(id)
+        : [
+            ...retryConditions(id),
+            [id, 'Scrub reports', '${{ always() }}'],
+            [id, 'Failure summary', '${{ always() }}'],
+            [id, 'Pack the verdict files', "${{ always() && steps.scrub.outcome == 'success' }}"],
+            [id, 'Upload the verdict files', "${{ always() && steps.pack.outcome == 'success' }}"],
+            [
+              id,
+              'Upload the verdict files again',
+              "${{ always() && steps.verdict-upload.outcome == 'failure' }}",
+            ],
+            [
+              id,
+              'Upload reports',
+              "${{ always() && steps.scrub.outcome == 'success' && steps.pack.outputs.clean != 'true' }}",
+            ],
+          ],
+    ),
     ...retryConditions('rc-quality-verdict'),
+    [
+      'rc-quality-verdict',
+      'Record the shards stood in for',
+      `\${{ needs.${LOST}.result == 'success' }}`,
+    ],
     ['rc-quality-verdict', 'Failure summary', '${{ always() }}'],
     ['rc-quality-verdict', 'Upload reports', '${{ always() }}'],
     ...retryConditions('rc-rehearsal'),
@@ -972,7 +1081,7 @@ test("rc-verify's two checks run unconditioned, and every step if: on a candidat
 test("each quality shard's reports and verdict files keep seven days, so a run at 12 at a time or a retag's wait still finds the first wave's", () => {
   // At 16 at a time the release scope's 611 shards run about 51 hours, so the first wave's
   // uploads are that old when the verdict reads them; at 12 about 67, within hours of three days.
-  for (const id of QUALITY_JOBS) {
+  for (const id of SHARD_JOBS) {
     const uploads = JOBS[id].steps.filter((s) =>
       (s.uses ?? '').startsWith('actions/upload-artifact@'),
     );
@@ -993,4 +1102,43 @@ test("promote-release's notes name the published package, the one the release po
   assert.ok(notes, 'promote-release writes its notes with notes.mjs');
   assert.equal(notes.env.IMAGE, '${{ needs.promote.outputs.published }}');
   assert.equal(JOBS.promote.outputs.published, '${{ env.PUBLISHED }}');
+});
+
+test("the candidate's jobs after its quality gate run once each of their needs succeeded, a lost shard's red job aside", () => {
+  // GitHub's success() reads every job before, so a lost shard's failed job would skip rc-tag,
+  // rc-release and rc-promote-rerun even with the gate green. Each runs on its own needs instead:
+  // where no shard was lost that's the same condition, since every job before them has to succeed
+  // for those needs to, and where one was, the gate's own condition is what lets them on.
+  assert.equal(JOBS['rc-tag'].if, allSucceeded(JOBS['rc-tag'].needs));
+  // rc-release reads rc-quality-lost only for its record, so a skipped one is fine: when it ran
+  // and failed, the gate never passed.
+  assert.equal(
+    JOBS['rc-release'].if,
+    `${allSucceeded(JOBS['rc-release'].needs.filter((need) => need !== LOST)).slice(0, -3)} && (needs.${LOST}.result == 'success' || needs.${LOST}.result == 'skipped') }}`,
+  );
+  assert.equal(JOBS['rc-promote-rerun'].if, allSucceeded(JOBS['rc-promote-rerun'].needs));
+  // Each names the gate's path: rc-tag waits on the verdict, rc-release on rc-tag, rc-promote-rerun on rc-release.
+  assert.ok(JOBS['rc-tag'].needs.includes('rc-quality-verdict'));
+  assert.ok(JOBS['rc-release'].needs.includes('rc-tag'));
+  assert.ok(JOBS['rc-promote-rerun'].needs.includes('rc-release'));
+  // No other job of the tag path runs past a failure: each is the tag's plain condition, which
+  // implies success(), or one of the quality jobs' held exactly above.
+  for (const id of TAG_JOBS) {
+    if ([...SHARD_JOBS, LOST, 'rc-quality-verdict', ...AFTER_GATE].includes(id)) continue;
+    assert.match(JOBS[id].if, TAG_IF, id);
+  }
+});
+
+test("the notes of a candidate and of a final say which shards were stood in for, from rc-quality-lost's record and promote-check's", () => {
+  const rc = stepsOf('rc-release').find((s) => /ci\/release\/notes\.mjs/.test(s.run ?? ''));
+  assert.equal(rc.env.STANDINS, `\${{ needs.${LOST}.outputs.standins }}`);
+  const final = stepsOf('promote-release').find((s) => /ci\/release\/notes\.mjs/.test(s.run ?? ''));
+  assert.equal(final.env.STANDINS, '${{ needs.promote-verify.outputs.standins }}');
+  assert.equal(JOBS['promote-verify'].outputs.standins, '${{ steps.check.outputs.standins }}');
+  // promote-check reads the lost shards' annotations again, so promote-verify can read checks.
+  assert.deepEqual(JOBS['promote-verify'].permissions, {
+    contents: 'read',
+    actions: 'read',
+    checks: 'read',
+  });
 });

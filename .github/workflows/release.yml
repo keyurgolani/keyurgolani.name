@@ -857,10 +857,205 @@ jobs:
   # when every shard passed: each rc-quality job succeeded, or skipped
   # because rc-quality-plan handed it no shard. So any shard that fails or
   # times out stops the release, and rc-tag waits on it.
+  # A shard GitHub loses: "The hosted runner lost communication with the server",
+  # the job failed with its quality step never concluded, and no verdict, reports
+  # or log of it left. v1.1.2-rc.1 lost shard 392 at 88 minutes, 29 hours into
+  # its run, and rc.2 shard 576 at 115, 25 hours into its, and a candidate can't
+  # re-run a shard (timing-rerun). So once a quality job failed, rc-quality-lost reads this
+  # attempt's jobs, the failed shards' annotations and the run's verdict artifacts
+  # (ci/release/lost-shards.mjs), and hands rc-quality-standin the shards GitHub
+  # lost: each failed with its quality step never concluded, GitHub's lost-runner
+  # annotation its only failure annotation, and no verdict of it uploaded, in the
+  # run's first attempt, at most two of them. Any other red shard, one that ran and
+  # failed, timed out or was cancelled, or evidence it can't read, fails it, and
+  # the candidate fails as before. It holds actions: read and checks: read for
+  # those reads and nothing else, and runs no install.
+  rc-quality-lost:
+    name: rc-quality-lost
+    needs: [classify, rc-quality-plan, rc-quality-1, rc-quality-2, rc-quality-3]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-plan.result == 'success' && (needs.rc-quality-1.result == 'failure' || needs.rc-quality-2.result == 'failure' || needs.rc-quality-3.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    permissions:
+      contents: read # check out the tagged commit
+      actions: read # read this run's jobs and artifacts
+      checks: read # read the failed shard jobs' annotations
+    outputs:
+      shards: ${{ steps.find.outputs.shards }}
+      standins: ${{ steps.find.outputs.standins }}
+    steps:
+      # Its checkout is tried again when it fails, in the same attempt (the header
+      # says why), each try stopped at 3 minutes.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the shards whose runner GitHub lost
+        id: find
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHARD_COUNT: ${{ needs.rc-quality-plan.outputs.count }}
+        run: node ci/release/lost-shards.mjs find
+
+  # Each lost shard run again, whole and fresh, in the same first attempt, so its
+  # numbers are a first run's and no shard's are ever taken twice: rc-quality's job
+  # but for its name, its condition and needs, and its shards, rc-quality-lost's,
+  # two at most and both at once (ci/release/release-workflow.test.mjs). It runs
+  # once all three quality jobs have ended, so the release's 19 job slots are free
+  # by then. Its verdict files upload under the shard's own names, which the lost
+  # shard never took, so the verdict merges every shard as it always has.
+  rc-quality-standin:
+    name: rc-quality-standin (${{ matrix.shard }}/${{ needs.rc-quality-plan.outputs.count }})
+    needs: [classify, rc-quality-plan, rc-quality-lost]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-lost.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: ${{ fromJSON(needs.rc-quality-lost.outputs.shards) }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
+      options: --user 1001 --ipc=host --init
+    env:
+      # The image this job runs in, so the visual cells know they're in it.
+      QUALITY_CONTAINER: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
+    steps:
+      # A git-transport blip fails a shard before any test, and a candidate can't re-run one
+      # (timing-rerun, tests/quality/lib/perf/timing.ts): on 12-18 at 20:00-20:04Z, HTTP/2
+      # CANCELs, early EOFs, bad pack headers and a 503 outlasted the checkout's own three tries,
+      # about a minute, and failed shards 292, 293, 294 and 296 of v1.0.2-rc.5. So a failed
+      # checkout is tried once more in the same attempt five minutes later, and a failed
+      # setup-node a minute later: the same action and inputs, and the second try isn't quiet, so
+      # when it fails too, so does the shard. A healthy checkout takes about 10 seconds and a
+      # setup-node under 10, so each try stops at 10 and 5 minutes: a stalled download, like the
+      # one that held setup-node in quality-pr (16/16) of ci run 50384695018 to its 30-minute
+      # timeout on 12-18, fails and is tried again rather than holding the shard.
+      - id: checkout
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        run: sleep 300
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        timeout-minutes: 10
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup-node
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Wait before setting up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        run: sleep 60
+      - name: Set up Node again
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 5
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install, with no cache
+        run: corepack enable && pnpm install --frozen-lockfile
+      - name: pnpm ci:quality-full --shard=${{ matrix.shard }}/${{ needs.rc-quality-plan.outputs.count }}
+        env:
+          SHARD: ${{ matrix.shard }}/${{ needs.rc-quality-plan.outputs.count }}
+          CI_REPRO_COMMAND: pnpm ci:quality-full --shard=${{ matrix.shard }}/${{ needs.rc-quality-plan.outputs.count }}
+          QUALITY_CANARY_FILE: ${{ runner.temp }}/quality-canary
+          QUALITY_SECRETS_FILE: ${{ runner.temp }}/quality-secrets
+          QUALITY_RELEASE_SCOPE: quality/release/scope.json
+        run: pnpm ci:quality-full "--shard=$SHARD"
+      # The reports upload only when this succeeds: it deletes what it can't
+      # read, and fails when it did, or when the canary is still in any.
+      - name: Scrub reports
+        id: scrub
+        if: ${{ always() }}
+        run: node tests/quality/scrub.mjs
+        env:
+          QUALITY_CANARY_FILE: ${{ runner.temp }}/quality-canary
+          QUALITY_SECRETS_FILE: ${{ runner.temp }}/quality-secrets
+      - name: Failure summary
+        if: ${{ always() }}
+        run: node ci/summarize.mjs
+      # The three files the merge reads of this shard, its quality plan, summary and verdict,
+      # its perf cells' readings and its failure records, gzipped and apart from its reports
+      # (ci/release/shard-verdict.mjs), so the verdict downloads a few MB a shard where every
+      # shard's reports would be tens of GB. The pack also says whether the shard is clean.
+      - name: Pack the verdict files
+        id: pack
+        if: ${{ always() && steps.scrub.outcome == 'success' }}
+        run: node ci/release/shard-verdict.mjs pack reports "$RUNNER_TEMP/verdict"
+      # Storage can refuse an upload ("The server is busy" failed shard 633 of v1.0.2-rc.2, its
+      # every test passed), and a candidate can't re-run a shard. So a failed upload is tried once
+      # more, under a name of its own, since the failed one may still hold its name. The second
+      # isn't quiet: when it fails too, so does the shard. Were both to land, the merge refuses
+      # the shard as reported twice.
+      - name: Upload the verdict files
+        id: verdict-upload
+        if: ${{ always() && steps.pack.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verdict-quality-release-${{ matrix.shard }}
+          path: ${{ runner.temp }}/verdict/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the verdict files again
+        if: ${{ always() && steps.verdict-upload.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verdict-quality-release-retry-${{ matrix.shard }}
+          path: ${{ runner.temp }}/verdict/
+          if-no-files-found: ignore
+          retention-days: 7
+      # The reports only when the pack can't call the shard clean, a missing or failed pack
+      # included: the verdict's download lists at most 1,000 of the run's artifacts, so a run
+      # whose every shard is clean holds one artifact a shard.
+      - name: Upload reports
+        if: ${{ always() && steps.scrub.outcome == 'success' && steps.pack.outputs.clean != 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-quality-release-${{ matrix.shard }}
+          path: reports/
+          if-no-files-found: ignore
+          # Seven days: at 19 at a time the first wave's reports must outlast the last wave's
+          # end before the verdict downloads them, about 45 hours at the release scope's 611
+          # shards, and about 67 at 12, which with a retag's wait comes within hours of three.
+          retention-days: 7
+
   rc-quality-verdict:
     name: rc-quality-verdict
-    needs: [classify, rc-quality-plan, rc-quality-1, rc-quality-2, rc-quality-3]
-    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-plan.result == 'success' && (needs.rc-quality-1.result == 'success' || (needs.rc-quality-1.result == 'skipped' && needs.rc-quality-plan.outputs.shards1 == '[]')) && (needs.rc-quality-2.result == 'success' || (needs.rc-quality-2.result == 'skipped' && needs.rc-quality-plan.outputs.shards2 == '[]')) && (needs.rc-quality-3.result == 'success' || (needs.rc-quality-3.result == 'skipped' && needs.rc-quality-plan.outputs.shards3 == '[]')) }}
+    needs:
+      [
+        classify,
+        rc-quality-plan,
+        rc-quality-1,
+        rc-quality-2,
+        rc-quality-3,
+        rc-quality-lost,
+        rc-quality-standin,
+      ]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.rc-quality-plan.result == 'success' && (needs.rc-quality-1.result == 'success' || (needs.rc-quality-1.result == 'skipped' && needs.rc-quality-plan.outputs.shards1 == '[]') || (needs.rc-quality-1.result == 'failure' && needs.rc-quality-lost.result == 'success' && needs.rc-quality-standin.result == 'success')) && (needs.rc-quality-2.result == 'success' || (needs.rc-quality-2.result == 'skipped' && needs.rc-quality-plan.outputs.shards2 == '[]') || (needs.rc-quality-2.result == 'failure' && needs.rc-quality-lost.result == 'success' && needs.rc-quality-standin.result == 'success')) && (needs.rc-quality-3.result == 'success' || (needs.rc-quality-3.result == 'skipped' && needs.rc-quality-plan.outputs.shards3 == '[]') || (needs.rc-quality-3.result == 'failure' && needs.rc-quality-lost.result == 'success' && needs.rc-quality-standin.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 31
     steps:
@@ -918,6 +1113,12 @@ jobs:
           SHARD_COUNT: ${{ needs.rc-quality-plan.outputs.count }}
           QUALITY_RELEASE_SCOPE: quality/release/scope.json
         run: pnpm ci:quality-release --merged "$SHARDS" --shards "$SHARD_COUNT"
+      # Which shards rc-quality-standin ran for, and why, in the verdict's reports and summary.
+      - name: Record the shards stood in for
+        if: ${{ needs.rc-quality-lost.result == 'success' }}
+        env:
+          STANDINS: ${{ needs.rc-quality-lost.outputs.standins }}
+        run: node ci/release/lost-shards.mjs record reports/quality/standins.json
       - name: Failure summary
         if: ${{ always() }}
         run: node ci/summarize.mjs
@@ -1383,7 +1584,9 @@ jobs:
   rc-tag:
     name: rc-tag
     needs: [classify, rc-merge, rc-scan, rc-smoke, rc-quality-verdict, rc-rehearsal]
-    if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
+    # Each need succeeded, not success(): that reads every job before, and a shard GitHub lost
+    # stays failed when rc-quality-standin passed in its place (rc-quality-verdict's condition).
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.classify.result == 'success' && needs.rc-merge.result == 'success' && needs.rc-scan.result == 'success' && needs.rc-smoke.result == 'success' && needs.rc-quality-verdict.result == 'success' && needs.rc-rehearsal.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 21
     permissions:
@@ -1429,8 +1632,9 @@ jobs:
 
   rc-release:
     name: rc-release
-    needs: [classify, rc-merge, rc-scan, rc-tag]
-    if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
+    # rc-quality-lost only for its record of the stand-ins, so the notes name them.
+    needs: [classify, rc-quality-lost, rc-merge, rc-scan, rc-tag]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.classify.result == 'success' && needs.rc-merge.result == 'success' && needs.rc-scan.result == 'success' && needs.rc-tag.result == 'success' && (needs.rc-quality-lost.result == 'success' || needs.rc-quality-lost.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 21
     permissions:
@@ -1470,6 +1674,7 @@ jobs:
           SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STANDINS: ${{ needs.rc-quality-lost.outputs.standins }}
           SBOMS: ${{ runner.temp }}/sboms
         run: |
           node ci/release/notes.mjs > "$RUNNER_TEMP/notes.md"
@@ -1477,16 +1682,17 @@ jobs:
 
   # The candidate's last job. A final tag already pushed on this commit had
   # its promotion refused while this run was still going, since promote-check
-  # promotes only a candidate whose release run has ended green. So once the
-  # pre-release is out, this asks GitHub to re-run the final tag's release
-  # run, and promote-check decides again, as for a final pushed now. It never
+  # promotes only a candidate whose release run has ended green, or red only
+  # on shards it stood in for. So once the pre-release is out, this asks
+  # GitHub to re-run the final tag's release run, and promote-check decides
+  # again, as for a final pushed now. It never
   # makes a tag, a release, or an image, and it never fails this run: what it
   # can't do it logs, and the fallback is the final run's Re-run all jobs
   # (docs/releasing.md, Promotion).
   rc-promote-rerun:
     name: rc-promote-rerun
     needs: [classify, rc-release]
-    if: ${{ github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' }}
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && needs.classify.result == 'success' && needs.rc-release.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1550,10 +1756,12 @@ jobs:
     permissions:
       contents: read # check out the tags
       actions: read # read the candidate's release runs
+      checks: read # read the annotations of any shard its run stood in for
     outputs:
       rc-tag: ${{ steps.check.outputs.rc-tag }}
       source-ref: ${{ steps.check.outputs.source-ref }}
       targets: ${{ steps.check.outputs.targets }}
+      standins: ${{ steps.check.outputs.standins }}
     steps:
       # Its checkout is tried again when it fails, in the same attempt (the header
       # says why), each try stopped at 3 minutes.
@@ -1892,6 +2100,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           CANDIDATE: v${{ needs.promote-verify.outputs.rc-tag }}
           TARGETS: ${{ needs.promote.outputs.targets }}
+          STANDINS: ${{ needs.promote-verify.outputs.standins }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           node ci/release/notes.mjs > "$RUNNER_TEMP/notes.md"

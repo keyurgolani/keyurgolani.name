@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { renderNotes } from './notes.mjs';
+
+const NOTES = fileURLToPath(new URL('./notes.mjs', import.meta.url));
 
 const DIGEST = `sha256:${'c'.repeat(64)}`;
 const base = {
@@ -63,4 +67,68 @@ test('promotion notes pull from the published package with no login, since only 
       `gh attestation verify oci://ghcr.io/owner/portfolio@${DIGEST} --repo owner/repo`,
     ),
   );
+});
+
+// A candidate whose run stood in for a shard GitHub lost (ci/release/lost-shards.mjs) says so, and
+// so does its final: which shards, why, and the lost job; with none, the notes are as they were.
+const STANDIN = {
+  shard: '576/640',
+  job: 160655589256,
+  url: 'https://github.com/owner/repo/actions/runs/2/job/160655589256',
+  runner: 'GitHub Actions 1000065109',
+  started: '2026-12-27T13:30:05Z',
+  ended: '2026-12-27T15:25:06Z',
+  reason: 'The hosted runner lost communication with the server.',
+};
+
+test('notes name each shard the release run stood in for, and why, and say nothing of stand-ins when there were none', () => {
+  for (const extra of [
+    { tag: 'v1.2.0-rc.3' },
+    { tag: 'v1.2.0', candidate: 'v1.2.0-rc.3', targets: ['1.2.0'] },
+  ]) {
+    const plain = renderNotes({ ...base, ...extra });
+    assert.equal(renderNotes({ ...base, ...extra, standins: [] }), plain);
+    assert.doesNotMatch(plain, /stood in/);
+    const notes = renderNotes({ ...base, ...extra, standins: [STANDIN] });
+    assert.match(notes, /## Quality shards stood in for/);
+    assert.ok(
+      notes.includes(
+        `- 576/640: The hosted runner lost communication with the server. [Job 160655589256](${STANDIN.url}) on GitHub Actions 1000065109, 13:30:05Z to 15:25:06Z on 2026-12-27.`,
+      ),
+    );
+    assert.match(
+      notes,
+      /ran again, whole and fresh, in the same first attempt of the release run, and passed/,
+    );
+    // It comes after the summary line, before Pull.
+    assert.ok(notes.indexOf('## Quality shards stood in for') < notes.indexOf('## Pull'));
+  }
+});
+
+test("the notes read STANDINS as rc-quality-lost and promote-check write it: unset, empty or [] is none, and anything else must be a lost shard's record", () => {
+  const run = (standins) =>
+    execFileSync('node', [NOTES], {
+      env: {
+        PATH: process.env.PATH,
+        TAG: 'v1.2.0-rc.3',
+        IMAGE: base.image,
+        DIGEST,
+        SHA: base.sha,
+        REPOSITORY: base.repository,
+        ...(standins === undefined ? {} : { STANDINS: standins }),
+      },
+      encoding: 'utf8',
+      stdio: 'pipe',
+    });
+  const plain = run(undefined);
+  assert.equal(run(''), plain);
+  assert.equal(run('[]'), plain);
+  assert.match(run(JSON.stringify([STANDIN])), /576\/640: The hosted runner lost communication/);
+  for (const bad of [
+    'x',
+    JSON.stringify([{ ...STANDIN, reason: 'flaky' }]),
+    JSON.stringify([STANDIN, STANDIN, STANDIN]),
+  ]) {
+    assert.throws(() => run(bad), undefined, bad);
+  }
 });

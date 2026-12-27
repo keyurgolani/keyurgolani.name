@@ -555,12 +555,15 @@ test('the caps: 12 shard jobs at once a night, 19 at release across its three jo
   ] as const) {
     assert.equal(each.env?.[SCOPE_ENV], SCOPE_FILE, where);
   }
+  // And, when a shard's runner was lost, the shards stood in for (ci/release/lost-shards.mjs).
   assert.deepEqual(RELEASE['rc-quality-verdict']!.needs, [
     'classify',
     'rc-quality-plan',
     'rc-quality-1',
     'rc-quality-2',
     'rc-quality-3',
+    'rc-quality-lost',
+    'rc-quality-standin',
   ]);
   // The catalog's plan and shards wait for the quality shards, however they ended, so the night
   // peaks at the quality shards' 16, then the plan beside quality-verdict and seven catalog shards. The
