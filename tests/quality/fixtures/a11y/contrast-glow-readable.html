@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dark text raised over a fixed light layer, known-good</title>
+    <!--
+      A fixed white layer over the top 60vh of a black page, a gradient, and
+      #333 text raised over it. The layer is what makes the text readable, at
+      about 12.6:1. Judged against the page's own black, which the layer
+      hides, it would be about 1.7:1 and a violation. That's how axe 4.14.1
+      reads it. It isn't black, which axe leaves incomplete on black.
+    -->
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 Arial,
+          'Liberation Sans',
+          Helvetica,
+          sans-serif;
+        background: #000;
+        color: #fff;
+      }
+      .layer {
+        position: fixed;
+        inset: 0 0 auto;
+        height: 60vh;
+        background: linear-gradient(#fff, #fff);
+      }
+      main {
+        padding: 1rem 1rem 200vh;
+      }
+      .raised {
+        position: relative;
+        z-index: 1;
+        color: #333;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="layer"></div>
+    <main>
+      <h1 class="raised">A light layer</h1>
+      <p class="raised">Dark text raised over the white layer.</p>
+    </main>
+  </body>
+</html>
