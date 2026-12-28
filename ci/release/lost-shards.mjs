@@ -11,12 +11,16 @@
 // lost, and rc-quality-standin runs each again, whole and fresh, in the same first attempt, as a
 // job of its own that is rc-quality's job but for its name and where its shards come from.
 //
-// It stands in only for a shard GitHub lost, and every one of these must hold for the shard
-// (lostRunnerReasons, standinsFor):
+// Or a shard's setup fails before its tests start: v1.1.2-rc.3 lost shard 547 to a runner whose
+// fetch hung in both checkouts, so its quality step was skipped and nothing was measured.
+//
+// It stands in only for a shard lost in one of those two ways, and every one of these must hold for
+// the shard (lostShardReasons, standinsFor):
 //
 // - the run is in its first attempt;
-// - the shard's job failed, its quality step (pnpm ci:quality-full --shard=n/m) never concluded,
-//   and every failure annotation of the job is GitHub's own RUNNER_LOST, at least one of them;
+// - the shard's job failed, and either its quality step (pnpm ci:quality-full --shard=n/m) never
+//   concluded and every failure annotation of the job is GitHub's own RUNNER_LOST, at least one of
+//   them, or its quality step was skipped after a step before it failed (NEVER_STARTED);
 // - the run holds no verdict artifact of the shard, under either of its names, so no numbers of
 //   it were ever taken;
 // - every shard of the plan has one job in this attempt, each of them ended, and at most
@@ -46,6 +50,8 @@ import { githubGet, githubList } from './github.mjs';
 
 /** GitHub's annotation on a job whose hosted runner it lost, its first sentence. */
 export const RUNNER_LOST = 'The hosted runner lost communication with the server.';
+/** Why a shard whose setup failed left no result: its quality step was skipped. */
+export const NEVER_STARTED = "The shard's setup failed, so its tests never started.";
 /** The most shards a candidate may have stood in for. */
 export const STANDIN_CAP = 2;
 /** rc-quality's job names: `rc-quality (n/m)`. */
@@ -67,8 +73,24 @@ export const verdictArtifacts = (n) => [
 
 const isRunnerLost = (annotation) => String(annotation?.message ?? '').startsWith(RUNNER_LOST);
 
-/** Why `job`, a shard's job with its `annotations`, isn't a shard GitHub lost: [] when it is. */
-export function lostRunnerReasons(job, annotations) {
+/** Whether `job`, a shard's job, never started its tests: a step before its quality step failed,
+ * and the quality step, listed once, was skipped. */
+export function neverStarted(job) {
+  const match = SHARD_JOB.exec(String(job?.name ?? ''));
+  if (!match) return false;
+  const steps = Array.isArray(job.steps) ? job.steps : [];
+  const quality = steps.filter((step) => step?.name === qualityStep(`${match[1]}/${match[2]}`));
+  return (
+    quality.length === 1 &&
+    quality[0].status === 'completed' &&
+    quality[0].conclusion === 'skipped' &&
+    steps.some((step) => step?.conclusion === 'failure' && step.number < quality[0].number)
+  );
+}
+
+/** Why `job`, a shard's job with its `annotations`, isn't a lost shard: [] when it is, its runner
+ * lost by GitHub or its tests never started. */
+export function lostShardReasons(job, annotations) {
   const name = String(job?.name ?? 'a job');
   const match = SHARD_JOB.exec(name);
   if (!match) return [`${name} isn't a release shard's job`];
@@ -80,14 +102,18 @@ export function lostRunnerReasons(job, annotations) {
   const steps = (Array.isArray(job.steps) ? job.steps : []).filter(
     (step) => step?.name === qualityStep(shard),
   );
+  const unstarted = neverStarted(job);
   if (steps.length !== 1) {
     reasons.push(`${name} lists its step ${qualityStep(shard)} ${steps.length} times, not once`);
-  } else if (steps[0].status === 'completed' || (steps[0].conclusion ?? null) !== null) {
+  } else if (
+    !unstarted &&
+    (steps[0].status === 'completed' || (steps[0].conclusion ?? null) !== null)
+  ) {
     reasons.push(`${name}'s quality step concluded ${steps[0].conclusion ?? steps[0].status}`);
   }
   if (!Array.isArray(annotations)) {
     reasons.push(`${name}'s annotations weren't read`);
-  } else {
+  } else if (!unstarted) {
     const failures = annotations.filter((each) => each?.annotation_level === 'failure');
     if (!failures.some(isRunnerLost)) reasons.push(`no annotation of ${name} says ${RUNNER_LOST}`);
     const other = failures.filter((each) => !isRunnerLost(each));
@@ -114,7 +140,7 @@ export function standinEntry(job) {
     runner: job?.runner_name ?? null,
     started: job?.started_at ?? null,
     ended: job?.completed_at ?? null,
-    reason: RUNNER_LOST,
+    reason: neverStarted(job) ? NEVER_STARTED : RUNNER_LOST,
   };
 }
 
@@ -172,7 +198,7 @@ export function standinsFor({ attempt, count, jobs, annotations, artifacts }) {
   }
   const why = [];
   for (const [n, job] of failed) {
-    why.push(...lostRunnerReasons(job, annotations?.[String(job.id)]));
+    why.push(...lostShardReasons(job, annotations?.[String(job.id)]));
     const found = artifacts?.[String(n)];
     if (!Array.isArray(found)) why.push(`the run's verdict artifacts of shard ${n} weren't read`);
     else {
@@ -194,10 +220,10 @@ export function standinsFor({ attempt, count, jobs, annotations, artifacts }) {
 
 /**
  * Why `run`, a candidate's release run whose latest attempt's jobs are `jobs`, isn't one whose
- * only red is shards GitHub lost and the run stood in for: [] when it is. `annotations` holds each
+ * only red is lost shards the run stood in for: [] when it is. `annotations` holds each
  * failed shard job's annotations by job id, as read. promote-check's rule for a run that didn't
  * end green: its first attempt, every job green or skipped but at most STANDIN_CAP shard jobs,
- * each one GitHub lost (lostRunnerReasons), rc-quality-lost green, and a green stand-in for each
+ * each one lost (lostShardReasons), rc-quality-lost green, and a green stand-in for each
  * lost shard and for no other.
  */
 export function standinRunReasons(run, jobs, annotations) {
@@ -218,7 +244,7 @@ export function standinRunReasons(run, jobs, annotations) {
       `${lost.length} shard jobs failed, past the ${STANDIN_CAP} a candidate may have stood in for`,
     );
   } else {
-    for (const job of lost) reasons.push(...lostRunnerReasons(job, annotations?.[String(job.id)]));
+    for (const job of lost) reasons.push(...lostShardReasons(job, annotations?.[String(job.id)]));
   }
   if (!list.some((job) => job?.name === LOST_JOB && job.conclusion === 'success')) {
     reasons.push(`${LOST_JOB} didn't succeed`);
@@ -267,7 +293,10 @@ export function parseStandins(text) {
         `a stand-in's fields are ${keys.join(', ')}, not ${STANDIN_FIELDS.join(', ')}`,
       );
     }
-    if (!/^[1-9]\d*\/[1-9]\d*$/.test(String(entry.shard)) || entry.reason !== RUNNER_LOST) {
+    if (
+      !/^[1-9]\d*\/[1-9]\d*$/.test(String(entry.shard)) ||
+      ![RUNNER_LOST, NEVER_STARTED].includes(entry.reason)
+    ) {
       throw new Error(`${JSON.stringify(entry.shard)} isn't a lost shard's stand-in`);
     }
   }
