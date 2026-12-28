@@ -852,6 +852,25 @@ const RETRIED = [
   },
 ];
 
+// v1.1.2-rc.3's shard 547 lost the candidate before any test: its fetch hung on one connection for
+// each checkout's whole 10 minutes, and a fetch that hangs never reaches the checkout's own retry.
+test("every job's git gives up on a stalled fetch in a minute, so the checkout's own three tries fit inside each shard try's timeout, and no job sets it otherwise", () => {
+  assert.equal(WORKFLOW.env.GIT_HTTP_LOW_SPEED_LIMIT, '1000');
+  assert.equal(WORKFLOW.env.GIT_HTTP_LOW_SPEED_TIME, '60');
+  // Three stalled fetches and the checkout's two waits between them, 20 seconds each at most.
+  const { minutes } = RETRIED.find(({ id }) => id === 'checkout');
+  assert.ok(3 * Number(WORKFLOW.env.GIT_HTTP_LOW_SPEED_TIME) + 2 * 20 < minutes.shard * 60);
+  for (const [id, job] of Object.entries(JOBS)) {
+    for (const env of [job.env, ...stepsOf(id).map((each) => each.env)]) {
+      assert.deepEqual(
+        Object.keys(env ?? {}).filter((name) => name.startsWith('GIT_HTTP_')),
+        [],
+        id,
+      );
+    }
+  }
+});
+
 /** The minutes each of `id`'s tries of `minutes` stops at. */
 const tryMinutes = (id, minutes) => (SHARD_JOBS.includes(id) ? minutes.shard : minutes.other);
 

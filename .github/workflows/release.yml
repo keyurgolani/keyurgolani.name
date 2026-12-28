@@ -88,6 +88,12 @@ env:
   NODE_VERSION: 22.24.0
   TZ: UTC
   PLATFORMS: linux/amd64,linux/arm64
+  # git gives up on a transfer that stays under 1,000 bytes a second for a
+  # minute. The checkout tries a failed fetch three times, but a fetch that hangs
+  # never fails: v1.1.2-rc.3's shard 547 hung on one connection for each of its
+  # checkouts' whole 10 minutes.
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
 
 jobs:
   # ---- the dry run, on pull requests --------------------------------------
