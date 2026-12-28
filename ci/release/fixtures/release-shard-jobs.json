@@ -1,0 +1,578 @@
+{
+  "lost-576": {
+    "job": {
+      "id": 160655589256,
+      "run_id": 51961348231,
+      "run_attempt": 1,
+      "name": "rc-quality (576/640)",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-27T13:30:04Z",
+      "completed_at": "2026-12-27T15:25:06Z",
+      "runner_name": "GitHub Actions 1000065109",
+      "html_url": "https://github.com/keyurgolani/keyurgolani.name/actions/runs/51961348231/job/160655589256",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Initialize containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Wait before checking out again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 4
+        },
+        {
+          "name": "Check out again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Wait before setting up Node again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7
+        },
+        {
+          "name": "Set up Node again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Install, with no cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "pnpm ci:quality-full --shard=576/640",
+          "status": "in_progress",
+          "conclusion": null,
+          "number": 10
+        },
+        {
+          "name": "Scrub reports",
+          "status": "pending",
+          "conclusion": null,
+          "number": 11
+        },
+        {
+          "name": "Failure summary",
+          "status": "pending",
+          "conclusion": null,
+          "number": 12
+        },
+        {
+          "name": "Pack the verdict files",
+          "status": "pending",
+          "conclusion": null,
+          "number": 13
+        },
+        {
+          "name": "Upload the verdict files",
+          "status": "pending",
+          "conclusion": null,
+          "number": 14
+        },
+        {
+          "name": "Upload the verdict files again",
+          "status": "pending",
+          "conclusion": null,
+          "number": 15
+        },
+        {
+          "name": "Upload reports",
+          "status": "pending",
+          "conclusion": null,
+          "number": 16
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "status": "pending",
+          "conclusion": null,
+          "number": 30
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "pending",
+          "conclusion": null,
+          "number": 31
+        },
+        {
+          "name": "Stop containers",
+          "status": "pending",
+          "conclusion": null,
+          "number": 32
+        }
+      ]
+    },
+    "annotations": [
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+      }
+    ]
+  },
+  "lost-392": {
+    "job": {
+      "id": 159986481848,
+      "run_id": 51751692869,
+      "run_attempt": 1,
+      "name": "rc-quality (392/640)",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-26T11:43:04Z",
+      "completed_at": "2026-12-26T13:11:06Z",
+      "runner_name": "GitHub Actions 1000064494",
+      "html_url": "https://github.com/keyurgolani/keyurgolani.name/actions/runs/51751692869/job/159986481848",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Initialize containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Wait before checking out again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 4
+        },
+        {
+          "name": "Check out again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Wait before setting up Node again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7
+        },
+        {
+          "name": "Set up Node again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Install, with no cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "pnpm ci:quality-full --shard=392/640",
+          "status": "in_progress",
+          "conclusion": null,
+          "number": 10
+        },
+        {
+          "name": "Scrub reports",
+          "status": "pending",
+          "conclusion": null,
+          "number": 11
+        },
+        {
+          "name": "Failure summary",
+          "status": "pending",
+          "conclusion": null,
+          "number": 12
+        },
+        {
+          "name": "Pack the verdict files",
+          "status": "pending",
+          "conclusion": null,
+          "number": 13
+        },
+        {
+          "name": "Upload the verdict files",
+          "status": "pending",
+          "conclusion": null,
+          "number": 14
+        },
+        {
+          "name": "Upload the verdict files again",
+          "status": "pending",
+          "conclusion": null,
+          "number": 15
+        },
+        {
+          "name": "Upload reports",
+          "status": "pending",
+          "conclusion": null,
+          "number": 16
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "status": "pending",
+          "conclusion": null,
+          "number": 30
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "pending",
+          "conclusion": null,
+          "number": 31
+        },
+        {
+          "name": "Stop containers",
+          "status": "pending",
+          "conclusion": null,
+          "number": 32
+        }
+      ]
+    },
+    "annotations": [
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+      }
+    ]
+  },
+  "failed-511": {
+    "job": {
+      "id": 153690220963,
+      "run_id": 49873359182,
+      "run_attempt": 1,
+      "name": "rc-quality (511/640)",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-17T06:24:25Z",
+      "completed_at": "2026-12-17T07:14:33Z",
+      "runner_name": "GitHub Actions 1000056782",
+      "html_url": "https://github.com/keyurgolani/keyurgolani.name/actions/runs/49873359182/job/153690220963",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Initialize containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Install, with no cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "pnpm ci:quality-full --shard=511/640",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 6
+        },
+        {
+          "name": "Scrub reports",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Failure summary",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Pack the verdict files",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Upload the verdict files",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Upload the verdict files again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11
+        },
+        {
+          "name": "Upload reports",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 22
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 23
+        },
+        {
+          "name": "Stop containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 24
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 25
+        }
+      ]
+    },
+    "annotations": [
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "Process completed with exit code 1."
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "quality-full failed",
+        "message": "quality-full failed after 2957.5s. Reproduce locally with: pnpm ci:quality-full --shard=511/640"
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "quality unlisted-failure",
+        "message": "unlisted-failure: composition:horizontal-cinema missing-media / horizontal-cinema/platform-neutral/warm-parchment/humanist-ui/dark > 1024x768 contrast-more > horizontal-cinema missing-media / at 1024x768, contrast-more: focus perimeter on #chapter-craft > div:nth-child(3) > nav:nth-child(2) > ol:nth-child(2) > li:nth-child(1) > a:nth-child(1) failed, and the records list doesn't name it. To list it, fill in its owner and routed row: {\"cell\":\"composition:horizontal-cinema missing-media / horizontal-cinema/platform-neutral/warm-parchment/humanist-ui/dark\",\"viewport\":\"1024x768\",\"row\":\"contrast-more\",\"engine\":\"chromium\",\"check\":\"focus\",\"rule\":\"perimeter\",\"target\":\"#chapter-craft > div:nth-child(3) > nav:nth-child(2) > ol:nth-child(2) > li:nth-child(1) > a:nth-child(1)\",\"owner\":\"<owner: the lane or person who fixes it>\",\"routed\":\"<routed: the row that fixes it, as row <n>>\"}"
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "quality unlisted-failure",
+        "message": "unlisted-failure: composition:horizontal-cinema missing-media / horizontal-cinema/platform-neutral/warm-parchment/humanist-ui/dark > 1024x768 forced-colors > horizontal-cinema missing-media / at 1024x768, forced-colors: focus perimeter on #chapter-craft > div:nth-child(3) > nav:nth-child(2) > ol:nth-child(2) > li:nth-child(1) > a:nth-child(1) failed, and the records list doesn't name it. To list it, fill in its owner and routed row: {\"cell\":\"composition:horizontal-cinema missing-media / horizontal-cinema/platform-neutral/warm-parchment/humanist-ui/dark\",\"viewport\":\"1024x768\",\"row\":\"forced-colors\",\"engine\":\"chromium\",\"check\":\"focus\",\"rule\":\"perimeter\",\"target\":\"#chapter-craft > div:nth-child(3) > nav:nth-child(2) > ol:nth-child(2) > li:nth-child(1) > a:nth-child(1)\",\"owner\":\"<owner: the lane or person who fixes it>\",\"routed\":\"<routed: the row that fixes it, as row <n>>\"}"
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "quality tests-failed",
+        "message": "tests-failed: 2 test(s) failed: composition:horizontal-cinema missing-media / horizontal-cinema/platform-neutral/warm-parchment/humanist-ui/dark > 1024x768 forced-colors > horizontal-cinema missing-media / at 1024x768, forced-colors; composition:horizontal-cinema missing-media / horizontal-cinema/platform-neutral/warm-parchment/humanist-ui/dark > 1024x768 contrast-more > horizontal-cinema missing-media / at 1024x768, contrast-more"
+      }
+    ]
+  },
+  "cancelled-375": {
+    "job": {
+      "id": 160655589917,
+      "run_id": 51961348231,
+      "run_attempt": 1,
+      "name": "rc-quality (375/640)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "started_at": "2026-12-27T15:04:41Z",
+      "completed_at": "2026-12-27T15:34:01Z",
+      "runner_name": "GitHub Actions 1000065138",
+      "html_url": "https://github.com/keyurgolani/keyurgolani.name/actions/runs/51961348231/job/160655589917",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Initialize containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Wait before checking out again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 4
+        },
+        {
+          "name": "Check out again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Wait before setting up Node again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7
+        },
+        {
+          "name": "Set up Node again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Install, with no cache",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "pnpm ci:quality-full --shard=375/640",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "number": 10
+        },
+        {
+          "name": "Scrub reports",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 11
+        },
+        {
+          "name": "Failure summary",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Pack the verdict files",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 13
+        },
+        {
+          "name": "Upload the verdict files",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 14
+        },
+        {
+          "name": "Upload the verdict files again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15
+        },
+        {
+          "name": "Upload reports",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 16
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 30
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31
+        },
+        {
+          "name": "Stop containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 32
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 33
+        }
+      ]
+    },
+    "annotations": [
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The run was canceled by @owner."
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "Process completed with exit code 1."
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The operation was canceled."
+      }
+    ]
+  }
+}

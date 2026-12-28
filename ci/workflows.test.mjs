@@ -465,7 +465,11 @@ const PREFLIGHT_SHA = '${{ needs.preflight-verify.outputs.sha }}';
 
 /** The release.yml job `id` as rc-preflight.yml runs it: on the verified commit, under its own names. */
 function asPreflight(id) {
-  let text = JSON.stringify(RELEASE.jobs[id]);
+  const source = structuredClone(RELEASE.jobs[id]);
+  // A candidate stands in for a shard GitHub lost (ci/release/lost-shards.mjs); a preflight
+  // doesn't, so its verdict has no record of stand-ins, and a lost shard fails it as before.
+  source.steps = source.steps.filter((step) => !/rc-quality-lost/.test(JSON.stringify(step)));
+  let text = JSON.stringify(source);
   for (const [own, release] of Object.entries(PREFLIGHT_OF)) {
     text = text.replaceAll(`needs.${release}.`, `needs.${own}.`);
   }
@@ -515,10 +519,16 @@ test("rc-preflight runs release.yml's quality gate step for step, on the commit 
   // The verdict runs only when every shard passed, as the release's does: each quality job
   // succeeded, or skipped with no shard handed it. Its condition is the release verdict's, but the
   // tag's, under the preflight's names.
-  let release = RELEASE.jobs['rc-quality-verdict'].if.replace(
-    "github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && ",
-    "needs.preflight-verify.result == 'success' && ",
-  );
+  let release = RELEASE.jobs['rc-quality-verdict'].if
+    .replace(
+      "github.ref_type == 'tag' && needs.classify.outputs.kind == 'rc' && ",
+      "needs.preflight-verify.result == 'success' && ",
+    )
+    // But the stand-ins', which a preflight doesn't have.
+    .replaceAll(
+      / \|\| \(needs\.rc-quality-[123]\.result == 'failure' && needs\.rc-quality-lost\.result == 'success' && needs\.rc-quality-standin\.result == 'success'\)/g,
+      '',
+    );
   for (const [own, id] of Object.entries(PREFLIGHT_OF)) {
     release = release.replaceAll(`needs.${id}.`, `needs.${own}.`);
   }

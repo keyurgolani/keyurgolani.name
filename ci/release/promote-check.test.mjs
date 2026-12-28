@@ -2,7 +2,11 @@
 // fixture `git for-each-ref` output.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readScope } from './verify-scope.mjs';
 import {
@@ -12,6 +16,8 @@ import {
   passedRuns,
   pendingBaselines,
   BASELINE_PENDING_FILE,
+  promotionOutputs,
+  releaseAnnotations,
   releaseJobs,
   REQUIRED_RC_JOBS,
 } from './promote-check.mjs';
@@ -281,5 +287,215 @@ test('no list call of rc-verify or promote-check reads one page: each runs, jobs
     const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /githubGet\(\s*`[^`]*\/actions\/(runs|workflows)\//, file);
     assert.match(source, /githubList\(/, file);
+  }
+});
+
+// A candidate whose one red is a shard GitHub lost and the run stood in for (ci/release/lost-shards.mjs):
+// its run ends failure, since a matrix job failed, and still promotes; anything more refuses.
+const SHARD_JOBS = JSON.parse(
+  readFileSync(new URL('./fixtures/release-shard-jobs.json', import.meta.url), 'utf8'),
+);
+const LOST = SHARD_JOBS['lost-576'];
+const standinRun = (change = {}) => ({
+  ...RUNS.find((run) => run.id === 202),
+  conclusion: 'failure',
+  run_attempt: 1,
+  ...change,
+});
+const standinJobs = (extra = []) => [
+  ...PASSED,
+  { name: 'rc-quality (575/640)', conclusion: 'success' },
+  LOST.job,
+  { name: 'rc-quality-lost', conclusion: 'success' },
+  { name: 'rc-quality-standin (576/640)', conclusion: 'success' },
+  ...extra,
+];
+
+test('a candidate whose only red is a lost shard it stood in for promotes, and the verdict names the stand-in', () => {
+  const verdict = evaluatePromotion(
+    input({
+      runs: [standinRun()],
+      jobsByRun: { 202: standinJobs() },
+      annotations: { [LOST.job.id]: LOST.annotations },
+    }),
+  );
+  assert.deepEqual(verdict.reasons, []);
+  assert.equal(verdict.ok, true);
+  assert.deepEqual(
+    verdict.standins.map((each) => each.shard),
+    ['576/640'],
+  );
+  assert.equal(verdict.standins[0].job, LOST.job.id);
+  // promote-verify hands the record on to promote-release's notes.
+  assert.ok(promotionOutputs(verdict).includes(`standins=${JSON.stringify(verdict.standins)}`));
+  // A green run names none.
+  assert.deepEqual(evaluatePromotion(input()).standins, []);
+  assert.ok(promotionOutputs(evaluatePromotion(input())).includes('standins=[]'));
+});
+
+test("a failed candidate run promotes only when each piece of the stand-in's evidence holds", () => {
+  const annotations = { [LOST.job.id]: LOST.annotations };
+  const failed = SHARD_JOBS['failed-511'];
+  const cases = {
+    'no stand-in': [
+      standinRun(),
+      standinJobs().filter((job) => !job.name.startsWith('rc-quality-standin')),
+      annotations,
+    ],
+    'rc-quality-lost not green': [
+      standinRun(),
+      standinJobs().filter((job) => job.name !== 'rc-quality-lost'),
+      annotations,
+    ],
+    'annotations unread': [standinRun(), standinJobs(), {}],
+    'attempt 2': [standinRun({ run_attempt: 2 }), standinJobs(), annotations],
+    'a shard that ran and failed': [
+      standinRun(),
+      [
+        ...standinJobs(),
+        failed.job,
+        { name: 'rc-quality-standin (511/640)', conclusion: 'success' },
+      ],
+      { ...annotations, [failed.job.id]: failed.annotations },
+    ],
+    'another red job': [
+      standinRun(),
+      standinJobs([{ name: 'rc-smoke (arm64)', conclusion: 'failure' }]),
+      annotations,
+    ],
+    'the gate not green': [
+      standinRun(),
+      standinJobs().map((job) =>
+        job.name === 'rc-quality-verdict' ? { ...job, conclusion: 'skipped' } : job,
+      ),
+      annotations,
+    ],
+    'a cancelled run': [standinRun({ conclusion: 'cancelled' }), standinJobs(), annotations],
+  };
+  for (const [label, [run, jobs, read]] of Object.entries(cases)) {
+    const verdict = evaluatePromotion(
+      input({ runs: [run], jobsByRun: { 202: jobs }, annotations: read }),
+    );
+    assert.equal(verdict.ok, false, label);
+    assert.match(verdict.reasons.join(), /has no passed release run/, label);
+  }
+});
+
+test("the release runs' jobs are read for a failed run too, and the annotations only of a failed run's failed shard jobs, up to the cap", async () => {
+  const routes = [];
+  const runs = [standinRun(), { ...RUNS.find((run) => run.id === 203) }];
+  const get = async (route) => {
+    routes.push(route);
+    if (route.includes('/jobs?'))
+      return { jobs: route.includes('/runs/202/') ? standinJobs() : PASSED };
+    if (route.includes(`/check-runs/${LOST.job.id}/annotations`)) return LOST.annotations;
+    throw new Error(`unexpected ${route}`);
+  };
+  const jobsByRun = await releaseJobs('/repos/o/r', runs, get);
+  assert.deepEqual(Object.keys(jobsByRun).sort(), ['202', '203']);
+  const annotations = await releaseAnnotations('/repos/o/r', runs, jobsByRun, get);
+  assert.deepEqual(annotations, { [LOST.job.id]: LOST.annotations });
+  assert.deepEqual(
+    routes.filter((route) => route.includes('annotations')),
+    [`/repos/o/r/check-runs/${LOST.job.id}/annotations?per_page=100&page=1`],
+  );
+  // Past the cap none are read: the run is refused whatever they say.
+  const many = [1, 2, 3].map((n) => ({ ...LOST.job, id: n, name: `rc-quality (${n}/640)` }));
+  routes.length = 0;
+  assert.deepEqual(
+    await releaseAnnotations('/repos/o/r', [standinRun()], { 202: [...PASSED, ...many] }, get),
+    {},
+  );
+  assert.deepEqual(routes, []);
+});
+
+// promote-check as promote-verify runs it: in the candidate's checkout, against an API that
+// answers for one red candidate run with a lost shard it stood in for, writing GITHUB_OUTPUT.
+test("promote-check's run writes promote-verify's outputs, the stand-ins among them", async () => {
+  const dir = mkdtempSync(path.join(process.env.QUALITY_TMPDIR ?? tmpdir(), 'promote-cli-'));
+  const git = (...args) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@t',
+        '-c',
+        'commit.gpgsign=false',
+        '-c',
+        'tag.gpgsign=false',
+        ...args,
+      ],
+      { cwd: dir, encoding: 'utf8' },
+    ).trim();
+  const write = (file, value) => {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), `${JSON.stringify(value)}\n`);
+  };
+  let server;
+  try {
+    git('init', '-q');
+    write(BASELINE_PENDING_FILE, {});
+    write('quality/release/scope.json', {
+      release: '1.2.0-rc.2',
+      scope: 'full',
+      records: 'records.json',
+    });
+    write('quality/release/records.json', []);
+    git('add', '-A');
+    git('commit', '-q', '-m', 'candidate');
+    const sha = git('rev-parse', 'HEAD');
+    git('tag', '-a', '-m', 'rc', 'v1.2.0-rc.2');
+    const run = standinRun({ head_sha: sha });
+    const routes = [];
+    server = createServer((request, response) => {
+      const url = new URL(request.url, 'http://localhost');
+      routes.push(url.pathname);
+      const body =
+        url.pathname === '/repos/owner/repo/actions/workflows/release.yml/runs'
+          ? { total_count: 1, workflow_runs: [run] }
+          : url.pathname === `/repos/owner/repo/actions/runs/${run.id}/jobs`
+            ? { total_count: standinJobs().length, jobs: standinJobs() }
+            : url.pathname === `/repos/owner/repo/check-runs/${LOST.job.id}/annotations`
+              ? LOST.annotations
+              : null;
+      response.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(body ?? { message: 'Not Found' }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const output = path.join(dir, 'github-output');
+    writeFileSync(output, '');
+    const script = fileURLToPath(new URL('./promote-check.mjs', import.meta.url));
+    const env = {
+      PATH: process.env.PATH,
+      TAG: 'v1.2.0',
+      SHA: sha,
+      GITHUB_REPOSITORY: 'owner/repo',
+      GITHUB_TOKEN: 'test-token',
+      GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+      GITHUB_OUTPUT: output,
+    };
+    const stdout = await new Promise((resolve, reject) =>
+      execFile('node', [script], { cwd: dir, env, encoding: 'utf8' }, (error, out, err) =>
+        error ? reject(new Error(`${error.message}\n${out}\n${err}`)) : resolve(out),
+      ),
+    );
+    assert.match(stdout, /v1\.2\.0: promotes v1\.2\.0-rc\.2/);
+    const lines = readFileSync(output, 'utf8').trim().split('\n');
+    assert.ok(lines.includes('source-ref=refs/tags/v1.2.0-rc.2'), lines.join('\n'));
+    assert.ok(lines.some((line) => line.startsWith('rc-tag=')));
+    assert.ok(lines.some((line) => line.startsWith('targets=')));
+    const standins = lines.find((line) => line.startsWith('standins='));
+    assert.ok(standins, lines.join('\n'));
+    const record = JSON.parse(standins.slice('standins='.length));
+    assert.deepEqual(
+      record.map((each) => [each.shard, each.job]),
+      [['576/640', LOST.job.id]],
+    );
+    assert.ok(routes.includes(`/repos/owner/repo/check-runs/${LOST.job.id}/annotations`));
+  } finally {
+    server?.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
