@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -26,6 +26,13 @@ const file = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const PACKAGE = JSON.parse(readFileSync(file('../../package.json'), 'utf8'));
 
 export const STYLES = readFileSync(file('../styles.css'), 'utf8');
+
+/** The text of every module that writes markup. */
+export const SOURCES = ['..', '../renderers'].flatMap((dir) =>
+  readdirSync(file(dir))
+    .filter((name) => name.endsWith('.tsx'))
+    .map((name) => readFileSync(file(`${dir}/${name}`), 'utf8')),
+);
 
 export const MANIFEST = (() => {
   const result = validateManifest(JSON.parse(readFileSync(file('../../manifest.json'), 'utf8')), {

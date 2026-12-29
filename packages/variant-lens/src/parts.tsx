@@ -10,6 +10,7 @@ import {
   MediaFigure,
   placedMedia,
   present,
+  renderContext,
   type HeadingLevel,
   type RenderContext,
 } from '@portfolio/kit/sections';
@@ -26,7 +27,10 @@ export type Address = readonly (string | number)[];
 /** Marks for Studio's click to edit: attributes in a preview render, nothing in a public one. */
 export type Marks = Readonly<Record<string, string>>;
 
-/** `en` when the portfolio isn't in English, for the words the composition adds. */
+/**
+ * `en` when the portfolio isn't in English, for the words the page's own
+ * chrome adds. Inside a section or a record its context's `uiLang` says it.
+ */
 export const uiLangOf = (input: Pick<VariantRenderInput, 'portfolio'>): 'en' | undefined =>
   /^en(?:-|$)/i.test(input.portfolio.locale) ? undefined : 'en';
 
@@ -69,6 +73,23 @@ export function Why({
       {children}
     </p>
   );
+}
+
+/** The language to write on a record shown in a section that isn't its own: its own, else the portfolio's where the section's is another. */
+export const guestLang = (
+  { input, locale }: RenderContext,
+  { lang }: { readonly lang?: string | undefined },
+): string | undefined =>
+  lang ?? (locale === input.portfolio.locale ? undefined : input.portfolio.locale);
+
+/** What a record's parts read, in its own language where it has one: the section's otherwise. */
+export function recordContext(
+  ctx: RenderContext,
+  { id, lang }: { readonly id: string; readonly lang?: string | undefined },
+): RenderContext {
+  if (lang === undefined) return ctx;
+  const own = renderContext(ctx.input, { id, lang, title: undefined }, ctx.level);
+  return { ...own, itemLevel: ctx.itemLevel };
 }
 
 /** How short words are set: as they're written, or as a record's title is, each short hyphenated one whole. */

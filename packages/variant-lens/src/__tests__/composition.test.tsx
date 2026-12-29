@@ -13,6 +13,7 @@ import {
   pairOf,
   render,
   studyOf,
+  STYLES,
   wordsOf,
 } from './harness';
 
@@ -236,4 +237,108 @@ test("in another language the lens's own words are marked English and read left 
   // The title a line names is the owner's, in its own direction.
   assert.match(element(html, /<div class="lens-open"/), /<a href="#[^"]+" dir="auto">/);
   assert.doesNotMatch(render(inputOf(pairOf('sample'))), /dir="ltr"/);
+});
+
+test("a section or a work in another language marks the lens's own words English inside it", () => {
+  const pair = pairOf('sample', (portfolio) => {
+    for (const section of portfolio.sections ?? [])
+      if (['works', 'contact', 'chronology', 'evidence'].includes(section.kind))
+        section.lang = 'fr';
+    const signature = portfolio.works?.find(({ id }) => id === portfolio.signature);
+    assert.ok(signature);
+    signature.lang = 'fr';
+  });
+  const home = render(inputOf(pair));
+  for (const kind of ['works', 'evidence', 'chronology', 'contact']) {
+    const section = element(home, new RegExp(`<section [^>]*data-kind="${kind}"[^>]*>`));
+    assert.match(section, /^<section [^>]*lang="fr"/, kind);
+    const whys = section.match(/<p class="lens-rec__why"[^>]*>/g) ?? [];
+    assert.ok(whys.length > 0, kind);
+    for (const tag of whys) assert.match(tag, /lang="en"/, kind);
+  }
+  // The hero is in the page's English, and the work on its card in French.
+  const lead = element(home, /<div class="lens-lead lens-lit"/);
+  assert.match(lead, /<p class="lens-rec__why" data-type-role="label">/);
+  assert.match(lead, /<div lang="fr">/);
+  assert.match(lead, /<a class="pf-action" href="[^"]+">Read the case study</);
+  // The line that names it says whose language its title is in.
+  assert.match(element(home, /<div class="lens-open"/), /<a href="#[^"]+" lang="fr">/);
+  // In a French hero the card's words are marked, and so is the English of a work with no language of its own.
+  const hero = pairOf('sample', (portfolio) => {
+    for (const section of portfolio.sections ?? [])
+      if (section.kind === 'hero') section.lang = 'fr';
+  });
+  const guest = element(render(inputOf(hero)), /<div class="lens-lead lens-lit"/);
+  assert.match(guest, /<p class="lens-rec__why" data-type-role="label" lang="en" dir="ltr">/);
+  assert.match(guest, /<div lang="en">/);
+  assert.match(guest, /<a class="pf-action" href="[^"]+" lang="en">/);
+  const card = element(render(studyOf(pair)), /<div class="lens-study__facts lens-lit"/);
+  assert.match(card, /<p class="lens-rec__why" data-type-role="label" lang="en" dir="ltr">/);
+});
+
+test("a record in another language keeps the page's words English in it, and in the section around it", () => {
+  const pair = pairOf('sample', (portfolio) => {
+    const [first] = portfolio.works ?? [];
+    assert.ok(first);
+    Object.assign(first, { lang: 'fr', durationMinutes: 48, tools: ['Un', 'Deux'] });
+    portfolio.archive = [first.id];
+  });
+  const work = element(
+    render(inputOf(pair)),
+    new RegExp(`<li id="${pair.portfolio.works![0]!.id}" class="pf-item`),
+  );
+  assert.match(work, /^<li [^>]*lang="fr"/);
+  assert.match(work, /data-label="archive"><span lang="en">Archive<\/span>/);
+  assert.match(work, /<span lang="en">48 min<\/span>/);
+});
+
+test("the next case study is a whole in its own language, but for the page's label", () => {
+  const pair = pairOf('sample', (portfolio) => {
+    const [next] = (portfolio.works ?? []).filter(({ id }) => id !== portfolio.signature);
+    assert.ok(next);
+    Object.assign(next, {
+      slug: 'la-suite',
+      caseStudy: { challenge: 'Difficile.' },
+      lang: 'fr',
+      summary: 'Un résumé.',
+    });
+  });
+  const signature = inputOf(pair).portfolio.works.find(
+    ({ id }) => id === pair.portfolio.signature,
+  )!;
+  const html = render(inputOf(pair, { route: { route: 'work', slug: signature.slug! } }));
+  const next = element(html, /<div class="lens-next"/);
+  assert.match(next, /^<div class="lens-next" lang="fr">/);
+  assert.match(next, /<span class="lens-next__label" lang="en" dir="ltr">Next case study</);
+  assert.match(next, /Un résumé\./);
+  assert.equal(count(next, / lang=/g), 2);
+});
+
+test("a talk's figures fill the second half of a card the page's width, but where its awards are a list too", () => {
+  const figures = Array.from({ length: 8 }, (_, at) => ({
+    label: `${at + 1}0`,
+    sub: 'things that were counted there',
+  }));
+  const spans = (awards?: string[]) => {
+    const pair = pairOf('sample', (portfolio) => {
+      for (const entry of portfolio.evidence ?? [])
+        if (entry.type === 'talk') {
+          delete entry.description;
+          entry.highlights = figures;
+          if (awards) entry.awards = awards;
+        }
+    });
+    const html = render(inputOf(pair));
+    return [
+      ...html.matchAll(
+        /data-middle="(\d+)"[^>]*><ul class="lens-rec__entry" role="list"><li id="[^"]*" class="pf-item" data-evidence-type="talk"/g,
+      ),
+    ].map(([, span]) => span);
+  };
+  assert.ok(spans().includes('12'), spans().join(' '));
+  assert.ok(!spans(['Best talk', 'Best in show', 'Best paper']).includes('12'));
+  assert.match(
+    STYLES.replace(/\s+/g, ' '),
+    /> \.pf-item > :is\(\.pf-highlights, \.pf-facts\) \{ grid-column: 2; grid-row: 1 \/ -1; \}/,
+  );
 });

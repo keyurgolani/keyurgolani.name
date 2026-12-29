@@ -12,20 +12,22 @@ import {
   renderContext,
   RichText,
   sameTarget,
+  type RenderContext,
   type SectionOf,
   type SectionRendererProps,
 } from '@portfolio/kit/sections';
-import { routeHref, type VariantRenderInput } from '@portfolio/variant-contract';
+import { routeHref } from '@portfolio/variant-contract';
 import type { Lead } from '../lens';
 import { TaglineFit } from '../long-words';
 import {
   Directed,
   Facts,
+  guestLang,
   labelMark,
+  recordContext,
   said,
   shown,
   uiDirOf,
-  uiLangOf,
   Why,
   type Marks,
 } from '../parts';
@@ -49,20 +51,22 @@ interface Action {
 function LeadCard({
   lead: { work, why },
   way,
-  input,
+  ctx: around,
 }: {
   readonly lead: Lead;
   /** The owner's own action that leads there, where one does. */
   readonly way: Action | undefined;
-  readonly input: VariantRenderInput;
+  /** The hero's own: the card's own words are in it, and the record's in the work's. */
+  readonly ctx: RenderContext;
 }) {
+  const { input, uiLang } = around;
   const at = ['works', work.id] as const;
-  const ctx = renderContext(input, { id: work.id, lang: work.lang, title: undefined }, 1);
-  const uiLang = uiLangOf(input);
+  const lang = guestLang(around, work);
+  const ctx = recordContext(around, { id: work.id, lang });
   return (
     <div className="lens-lead lens-lit" {...itemMark(input, ...at)}>
       <Why uiLang={uiLang}>{why}</Why>
-      <div lang={work.lang}>
+      <div lang={lang}>
         <p
           className="lens-lead__title"
           data-type-role="title"
@@ -206,7 +210,7 @@ export function Hero({
           </ul>
         ) : null}
       </div>
-      {lead ? <LeadCard lead={lead} way={actions.find(({ told }) => told)} input={input} /> : null}
+      {lead ? <LeadCard lead={lead} way={actions.find(({ told }) => told)} ctx={ctx} /> : null}
     </>
   );
 }

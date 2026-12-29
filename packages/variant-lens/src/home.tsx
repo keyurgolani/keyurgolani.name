@@ -98,7 +98,15 @@ export function HomePage({ input: given }: HomePageProps) {
     const fits = bandFits(section);
     const place = fits.length > 0 ? model.index.find(({ id }) => id === section.id) : undefined;
     return place?.title !== undefined && place.href !== undefined
-      ? [{ title: place.title, href: place.href, at: ['sections', section.id] as const, fits }]
+      ? [
+          {
+            title: place.title,
+            href: place.href,
+            lang: section.lang,
+            at: ['sections', section.id] as const,
+            fits,
+          },
+        ]
       : [];
   });
   const lines = reasons.flatMap((lens): Line[] => {
@@ -133,7 +141,7 @@ export function HomePage({ input: given }: HomePageProps) {
             <Lines input={input} className="lens-close" lines={lines} uiLang={uiLang} />
           ) : null}
           <Index input={input} groups={groups} uiLang={uiLang} />
-          <ClosingBlock input={input} closing={closing} asks={asks} uiLang={uiLang} />
+          <ClosingBlock input={input} closing={closing} asks={asks} />
         </footer>
       ) : null}
     </>

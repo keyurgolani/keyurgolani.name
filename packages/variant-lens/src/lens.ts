@@ -1,4 +1,10 @@
-import type { ChronologyEntry, Evidence, Section, Work } from '@portfolio/schema';
+import {
+  looseDateOrder,
+  type ChronologyEntry,
+  type Evidence,
+  type Section,
+  type Work,
+} from '@portfolio/schema';
 import {
   anchorSection,
   chronologyOf,
@@ -46,8 +52,12 @@ export interface Fit {
   readonly why: string;
 }
 
-/** Why a work that is neither the signature nor featured fits a hire. */
+/** Why a work that nothing else recommends fits a hire, and a read: it has a page of its own. */
 const HAS_STUDY = 'Has a case study';
+const IS_STUDY = 'A case study';
+
+/** "An" before a number read as eight, eleven, eighteen, or eighty and what follows it. */
+const article = (minutes: number) => (/^(?:8|11$|18$)/.test(String(minutes)) ? 'An' : 'A');
 
 /** Every lens a work fits, from its medium and the owner's curation. */
 export function workFits(work: Work, input: VariantRenderInput): readonly Fit[] {
@@ -63,17 +73,17 @@ export function workFits(work: Work, input: VariantRenderInput): readonly Fit[] 
       lens: 'read',
       why:
         work.readingTimeMinutes !== undefined
-          ? `A ${work.readingTimeMinutes}-minute read`
+          ? `${article(work.readingTimeMinutes)} ${work.readingTimeMinutes}-minute read`
           : 'Writing',
     });
   else if (work.medium === 'research') fits.push({ lens: 'read', why: 'Research' });
-  else if (work.caseStudy !== undefined) fits.push({ lens: 'read', why: 'A case study' });
+  else if (work.caseStudy !== undefined) fits.push({ lens: 'read', why: IS_STUDY });
   return fits;
 }
 
-/** Why a work's own card is lit on its own page, where it needn't say that it has one. */
+/** Why a work's own card is lit on its own page; none where all there is to say is that it has one. */
 export const studyWhy = (work: Work, input: VariantRenderInput): string | undefined =>
-  workFits(work, input).find(({ why }) => why !== HAS_STUDY)?.why;
+  workFits(work, input).find(({ why }) => why !== HAS_STUDY && why !== IS_STUDY)?.why;
 
 const EVIDENCE_FITS: Partial<Record<Evidence['type'], readonly Fit[]>> = {
   metric: [{ lens: 'hire', why: 'A figure' }],
@@ -109,20 +119,24 @@ const CHRONOLOGY_FITS: Partial<Record<ChronologyEntry['kind'], readonly Fit[]>> 
 /** How many of the latest roles, or of the latest studies where there is no role, fit a hire: a path that lit the whole record would lead nowhere. */
 const RECENT = 2;
 
-/** Every lens an entry of the chronology fits: a role or a study only while it's among the latest. */
+/** Whether an entry still runs: it has no end, or one that says so. */
+const isOpen = ({ period: { end } }: ChronologyEntry): boolean =>
+  end === undefined || looseDateOrder(end) === Number.POSITIVE_INFINITY;
+
+const startOrder = ({ period }: ChronologyEntry): number => looseDateOrder(period.start) ?? 0;
+
+/** Every lens an entry of the chronology fits: a role or a study only while it's among the latest, the ones that still run first. */
 export function chronologyFits(entry: ChronologyEntry, input: VariantRenderInput): readonly Fit[] {
   if (entry.kind !== 'role' && entry.kind !== 'study') return CHRONOLOGY_FITS[entry.kind] ?? [];
   const { chronology } = input.portfolio;
   const lead = chronology.some(({ kind }) => kind === 'role') ? 'role' : 'study';
   const latest = chronology
     .filter(({ kind }) => kind === lead)
-    .sort((a, b) => b.period.start.localeCompare(a.period.start))
+    .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || startOrder(b) - startOrder(a))
     .slice(0, RECENT);
   if (!latest.some(({ id }) => id === entry.id)) return [];
   if (entry.kind === 'study') return [{ lens: 'hire', why: 'A recent study' }];
-  return [
-    { lens: 'hire', why: entry.period.end === undefined ? 'A current role' : 'A recent role' },
-  ];
+  return [{ lens: 'hire', why: isOpen(entry) ? 'A current role' : 'A recent role' }];
 }
 
 /** What a whole section fits, when it isn't a list of records: a practice's services book a talk. */
@@ -151,6 +165,8 @@ const READABLE = new Set<Evidence['type']>([
 export interface Start {
   readonly title: string;
   readonly href: string;
+  /** Its own language, or its section's; none in the portfolio's. */
+  readonly lang?: string | undefined;
   /** The record or the section the title is written in. */
   readonly at: readonly [collection: string, id: string];
 }
@@ -166,32 +182,39 @@ export interface PathRecord {
 /** The grid's cards in the order shown: a record two sections list lights twice, so it counts twice. */
 function pathRecords(input: VariantRenderInput, shown: readonly Section[]): PathRecord[] {
   const cardOf = (
+    section: Section,
     collection: string,
-    record: { readonly id: string; readonly title?: string | undefined },
+    record: {
+      readonly id: string;
+      readonly title?: string | undefined;
+      readonly lang?: string | undefined;
+    },
     fits: readonly Fit[],
     readable = true,
   ): PathRecord => {
-    const { id, title } = record;
+    const { id, title, lang = section.lang } = record;
     const href = anchorSection(record, input) ? `#${input.ids.prefix}${id}` : undefined;
     return {
       href,
       fits: fits.map(({ lens }) => lens),
       start:
         readable && present(title) && href !== undefined
-          ? { title, href, at: [collection, id] }
+          ? { title, href, lang, at: [collection, id] }
           : undefined,
     };
   };
   return shown.flatMap((section) => {
     if (section.kind === 'works')
-      return worksOf(section, input).map((work) => cardOf('works', work, workFits(work, input)));
+      return worksOf(section, input).map((work) =>
+        cardOf(section, 'works', work, workFits(work, input)),
+      );
     if (section.kind === 'evidence')
       return evidenceOf(section, input).map((entry) =>
-        cardOf('evidence', entry, evidenceFits(entry), READABLE.has(entry.type)),
+        cardOf(section, 'evidence', entry, evidenceFits(entry), READABLE.has(entry.type)),
       );
     if (section.kind === 'chronology')
       return chronologyOf(section, input).map((entry) =>
-        cardOf('chronology', entry, chronologyFits(entry, input)),
+        cardOf(section, 'chronology', entry, chronologyFits(entry, input)),
       );
     return [];
   });

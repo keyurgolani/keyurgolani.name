@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LENSES } from '../lens';
-import { MANIFEST, STYLES } from './harness';
+import { bandFits, LENSES } from '../lens';
+import { MANIFEST, SOURCES, STYLES } from './harness';
 
 // What the stylesheet promises: a choice works with no script, moves nothing
 // and stays off paper, and motion only where the reader allows it.
@@ -78,17 +78,147 @@ test("each reason alone lights its cards, says why and shows its line, by the fo
   assert.doesNotMatch(STYLES, /scripting|data-enhanc|\.js\b/);
 });
 
-test('a choice moves nothing: a lit card takes no room of its own, and its reason stands on the rim', () => {
-  for (const rule of RULES.filter(({ selector }) => selector.includes(':checked'))) {
-    if (!/\.lens-(?:rec|band)(?![\w-])[^,]*$/m.test(rule.selector)) continue;
-    assert.doesNotMatch(
-      rule.body,
-      /(?:^|[;\s])(?:margin|padding|border(?:-width)?|inline-size|block-size|font-size|order|grid|position)[\w-]*:(?! solid)/,
-      rule.selector,
+/** What a rule sets. */
+const setBy = ({ body }: Rule) =>
+  [...body.matchAll(/(?:^|[;{])\s*([\w-]+)\s*:/g)].map(([, name]) => name!);
+/** `text` cut at each `mark` that stands outside every bracket. */
+function cutAt(text: string, mark: RegExp): string[] {
+  const parts = [''];
+  let depth = 0;
+  for (const letter of text) {
+    if ('(['.includes(letter)) depth += 1;
+    if (')]'.includes(letter)) depth -= 1;
+    if (depth === 0 && mark.test(letter)) parts.push('');
+    else parts[parts.length - 1] += letter;
+  }
+  return parts;
+}
+
+/** The rules of a choice whose own subject is a card, or a band. */
+const touching = (part: 'rec' | 'band') =>
+  RULES.filter(({ selector }) =>
+    cutAt(selector, /,/).some(
+      (each) =>
+        each.includes(':checked') &&
+        new RegExp(`\\.lens-${part}(?![\\w-])`).test(cutAt(each.trim(), /\s/).at(-1)!),
+    ),
+  );
+
+test('a choice moves nothing: it colours a card and rims it, thickens a rule over a band, and no more', () => {
+  const card = touching('rec');
+  const band = touching('band');
+  assert.ok(card.length >= 4 && band.length >= 3);
+  for (const rule of card)
+    for (const name of setBy(rule))
+      assert.match(name, /^(?:background|outline(?:-offset|-width)?|animation)$/, rule.selector);
+  // The rule stands clear of the band, so only its own weight and whether it's there may change.
+  for (const rule of band)
+    for (const name of setBy(rule))
+      assert.match(name, /^(?:display|border-block-start-width|animation)$/, rule.selector);
+  for (const part of ['.lens-rec__why', '.lens-band[data-fit]::before']) {
+    const own = RULES.find(({ selector }) => selector === `[data-variant='lens'] ${part}`)!;
+    assert.equal(valueOf(own, 'position'), 'absolute', part);
+  }
+});
+
+/** A layout property's value in the root rule, under forced colours or not. */
+const root = (property: string, forced = false) =>
+  RULES.flatMap((rule) =>
+    rule.selector === "[data-variant='lens']" &&
+    rule.at.some((each) => each.includes('forced-colors: active')) === forced
+      ? (valueOf(rule, property) ?? [])
+      : [],
+  )[0];
+
+test('a kept path doubles its rims and its rules, and in forced colours each is heavier still', () => {
+  for (const { id } of LENSES) {
+    const kept = rulesFor(chosen(id), keeps(id), `.lens-rec[data-fit~='${id}']`);
+    assert.ok(
+      kept.some((rule) => valueOf(rule, 'outline-width') === 'var(--layout-rim-kept-size)'),
+      id,
     );
   }
-  const why = RULES.find(({ selector }) => selector === "[data-variant='lens'] .lens-rec__why")!;
-  assert.equal(valueOf(why, 'position'), 'absolute');
+  const rules = rulesFor(':checked', '.lens-band', '::before').filter((rule) =>
+    valueOf(rule, 'border-block-start-width'),
+  );
+  assert.ok(rules.length > 0);
+  for (const rule of rules)
+    assert.equal(valueOf(rule, 'border-block-start-width'), 'var(--layout-rim-kept-size)');
+  const sizes = [false, true].flatMap((forced) =>
+    ['--layout-rim-size', '--layout-rim-kept-size'].map((name) =>
+      parseInt(root(name, forced)!, 10),
+    ),
+  );
+  assert.equal(sizes[1], 2 * sizes[0]!);
+  assert.ok(sizes[0]! < sizes[2]! && sizes[2]! < sizes[3]!, sizes.join(' '));
+});
+
+test("in forced colours what is chosen is set in the page's own pair, turned over, with no plate behind its words", () => {
+  // The platform gives the accent and its ink one system colour there, so the pair has to change.
+  assert.equal(root('--layout-chosen-ground', true), 'var(--color-text-primary)');
+  assert.equal(root('--layout-chosen-ink', true), 'var(--color-canvas)');
+  const bare = RULES.filter((rule) => valueOf(rule, 'forced-color-adjust') === 'none')
+    .map(({ selector }) => selector)
+    .join(', ');
+  for (const part of [
+    ':is(.lens-reason, .lens-keep):has(:checked)',
+    ...LENSES.map(({ id }) => `.lens-rec__why[data-for='${id}']`),
+  ])
+    assert.ok(bare.includes(part), part);
+  const set = RULES.filter((rule) => valueOf(rule, 'background') === 'var(--layout-chosen-ground)');
+  assert.equal(set.length, 3, "the reason, Keep, and a kept card's reason");
+  for (const rule of set) assert.equal(valueOf(rule, 'color'), 'var(--layout-chosen-ink)');
+});
+
+test("a touch screen gives every control and every way on of the page's own 44 px", () => {
+  const coarse = RULES.filter(({ at }) => at.includes('@media (pointer: coarse)'));
+  const own = coarse.filter((rule) => valueOf(rule, 'min-block-size') === '44px');
+  const over = coarse.filter(
+    (rule) => valueOf(rule, 'inset-block') === 'min(0px, (100% - 44px) / 2)',
+  );
+  const covered = [...own, ...over].map(({ selector }) => selector).join(', ');
+  for (const part of [
+    '.lens-home',
+    '.lens-menu',
+    '.lens-index__head',
+    '.lens-index__links a',
+    '.lens-stage__go',
+    '.lens-keep',
+    '.lens-clear',
+    '.lens-hero__actions a',
+    '.lens-lead__on a',
+    '.lens-open__line a',
+    '.lens-close__line a',
+    '.lens-next__title a',
+    '.lens-closing .pf-action--quiet',
+    '.lens-closing .pf-links a',
+  ])
+    assert.ok(covered.includes(part), part);
+  // The rest are that tall for everybody.
+  const reason = RULES.find(({ selector }) => selector === "[data-variant='lens'] .lens-reason")!;
+  assert.match(valueOf(reason, 'min-block-size')!, /^calc\(46px/);
+});
+
+test('no rule is for a part or a reason the page never has', () => {
+  const written = SOURCES.join('\n');
+  for (const [, name] of STYLES.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(
+    /\.((?:lens|pf)-[\w-]+)/g,
+  )) {
+    // A line's class is made from its block's, a form of the index from its name, and two parts are the kit's.
+    const made = name!
+      .replace(/^lens-(?:open|close)(?=__line$)/, '')
+      .replace(/(?<=groups--)\w+$/, '');
+    assert.ok(written.includes(made) || /^pf-(?:period|rich-text)$/.test(name!), name);
+  }
+  const lit = new Set(
+    (['thesis', 'skills', 'tools', 'services'] as const).flatMap((part) =>
+      bandFits({ id: 'practice', kind: 'practice', part }),
+    ),
+  );
+  for (const { selector } of RULES)
+    for (const [, id] of selector.matchAll(/\.lens-band\[data-fit~='(\w+)'\]/g))
+      assert.ok(lit.has(id as never), selector);
+  assert.doesNotMatch(STYLES, /:is\(\.lens-rec, \.lens-band\)\[data-fit~='read'\]|data-pinned/);
 });
 
 test('everything moves only where the reader and the page allow it', () => {
@@ -121,7 +251,7 @@ test('paper has no question on it, and nothing on it is lit', () => {
     );
   const lights = RULES.filter(
     ({ selector, body }) =>
-      /:checked|\.lens-lit/.test(selector) && /surface-lit|outline: 1px/.test(body),
+      /:checked|\.lens-lit/.test(selector) && /surface-lit|outline: var/.test(body),
   );
   assert.ok(lights.length > 1);
   for (const { at, selector } of lights) assert.ok(at.includes('@media not print'), selector);

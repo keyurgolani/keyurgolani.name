@@ -14,6 +14,12 @@
   overflow-wrap: anywhere;
   /* The narrowest a record of the grid gets before the grid drops a column: 17rem, or more in a face with wide letters. */
   --layout-cell-size: max(17rem, 23ch);
+  /* How thick a lit card's rim and a lit band's rule are, and a kept path's. */
+  --layout-rim-size: 1px;
+  --layout-rim-kept-size: 2px;
+  /* What a chosen reason, a pressed Keep and a kept card's reason are set on, and in. */
+  --layout-chosen-ground: var(--color-accent);
+  --layout-chosen-ink: var(--color-on-accent);
 }
 
 /* A small heading in the owner's own text keeps the text's size, and a control scrolls into view with room for its focus ring. */
@@ -21,7 +27,7 @@
   font-size: inherit;
 }
 
-[data-variant='lens'] :where(a, button, summary, input, select, textarea, [tabindex]) {
+[data-variant='lens'] :where(a, button, summary, input, select, [tabindex]) {
   scroll-margin-block: calc(var(--ui-focus-width) + var(--ui-focus-offset));
 }
 
@@ -179,12 +185,7 @@
   }
 }
 
-/* Pinned chrome, and a touch screen, make the host's button a 44 px target: the link too. */
-[data-variant='lens'] [data-pinned] .lens-menu [data-navigation-menu-link] {
-  min-block-size: 44px;
-  min-inline-size: 44px;
-}
-
+/* A touch screen makes the host's button a 44 px target: the link too. */
 @media (pointer: coarse) {
   [data-variant='lens'] .lens-menu [data-navigation-menu-link] {
     min-block-size: 44px;
@@ -796,8 +797,8 @@
 
 [data-variant='lens'] .lens-reason:has(:checked) {
   border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--layout-chosen-ground);
+  color: var(--layout-chosen-ink);
 }
 
 /*
@@ -899,8 +900,8 @@
 
 [data-variant='lens'] .lens-keep:has(:checked) {
   border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--layout-chosen-ground);
+  color: var(--layout-chosen-ink);
 }
 
 /* Both of its labels hold their place, so it keeps its size when pressed. */
@@ -912,16 +913,46 @@
   visibility: inherit;
 }
 
-/* A finger gets 44 px on each; Keep's rim stays 32 px tall, clear of the reasons under it. */
+/*
+ * A finger gets 44 px on each. What would push its neighbours apart at that
+ * height keeps its own, and takes the touch over what is round it: Keep and
+ * Clear, whose rims stay clear of the reasons under them, and the page's own
+ * ways on, each a line among others.
+ */
 @media (pointer: coarse) {
-  [data-variant='lens'] :is(.lens-stage__go, .lens-clear) {
+  [data-variant='lens'] .lens-stage__go {
     min-block-size: 44px;
   }
 
-  [data-variant='lens'] .lens-keep::before {
+  [data-variant='lens']
+    :is(
+      .lens-keep,
+      .lens-clear,
+      .lens-hero__actions a,
+      .lens-lead__on a,
+      .lens-open__line a,
+      .lens-close__line a,
+      .lens-next__title a,
+      .lens-closing .pf-action--quiet
+    ) {
+    position: relative;
+  }
+
+  [data-variant='lens']
+    :is(
+      .lens-keep,
+      .lens-clear,
+      .lens-hero__actions a,
+      .lens-lead__on a,
+      .lens-open__line a,
+      .lens-close__line a,
+      .lens-next__title a,
+      .lens-closing .pf-action--quiet
+    )::before {
     content: '';
     position: absolute;
-    inset: -7px 0;
+    inset-block: min(0px, (100% - 44px) / 2);
+    inset-inline: 0;
   }
 }
 
@@ -1082,8 +1113,9 @@
 
 /*
  * A card the page's width stands in the grid's two halves: what the record is
- * in the first, its list in the second, their first lines level. The last row
- * takes what the list has over, so the first half keeps its own spacing.
+ * in the first, its list or its figures in the second, their first lines
+ * level. The last row takes what those have over, so the first half keeps its
+ * own spacing.
  */
 @media screen and (width >= 60rem) {
   [data-variant='lens']
@@ -1100,7 +1132,7 @@
     grid-column: 1;
   }
 
-  [data-variant='lens'] .lens-rec__entry > .pf-item > .pf-highlights {
+  [data-variant='lens'] .lens-rec__entry > .pf-item > :is(.pf-highlights, .pf-facts) {
     grid-column: 2;
     grid-row: 1 / -1;
   }
@@ -1111,7 +1143,11 @@
     display: grid;
   }
 
-  [data-variant='lens'] .lens-rec[data-middle='12'] .pf-highlights {
+  [data-variant='lens']
+    .lens-rec[data-middle='12']
+    > .lens-rec__entry
+    > .pf-item
+    > :is(.pf-highlights, .pf-facts) {
     margin-block-start: 0;
   }
 }
@@ -1121,7 +1157,11 @@
     display: grid;
   }
 
-  [data-variant='lens'] .lens-rec[data-span='12'] .pf-highlights {
+  [data-variant='lens']
+    .lens-rec[data-span='12']
+    > .lens-rec__entry
+    > .pf-item
+    > :is(.pf-highlights, .pf-facts) {
     margin-block-start: 0;
   }
 }
@@ -1456,7 +1496,7 @@
   inset-block-start: var(--space-s);
   inset-inline: 0;
   display: none;
-  border-block-start: 1px solid var(--color-accent);
+  border-block-start: var(--layout-rim-size) solid var(--color-accent);
 }
 
 /*
@@ -1481,7 +1521,7 @@
   [data-variant='lens']:has(.lens-reason__input[value='hire']:checked) .lens-rec[data-fit~='hire'],
   [data-variant='lens']:has(.lens-reason__input[value='talk']:checked) .lens-rec[data-fit~='talk'],
   [data-variant='lens']:has(.lens-reason__input[value='read']:checked) .lens-rec[data-fit~='read'] {
-    outline: 1px solid var(--color-accent);
+    outline: var(--layout-rim-size) solid var(--color-accent);
     outline-offset: -1px;
     background: light-dark(var(--color-surface-lit), var(--color-surface-prominent));
   }
@@ -1502,9 +1542,7 @@
   [data-variant='lens']:has(.lens-reason__input[value='hire']:checked)
     .lens-band[data-fit~='hire']::before,
   [data-variant='lens']:has(.lens-reason__input[value='talk']:checked)
-    .lens-band[data-fit~='talk']::before,
-  [data-variant='lens']:has(.lens-reason__input[value='read']:checked)
-    .lens-band[data-fit~='read']::before {
+    .lens-band[data-fit~='talk']::before {
     display: block;
   }
 
@@ -1529,11 +1567,22 @@
     display: flex;
   }
 
-  /* A kept path: its rims double, each lit record says For you, and the page ends on that path's line. */
+  /* A kept path: its cards' rims and its bands' rules double, each lit record says For you, and the page ends on that path's line. */
   [data-variant='lens']:has(.lens-reason__input[value='hire']:checked):has(
       .lens-keep__input[value='hire']:checked
     )
     .lens-rec[data-fit~='hire'],
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked):has(
+      .lens-keep__input[value='talk']:checked
+    )
+    .lens-rec[data-fit~='talk'],
+  [data-variant='lens']:has(.lens-reason__input[value='read']:checked):has(
+      .lens-keep__input[value='read']:checked
+    )
+    .lens-rec[data-fit~='read'] {
+    outline-width: var(--layout-rim-kept-size);
+  }
+
   [data-variant='lens']:has(.lens-reason__input[value='hire']:checked):has(
       .lens-keep__input[value='hire']:checked
     )
@@ -1541,21 +1590,8 @@
   [data-variant='lens']:has(.lens-reason__input[value='talk']:checked):has(
       .lens-keep__input[value='talk']:checked
     )
-    .lens-rec[data-fit~='talk'],
-  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked):has(
-      .lens-keep__input[value='talk']:checked
-    )
-    .lens-band[data-fit~='talk']::before,
-  [data-variant='lens']:has(.lens-reason__input[value='read']:checked):has(
-      .lens-keep__input[value='read']:checked
-    )
-    .lens-rec[data-fit~='read'],
-  [data-variant='lens']:has(.lens-reason__input[value='read']:checked):has(
-      .lens-keep__input[value='read']:checked
-    )
-    .lens-band[data-fit~='read']::before {
-    outline-width: 2px;
-    border-style: solid;
+    .lens-band[data-fit~='talk']::before {
+    border-block-start-width: var(--layout-rim-kept-size);
   }
 
   [data-variant='lens']:has(.lens-reason__input[value='hire']:checked):has(
@@ -1570,9 +1606,8 @@
       .lens-keep__input[value='read']:checked
     )
     .lens-rec__why[data-for='read'] {
-    border-style: solid;
-    background: var(--color-accent);
-    color: var(--color-on-accent);
+    background: var(--layout-chosen-ground);
+    color: var(--layout-chosen-ink);
   }
 
   [data-variant='lens']:has(.lens-reason__input[value='hire']:checked):has(
@@ -1591,6 +1626,31 @@
     .lens-rec__why[data-for='read']
     .lens-rec__tag {
     display: inline;
+  }
+}
+
+/*
+ * Forced colours give the accent and its ink one system colour, so what is
+ * chosen takes the text's on the page's, with no plate laid behind its words,
+ * and what is lit is told by the weight of its rim or its rule. The selection
+ * colour is left to the focus ring.
+ */
+@media screen and (forced-colors: active) {
+  [data-variant='lens'] {
+    --layout-rim-size: 3px;
+    --layout-rim-kept-size: 5px;
+    --layout-chosen-ground: var(--color-text-primary);
+    --layout-chosen-ink: var(--color-canvas);
+  }
+
+  [data-variant='lens'] :is(.lens-reason, .lens-keep):has(:checked),
+  [data-variant='lens']:has(.lens-keep__input[value='hire']:checked)
+    .lens-rec__why[data-for='hire'],
+  [data-variant='lens']:has(.lens-keep__input[value='talk']:checked)
+    .lens-rec__why[data-for='talk'],
+  [data-variant='lens']:has(.lens-keep__input[value='read']:checked)
+    .lens-rec__why[data-for='read'] {
+    forced-color-adjust: none;
   }
 }
 
@@ -1653,7 +1713,7 @@
   [data-variant='lens']:not([data-motion='reduced'], [data-motion='static']):has(
       .lens-reason__input[value='read']:checked
     )
-    :is(.lens-rec, .lens-band)[data-fit~='read'],
+    .lens-rec[data-fit~='read'],
   [data-variant='lens']:not([data-motion='reduced'], [data-motion='static']):has(
       .lens-reason__input[value='hire']:checked
     ):has(.lens-keep__input[value='hire']:checked)
@@ -1896,7 +1956,7 @@
 
 @media not print {
   [data-variant='lens'] .lens-lit {
-    outline: 1px solid var(--color-accent);
+    outline: var(--layout-rim-size) solid var(--color-accent);
     outline-offset: -1px;
     background: light-dark(var(--color-surface-lit), var(--color-surface-prominent));
   }

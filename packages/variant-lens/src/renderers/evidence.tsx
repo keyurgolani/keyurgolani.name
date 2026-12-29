@@ -31,10 +31,10 @@ import {
   linksAt,
   Listed,
   Points,
+  recordContext,
   said,
   SectionHead,
   shown,
-  uiLangOf,
   type SetText,
 } from '../parts';
 import { wholeWords } from '../whole';
@@ -287,7 +287,7 @@ function Details({
 /** One piece of evidence, as a list item: in a card of the grid, or under what cites it. */
 export function EvidenceItem({
   entry,
-  ctx,
+  ctx: around,
   anchor,
   whole = true,
 }: {
@@ -297,6 +297,7 @@ export function EvidenceItem({
   /** Whether its short hyphenated words keep to one line. */
   readonly whole?: boolean;
 }) {
+  const ctx = recordContext(around, entry);
   const set = whole && entry.type !== 'metric' ? wholeWords : asWritten;
   return (
     <li
@@ -375,7 +376,7 @@ export function EvidenceRun({
             figure={
               worded && entry.type === 'metric' ? (inWords(entry) ? 'words' : 'number') : undefined
             }
-            uiLang={uiLangOf(input)}
+            uiLang={ctx.uiLang}
           >
             <EvidenceItem entry={entry} ctx={ctx} anchor={recordAnchor(section, entry, input)} />
           </Card>

@@ -156,6 +156,7 @@ export function Lines({
             <span lang={uiLang}>{lens.close}</span>{' '}
             <a
               href={first.href}
+              lang={first.lang}
               dir={uiLang ? 'auto' : undefined}
               {...itemMark(input, ...first.at)}
               {...fieldMark(input, ...first.at, 'title')}

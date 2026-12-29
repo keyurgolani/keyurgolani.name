@@ -248,12 +248,10 @@ export function ClosingBlock({
   input,
   closing: { footer, contact, cta },
   asks,
-  uiLang,
 }: {
   readonly input: VariantRenderInput;
   readonly closing: Closing;
   readonly asks: boolean;
-  readonly uiLang: 'en' | undefined;
 }) {
   if (!contact) return null;
   const { email } = footer;
@@ -317,7 +315,7 @@ export function ClosingBlock({
                 ctx={ctx}
               />
               {merged ? null : ask}
-              {asks ? <Why uiLang={uiLang}>Whatever brings you here</Why> : null}
+              {asks ? <Why uiLang={ctx.uiLang}>Whatever brings you here</Why> : null}
             </>
           );
         },

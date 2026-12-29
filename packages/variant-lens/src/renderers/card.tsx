@@ -69,6 +69,7 @@ export function placesFor(
     readonly title?: string | undefined;
     readonly highlights?: readonly unknown[] | undefined;
     readonly achievements?: readonly unknown[] | undefined;
+    readonly awards?: readonly unknown[] | undefined;
     readonly evidence?: readonly unknown[] | undefined;
   }[],
   shows: (index: number) => unknown,
@@ -81,7 +82,7 @@ export function placesFor(
       title,
       letters: Math.max(0, lettersOf(shows(index)) - title),
       // Two lists have no one place beside the rest, so they count as its text.
-      listed: lists.length === 1 ? lettersOf(lists[0]) : 0,
+      listed: lists.length === 1 && !record.awards?.length ? lettersOf(lists[0]) : 0,
       items: lists.reduce((sum, list) => sum + (list?.length ?? 0), 0),
       cited: record.evidence?.length ?? 0,
       long: long(index),

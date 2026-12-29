@@ -17,6 +17,7 @@ import {
   Ui,
   type CaseStudyField,
   type CaseStudyPageProps,
+  type OutlineWork,
   type RenderContext,
   type RoutedWork,
 } from '@portfolio/kit/sections';
@@ -68,7 +69,7 @@ function WorkCard({
           <Listed ctx={ctx} items={work.tools} at={[...at, 'tools']} />
         </p>
       ) : null}
-      {why ? <Why uiLang={uiLangOf(input)}>{why}</Why> : null}
+      {why ? <Why uiLang={ctx.uiLang}>{why}</Why> : null}
     </div>
   );
 }
@@ -205,6 +206,37 @@ function Study({
   );
 }
 
+/** Where the page leads next: another work's title, beside what it is. */
+function Next({
+  work: { id, title, href, lang },
+  input,
+}: {
+  readonly work: OutlineWork;
+  readonly input: VariantRenderInput;
+}) {
+  const { uiLang } = renderContext(input, { id, lang, title: undefined }, 1);
+  const summary = input.portfolio.works.find((work) => work.id === id)?.summary;
+  return (
+    <div className="lens-next" lang={lang} {...itemMark(input, 'works', id)}>
+      <p>
+        <span className="lens-next__label" lang={uiLang} dir={uiDirOf(uiLang)}>
+          Next case study
+        </span>{' '}
+        <span
+          className="lens-next__title"
+          data-type-role="title"
+          {...fieldMark(input, 'works', id, 'title')}
+        >
+          <a href={href}>{wholeWords(title)}</a>
+        </span>
+      </p>
+      {present(summary) ? (
+        <RichText source={summary} input={input} field={fieldMark(input, 'works', id, 'summary')} />
+      ) : null}
+    </div>
+  );
+}
+
 /** A work's own page: its case study, the page's one h1, then the next one, and the page's end as home has it. */
 export function CaseStudyPage({ input: given, work }: CaseStudyPageProps) {
   const input = routed(given);
@@ -213,7 +245,6 @@ export function CaseStudyPage({ input: given, work }: CaseStudyPageProps) {
   const closing = closingOf(input);
   const { asks } = askedOf(input, closing.ids);
   const next = nextWork(model);
-  const nextSummary = input.portfolio.works.find(({ id }) => id === next?.id)?.summary;
   return (
     <>
       <Header
@@ -226,34 +257,11 @@ export function CaseStudyPage({ input: given, work }: CaseStudyPageProps) {
       />
       <main id={input.ids.main} className="lens-main" tabIndex={-1}>
         <Study work={work} input={input} why={asks ? studyWhy(work, input) : undefined} />
-        {next ? (
-          <div className="lens-next" {...itemMark(input, 'works', next.id)}>
-            <p>
-              <span className="lens-next__label" lang={uiLang} dir={uiDirOf(uiLang)}>
-                Next case study
-              </span>{' '}
-              <span
-                className="lens-next__title"
-                lang={next.lang}
-                data-type-role="title"
-                {...fieldMark(input, 'works', next.id, 'title')}
-              >
-                <a href={next.href}>{wholeWords(next.title)}</a>
-              </span>
-            </p>
-            {present(nextSummary) ? (
-              <RichText
-                source={nextSummary}
-                input={input}
-                field={fieldMark(input, 'works', next.id, 'summary')}
-              />
-            ) : null}
-          </div>
-        ) : null}
+        {next ? <Next work={next} input={input} /> : null}
       </main>
       <footer className="lens-footer">
         <Index input={input} groups={studyGroups(input, model, uiLang)} short uiLang={uiLang} />
-        <ClosingBlock input={input} closing={closing} asks={asks} uiLang={uiLang} />
+        <ClosingBlock input={input} closing={closing} asks={asks} />
       </footer>
     </>
   );

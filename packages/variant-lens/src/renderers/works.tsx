@@ -44,10 +44,10 @@ import {
   linksAt,
   Listed,
   Points,
+  recordContext,
   said,
   SectionHead,
   shown,
-  uiLangOf,
 } from '../parts';
 import { wholeWords } from '../whole';
 import { Card, placesFor } from './card';
@@ -83,13 +83,14 @@ function Tracks({ work, ctx }: { readonly work: Work; readonly ctx: RenderContex
 /** One work on its card: what it is first, then its cover and what it shows, then what it cites and where it leads. */
 function WorkItem({
   work,
-  ctx,
+  ctx: around,
   anchor,
 }: {
   readonly work: Work;
   readonly ctx: RenderContext;
   readonly anchor: string | undefined;
 }) {
+  const ctx = recordContext(around, work);
   const { input } = ctx;
   const at = ['works', work.id] as const;
   const own = (key: keyof Work) => fieldMark(input, ...at, key);
@@ -261,7 +262,7 @@ export function WorksRun({ section, input, level }: SectionRendererProps<Section
               isSignature(work, input) || lengthy(shows[index]) || (long[index] === true && 'word')
             }
             place={places[index]}
-            uiLang={uiLangOf(input)}
+            uiLang={ctx.uiLang}
           >
             <WorkItem work={work} ctx={ctx} anchor={recordAnchor(section, work, input)} />
           </Card>

@@ -18,7 +18,17 @@ import {
 } from '@portfolio/kit/sections';
 import { chronologyFits } from '../lens';
 import { lengthy, longWorded } from '../long-words';
-import { Facts, ItemTitle, labelled, Points, said, SectionHead, shown, uiLangOf } from '../parts';
+import {
+  Facts,
+  guestLang,
+  ItemTitle,
+  labelled,
+  Points,
+  recordContext,
+  said,
+  SectionHead,
+  shown,
+} from '../parts';
 import { wholeWords } from '../whole';
 import { Card, placesFor } from './card';
 
@@ -38,6 +48,7 @@ function Produced({
       {works.map((work) => (
         <li
           key={work.id}
+          lang={guestLang(ctx, work)}
           {...itemMark(input, 'works', work.id)}
           {...fieldMark(input, 'works', work.id, 'title')}
         >
@@ -53,13 +64,14 @@ function Produced({
 /** One entry on its card: what and where, then what was done and what came of it. */
 function ChronologyItem({
   entry,
-  ctx,
+  ctx: around,
   anchor,
 }: {
   readonly entry: ChronologyEntry;
   readonly ctx: RenderContext;
   readonly anchor: string | undefined;
 }) {
+  const ctx = recordContext(around, entry);
   const { input } = ctx;
   const at = ['chronology', entry.id] as const;
   const logo = placedMedia(entry.logo, ctx);
@@ -132,7 +144,7 @@ export function ChronologyRun({
             fits={chronologyFits(entry, input)}
             wide={lengthy(entry) || (longWorded(entry) && 'word')}
             place={places[index]}
-            uiLang={uiLangOf(input)}
+            uiLang={ctx.uiLang}
           >
             <ChronologyItem entry={entry} ctx={ctx} anchor={recordAnchor(section, entry, input)} />
           </Card>

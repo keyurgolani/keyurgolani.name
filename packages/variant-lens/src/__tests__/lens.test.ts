@@ -96,11 +96,34 @@ test("a work fits a hire by the owner's curation, and a talk or a read by its me
       [],
     ],
   );
-  // On its own page a work doesn't say that it has one.
+});
+
+test('on its own page a work says why it lights, but never only that it has one', () => {
+  const page = { slug: 'its-page', caseStudy: { challenge: 'Hard.' } };
+  const why = (work: Partial<Work>, also?: (portfolio: Portfolio) => void) => {
+    const input = inputWith({ works: [{ ...page, ...work }], ...(also ? { also } : {}) });
+    const [record] = input.portfolio.works;
+    return [workFits(record!, input).length, studyWhy(record!, input)];
+  };
+  // A plain work fits a hire and a read in the grid, both for its page alone.
+  assert.deepEqual(why({ medium: 'software' }), [2, undefined]);
+  assert.deepEqual(why({ medium: 'research' }), [2, 'Research']);
   assert.deepEqual(
-    [0, 4, 5].map((at) => studyWhy(input.portfolio.works[at]!, input)),
-    ['The signature work', 'Research', undefined],
+    why({ medium: 'software' }, (portfolio) => {
+      portfolio.featured = ['work-0'];
+    }),
+    [2, 'Featured work'],
   );
+});
+
+test('a reading time takes the article its number is read with', () => {
+  const read = (readingTimeMinutes: number) => {
+    const input = inputWith({ works: [{ medium: 'writing', readingTimeMinutes }] });
+    return workFits(input.portfolio.works[0]!, input)[0]!.why.split(' ')[0];
+  };
+  for (const minutes of [8, 11, 18, 80, 85, 89]) assert.equal(read(minutes), 'An', `${minutes}`);
+  for (const minutes of [1, 7, 10, 12, 28, 48, 79, 90, 110, 118, 180])
+    assert.equal(read(minutes), 'A', `${minutes}`);
 });
 
 test('evidence fits by its type, and a section by the part of the practice it shows', () => {
@@ -130,6 +153,24 @@ test('only the two latest roles fit a hire, and studies only where there is no r
       study,
     ]),
     [[], ['hire: A recent role'], ['hire: A current role'], []],
+  );
+  // A role that still runs comes before any that ended, however long ago it began.
+  assert.deepEqual(
+    fits([
+      { kind: 'role', period: { start: '2019', end: '2022' } },
+      { kind: 'role', period: { start: '2022', end: '2024' } },
+      { kind: 'role', period: { start: '2012' } },
+    ]),
+    [[], ['hire: A recent role'], ['hire: A current role']],
+  );
+  // Dates count as dates, whichever way they're written, and an end may say it hasn't come.
+  assert.deepEqual(
+    fits([
+      { kind: 'role', period: { start: 'September 2011', end: '2014' } },
+      { kind: 'role', period: { start: '2020-03', end: '2023' } },
+      { kind: 'role', period: { start: 'April 2016', end: 'Present' } },
+    ]),
+    [[], ['hire: A recent role'], ['hire: A current role']],
   );
   assert.deepEqual(fits([study, { kind: 'event' }, { kind: 'project' }]), [
     ['hire: A recent study'],
@@ -211,6 +252,7 @@ test('a path starts at the first thing on it to read, else at a band it lights, 
   assert.deepEqual(startOf('hire', records, [services]), {
     title: 'Proof 2',
     href: '#proof-2',
+    lang: undefined,
     at: ['evidence', 'proof-2'],
   });
   assert.equal(startOf('talk', records, [services])?.title, 'Services');
