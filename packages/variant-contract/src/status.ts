@@ -33,6 +33,7 @@ export const COMPOSITION_STATUS: Readonly<Record<string, CompositionStatus>> = {
   flux: 'ready',
   chapters: 'ready',
   'pull-request': 'ready',
+  lens: 'ready',
 };
 
 /** A variant's status: its COMPOSITION_STATUS line, or `ready` for a variant no lane gates. */

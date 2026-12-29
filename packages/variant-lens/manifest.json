@@ -1,0 +1,93 @@
+{
+  "id": "lens",
+  "name": "Lens",
+  "promise": "Say why you came, to hire, to book a talk or to read, and one grid of the record lights the path that fits.",
+  "description": "On a wide window the work the owner puts first stands lit beside the headline. Under it the page asks what brings the reader here, with up to three reasons, each one that some record fits: to hire, to book a talk, to read. Every work, piece of evidence and chronology entry sits in one grid. Choosing a reason stages a path: the records that fit light where they stand and say in a few words why they fit, while the rest step back, still readable. The reader keeps the path or clears it. The question docks to the top of the window and stays there, and a kept path ends the page on a closing line of its own. Everything is native form state and CSS, so it works without a script and nothing is stored.",
+  "contract": "2.1",
+  "scrollReserve": {
+    "blockStart": "8rem"
+  },
+  "schemas": {
+    "portfolio": {
+      "min": 3,
+      "max": 3
+    },
+    "site": {
+      "min": 2,
+      "max": 2
+    }
+  },
+  "tokenContract": 1,
+  "compositionFamily": "custom",
+  "motionIntent": "adaptive",
+  "performanceTier": "light",
+  "budgets": {
+    "js": 2048,
+    "css": 9216,
+    "image": 65536,
+    "font": 0,
+    "animation": 0,
+    "enhancement": 0
+  },
+  "stills": [
+    {
+      "file": "./stills/1440.webp",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "./stills/720.webp",
+      "width": 720,
+      "height": 450
+    }
+  ],
+  "renderedKinds": [
+    "hero",
+    "lede",
+    "works",
+    "evidence",
+    "chronology",
+    "practice",
+    "contact",
+    "now",
+    "quote",
+    "focus",
+    "fun-facts",
+    "cta",
+    "github",
+    "custom"
+  ],
+  "unsupportedKinds": [],
+  "contentSlots": [],
+  "routes": {
+    "home": "bespoke",
+    "work": "bespoke",
+    "views": []
+  },
+  "controls": {
+    "version": 1,
+    "items": [],
+    "migrations": []
+  },
+  "visitorControl": {
+    "placement": "header"
+  },
+  "textDirection": ["ltr", "rtl"],
+  "provenance": {
+    "provisional": true,
+    "sources": [
+      {
+        "source": "Lens design concept",
+        "disposition": "preserved"
+      },
+      {
+        "source": "Lens design concept's colours and type",
+        "disposition": "folded-into-pack",
+        "note": "Its default look is the packs ocean-abyss, neutral-ui and spectrum-2-inspired."
+      }
+    ]
+  },
+  "studio": {
+    "signature": "A question that lights the record"
+  }
+}

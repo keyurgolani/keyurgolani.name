@@ -31,6 +31,7 @@ export const COMPOSITION_FAMILY: Readonly<Record<string, CompositionFamily>> = O
   'raw-grid': 'surface',
   'aurora-glass': 'surface',
   'terra-field': 'surface',
+  lens: 'surface',
 });
 
 /**

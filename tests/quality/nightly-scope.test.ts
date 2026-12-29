@@ -120,7 +120,7 @@ test('the nightly scope: default-pack pairs at 390 and 1440, the pairwise array 
   }
   // 114 pairs a public composition, at both viewports.
   const compositions = reachable.targets.filter((t) => t.kind === 'composition');
-  assert.equal(compositions.length, 16);
+  assert.equal(compositions.length, 17);
   for (const { id } of compositions) {
     const pairs = night.tests.filter(
       (each) =>

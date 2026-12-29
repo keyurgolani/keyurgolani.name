@@ -15,6 +15,7 @@
     "pkg:packages/variant-flux": 9.4,
     "pkg:packages/variant-horizontal-cinema": 3.4,
     "pkg:packages/variant-kinetic-cosmos": 3.1,
+    "pkg:packages/variant-lens": 3,
     "pkg:packages/variant-mission-control": 11,
     "pkg:packages/variant-obsidian-atelier": 5.1,
     "pkg:packages/variant-pull-request": 3,
