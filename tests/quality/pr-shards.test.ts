@@ -1084,6 +1084,14 @@ test("a changed pack's cells run in each variant's sweep group, at the sweep's r
   const servers = new Set(swept.map((cell) => serverId(cellServer(cell))));
   assert.equal(servers.size, variants.length);
   const groups = planGroups(plan, ENGINES, durations);
+  // A composition's own measured weight, or for one no CI run has timed yet the heaviest any has.
+  const sweepWeight = (target: string, rest: string): number =>
+    durations.sweep[`${target} ${rest}`] ??
+    Math.max(
+      ...Object.entries(durations.sweep)
+        .filter(([key]) => key.endsWith(` ${rest}`))
+        .map(([, weight]) => weight),
+    );
   for (const id of servers) {
     const group = groups.find(
       (each) => each.project === serverProject(ENGINES[0]!, id) && each.file === CELL_SPEC,
@@ -1096,14 +1104,18 @@ test("a changed pack's cells run in each variant's sweep group, at the sweep's r
         sum +
         (each.skip !== undefined || each.engineSkips[ENGINES[0]!] !== undefined
           ? durations.skipped
-          : durations.sweep[`${each.cell.target} ${each.viewport.id} ${each.row.id}`]!),
+          : sweepWeight(each.cell.target, `${each.viewport.id} ${each.row.id}`)),
       durations.group,
     );
     assert.ok(Math.abs(group.weight - expected) < 1e-6, `${id}: ${group.weight} vs ${expected}`);
   }
   for (const cell of swept) assert.ok(onPack(cell.tuple), cell.id);
-  // A pair's one test costs under half of what its rows cost as a cell of its own, on every variant.
-  for (const { id } of variants) {
+  // A pair's one test costs under half of what its rows cost as a cell of its own, on every variant timed.
+  const timed = variants.filter(
+    ({ id }) => durations.sweep[`${id} ${SWEEP_VIEWPORT_ID} default`] !== undefined,
+  );
+  assert.ok(timed.length >= 17, `${timed.length} variants timed`);
+  for (const { id } of timed) {
     const sweepPair = durations.sweep[`${id} ${SWEEP_VIEWPORT_ID} default`]!;
     const cellPair = Object.entries(durations.cells!)
       .filter(([key]) => key.startsWith(`${id} complete `))
