@@ -50,6 +50,13 @@ export interface DocumentInventory {
   readonly unnoncedInline: number;
   /** The class names in the body. */
   readonly classes: readonly string[];
+  /**
+   * The forms that can send something, or that stand outside the composition.
+   * A composition's own `method="dialog"` form is left out: outside a dialog
+   * it submits nothing and goes nowhere, so its controls only hold a state
+   * the stylesheet reads, as Lens's question does. One with a button that
+   * names a method or an address of its own can send, so it counts.
+   */
   readonly forms: number;
   readonly passwordFields: number;
 }
@@ -92,7 +99,14 @@ export function inventory(page: Page | Frame, nonce: string): Promise<DocumentIn
             !script.src && script.type !== 'application/ld+json' && script.nonce !== expected,
         ).length,
         classes: [...classes],
-        forms: document.forms.length,
+        forms: Array.from(document.forms).filter(
+          (form) =>
+            form.method !== 'dialog' ||
+            !form.closest('[data-variant]') ||
+            Array.from(form.elements).some(
+              (control) => control.hasAttribute('formmethod') || control.hasAttribute('formaction'),
+            ),
+        ).length,
         passwordFields: document.querySelectorAll('input[type="password"]').length,
       };
     },
