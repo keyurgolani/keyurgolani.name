@@ -1,6 +1,7 @@
 // The lost-runner rule, on real shard jobs (ci/release/fixtures/release-shard-jobs.json): two whose
 // runner GitHub lost (shard 392 of v1.1.2-rc.1 and 576 of v1.1.2-rc.2), one that ran and failed
-// (511 of v1.0.2-rc.4) and one cancelled (375 of v1.1.2-rc.2), and forms of them for what no
+// (511 of v1.0.2-rc.4), one cancelled (375 of v1.1.2-rc.2) and one whose setup failed before its
+// tests started (547 of v1.1.2-rc.3), and forms of them for what no
 // real job shows yet, such as a timeout.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,10 +12,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LOST_JOB,
+  NEVER_STARTED,
   RUNNER_LOST,
   STANDIN_CAP,
   STANDIN_FIELDS,
-  lostRunnerReasons,
+  lostShardReasons,
   parseStandins,
   readEvidence,
   standinRunReasons,
@@ -63,16 +65,16 @@ const evidence = (overrides = {}) => ({
 });
 
 test("the real lost runners' jobs are lost shards, and the job that ran and failed and the cancelled one aren't", () => {
-  assert.deepEqual(lostRunnerReasons(lost576.job, lost576.annotations), []);
-  assert.deepEqual(lostRunnerReasons(lost392.job, lost392.annotations), []);
+  assert.deepEqual(lostShardReasons(lost576.job, lost576.annotations), []);
+  assert.deepEqual(lostShardReasons(lost392.job, lost392.annotations), []);
   const failed = fixture('failed-511');
-  assert.notDeepEqual(lostRunnerReasons(failed.job, failed.annotations), []);
+  assert.notDeepEqual(lostShardReasons(failed.job, failed.annotations), []);
   const cancelled = fixture('cancelled-375');
-  assert.notDeepEqual(lostRunnerReasons(cancelled.job, cancelled.annotations), []);
+  assert.notDeepEqual(lostShardReasons(cancelled.job, cancelled.annotations), []);
   // Even with GitHub's lost-runner annotation added, they still aren't: their quality step concluded.
   for (const name of ['failed-511', 'cancelled-375']) {
     const { job, annotations } = fixture(name);
-    const reasons = lostRunnerReasons(job, [
+    const reasons = lostShardReasons(job, [
       ...annotations.filter((each) => each.annotation_level !== 'failure'),
       lost576.annotations[0],
     ]);
@@ -153,16 +155,64 @@ test('each piece of the lost-runner evidence is needed on its own', () => {
     'a stand-in': [{ ...clone(job), name: 'rc-quality-standin (576/640)' }, annotations],
   };
   for (const [name, [j, a]] of Object.entries(cases)) {
-    assert.notDeepEqual(lostRunnerReasons(j, a), [], name);
+    assert.notDeepEqual(lostShardReasons(j, a), [], name);
   }
   // A warning beside GitHub's annotation doesn't matter.
   assert.deepEqual(
-    lostRunnerReasons(clone(job), [
+    lostShardReasons(clone(job), [
       ...annotations,
       { path: '.github', annotation_level: 'warning', title: '', message: 'Node 20 is deprecated' },
     ]),
     [],
   );
+});
+
+test('a shard whose setup failed before its tests started is a lost shard, and its record says so', () => {
+  const { job, annotations } = fixture('unstarted-547');
+  assert.deepEqual(lostShardReasons(job, annotations), []);
+  const found = standinsFor(
+    evidence({
+      jobs: attemptJobs({ 547: job }),
+      annotations: { [job.id]: annotations },
+      artifacts: { 547: [] },
+    }),
+  );
+  assert.equal(found.ok, true, found.reasons.join('; '));
+  assert.deepEqual(found.shards, [547]);
+  assert.equal(found.standins[0].reason, NEVER_STARTED);
+  assert.deepEqual(parseStandins(JSON.stringify(found.standins)), found.standins);
+  assert.deepEqual(standinRunReasons(failedRun, runJobs([job]), { [job.id]: annotations }), []);
+
+  const quality = (j) => j.steps.find((each) => each.name.startsWith('pnpm ci:quality-full'));
+  const setup = (j) => j.steps.filter((each) => each.number < quality(j).number);
+  const changed = (change) => {
+    const j = clone(job);
+    change(j);
+    return j;
+  };
+  const cases = {
+    // Its tests started: they failed, timed out or passed, whatever its setup said.
+    'the tests failed': changed((j) => (quality(j).conclusion = 'failure')),
+    'the tests timed out': changed((j) => (quality(j).conclusion = 'cancelled')),
+    'the tests passed': changed((j) => (quality(j).conclusion = 'success')),
+    // Skipped with no step before it failed, or only one after it.
+    'no setup step failed': changed((j) => setup(j).forEach((s) => (s.conclusion = 'success'))),
+    'the job was cancelled': changed((j) => (j.conclusion = 'cancelled')),
+    'no quality step': changed((j) => j.steps.splice(j.steps.indexOf(quality(j)), 1)),
+    'quality step twice': changed((j) => j.steps.push(clone(quality(j)))),
+  };
+  for (const [name, j] of Object.entries(cases)) {
+    assert.notDeepEqual(lostShardReasons(j, annotations), [], name);
+  }
+  assert.notDeepEqual(lostShardReasons(job, undefined), [], 'annotations unread');
+  // A verdict of it uploaded, a later attempt, or more than the cap still refuses.
+  const one = { jobs: attemptJobs({ 547: job }), annotations: { [job.id]: annotations } };
+  for (const change of [
+    { ...one, artifacts: { 547: ['verdict-quality-release-547'] } },
+    { ...one, artifacts: { 547: [] }, attempt: 2 },
+  ]) {
+    assert.equal(standinsFor(evidence(change)).ok, false);
+  }
 });
 
 test('one lost shard, or two, are stood in for, and the record names each with its job and why', () => {

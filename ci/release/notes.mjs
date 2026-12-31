@@ -8,7 +8,7 @@
 //     [STANDINS=<the record of the shards stood in for>] node ci/release/notes.mjs > notes.md
 //
 // STANDINS is rc-quality-lost's record for a candidate, promote-check's for a final
-// (ci/release/lost-shards.mjs): the notes name each shard GitHub lost, why, and its job.
+// (ci/release/lost-shards.mjs): the notes name each lost shard, why, and its job.
 //
 // Pure Node with no dependencies.
 import path from 'node:path';
@@ -30,7 +30,7 @@ function standinLines(standins, final) {
   return [
     '## Quality shards stood in for',
     '',
-    `GitHub lost the hosted runner of ${standins.length === 1 ? 'one quality shard' : `${standins.length} quality shards`} of ${final ? 'the candidate' : 'this candidate'} before the shard concluded, so it left no result. Each ran again, whole and fresh, in the same first attempt of the release run, and passed:`,
+    `${standins.length === 1 ? 'One quality shard' : `${standins.length} quality shards`} of ${final ? 'the candidate' : 'this candidate'} left no result, lost to ${standins.length === 1 ? 'its machine' : 'their machines'} and not to a failed check. Each ran again, whole and fresh, in the same first attempt of the release run, and passed:`,
     '',
     ...standins.map((each) => {
       const [start, end] = [when(each.started), when(each.ended)];
