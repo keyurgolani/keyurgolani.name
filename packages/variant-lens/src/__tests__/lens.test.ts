@@ -15,7 +15,7 @@ import {
   type Fit,
   type LensId,
 } from '../lens';
-import { inputOf, pairOf } from './harness';
+import { inputOf, pairOf } from './harness.test';
 
 // The lens: which reasons are offered, which records fit each, and where a
 // path starts.

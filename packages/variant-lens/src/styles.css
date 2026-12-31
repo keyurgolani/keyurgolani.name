@@ -608,7 +608,8 @@
  * The opening's card: the work the owner puts first, lit as its record is once
  * a path is on, so the page shows what an answer does before one is given. It
  * stands beside the headline, which is a step smaller there, on a wide window
- * alone: narrower, and on paper, the headline has the page to itself.
+ * alone: narrower, the headline has the window to itself. Paper keeps what a
+ * wide window shows, so there it stands under the headline, unlit.
  */
 [data-variant='lens'] .lens-lead {
   display: none;
@@ -675,8 +676,8 @@
 /*
  * The question and its reasons, docked to the top of the window while the
  * main scrolls under it, before a choice and after it. The reasons are radios
- * drawn as a row of buttons, each with its own rim: each radio, unstyled,
- * covers its own label, so the platform's focus ring draws around the button.
+ * drawn as a row of buttons, each with its own rim: each radio covers its own
+ * label and draws that rim, so the platform's focus ring stands off it.
  * The bar ends inside
  * the manifest's scrollReserve, 8rem, at every width and in every state.
  */
@@ -737,7 +738,7 @@
 [data-variant='lens'] .lens-ask__reasons {
   display: grid;
   flex: 1 1 0;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-columns: minmax(min-content, 1fr);
   grid-auto-flow: column;
   gap: var(--space-2xs);
   min-inline-size: 0;
@@ -749,13 +750,17 @@
   place-items: center;
   box-sizing: border-box;
   min-block-size: calc(46px + 2 * var(--space-3xs));
+  /* The radio's rim takes no room of its own: this is the thickest a design language draws. */
+  padding-block: 3px;
   padding-inline: var(--space-xs);
-  border: var(--ui-border-control);
   border-radius: var(--ui-radius-control);
   background: var(--color-surface-prominent);
   color: var(--color-text-primary);
   text-align: center;
   cursor: pointer;
+}
+
+[data-variant='lens'] :is(.lens-reason, .lens-reason__input) {
   transition-property: background-color, border-color, color;
   transition-duration: var(--ui-motion-fast);
   transition-timing-function: var(--ui-motion-easing);
@@ -765,6 +770,7 @@
   position: absolute;
   inset: 0;
   margin: 0;
+  border: var(--ui-border-control);
   border-radius: inherit;
   appearance: none;
   background: transparent;
@@ -776,7 +782,9 @@
   pointer-events: none;
 }
 
+/* It breaks where its words say, before the last alone, so its longest line is what its column holds at least. */
 [data-variant='lens'] .lens-reason__text {
+  overflow-wrap: normal;
   font-size: var(--type-step-0);
 }
 
@@ -791,12 +799,12 @@
   color: inherit;
 }
 
-[data-variant='lens'] .lens-reason:hover {
+[data-variant='lens'] .lens-reason:hover .lens-reason__input,
+[data-variant='lens'] :is(.lens-reason__input, .lens-keep__input):checked {
   border-color: var(--color-accent);
 }
 
 [data-variant='lens'] .lens-reason:has(:checked) {
-  border-color: var(--color-accent);
   background: var(--layout-chosen-ground);
   color: var(--layout-chosen-ink);
 }
@@ -892,14 +900,12 @@
   position: relative;
   display: grid;
   place-items: center;
-  border: var(--ui-border-control);
   border-radius: var(--ui-radius-control);
   font-weight: var(--type-label-font-weight);
   color: var(--color-text-primary);
 }
 
 [data-variant='lens'] .lens-keep:has(:checked) {
-  border-color: var(--color-accent);
   background: var(--layout-chosen-ground);
   color: var(--layout-chosen-ink);
 }
@@ -1783,10 +1789,16 @@
   }
 }
 
-/* On a phone the longest reason and its count take two lines, never three, in the widest face too. */
+/* On a phone the longest reason and its count take two lines, never three, in the widest face too: a column is as wide as its reason's longest line at least. */
 @media (width < 27rem) {
   [data-variant='lens'] .lens-reason {
     padding-inline: var(--space-3xs);
+  }
+}
+
+@media (width < 22rem) {
+  [data-variant='lens'] .lens-reason__text {
+    font-size: var(--type-step--1);
   }
 }
 
@@ -2099,6 +2111,17 @@
     display: none;
   }
 
+  /* The opening's card says what it does on a screen: the work, and the owner's own way to it, which then isn't said twice. */
+  [data-variant='lens'] .lens-hero > .lens-lead {
+    margin-block-start: var(--space-m);
+    padding: var(--space-m);
+    border-radius: var(--ui-radius-card);
+  }
+
+  [data-variant='lens'] .lens-hero:has(> .lens-lead) .lens-hero__told {
+    display: none;
+  }
+
   [data-variant='lens']
     :is(
       .lens-hero__inner,
@@ -2122,10 +2145,38 @@
     margin-block-start: var(--space-l);
   }
 
+  /* What a lit card says on the head of its rim is the first line inside it. It never breaks across sheets, so it needn't be a plain block. */
+  [data-variant='lens'] :is(.lens-lit, .lens-hero > .lens-lead) {
+    display: flex;
+    flex-direction: column;
+    break-inside: avoid;
+  }
+
+  [data-variant='lens'] .lens-lit > .lens-rec__why {
+    position: static;
+    display: block;
+    order: -1;
+    max-inline-size: none;
+    margin-block: 0 var(--space-2xs);
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  [data-variant='lens'] .lens-lead > .lens-lead__on {
+    margin-block-start: var(--space-xs);
+  }
+
+  /* The closing block's parts stand apart by the margins above, not by its gap too. */
+  [data-variant='lens'] .lens-closing {
+    row-gap: 0;
+  }
+
   /* Paper leaves a card's surface out, so each has a line round it, or its words stand in from their heading for no reason. */
   [data-variant='lens']
     :is(
       .lens-rec,
+      .lens-lead,
       .lens-study__facts,
       .pf-decision,
       .pf-case-study__field > .pf-evidence > .pf-item,

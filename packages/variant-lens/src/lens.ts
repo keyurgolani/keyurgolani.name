@@ -27,7 +27,7 @@ export type LensId = 'hire' | 'talk' | 'read';
 
 export interface LensReason {
   readonly id: LensId;
-  /** The reason as the control shows it. */
+  /** The reason as the control shows it: it breaks before its last word alone, so on a phone it and its count take two lines. */
   readonly label: string;
   /** The reason as the stage line names it: "records lit for <noun>". */
   readonly noun: string;
@@ -36,14 +36,14 @@ export interface LensReason {
 }
 
 export const LENSES: readonly LensReason[] = [
-  { id: 'hire', label: 'To hire', noun: 'hiring', close: 'You came to hire. Start with' },
+  { id: 'hire', label: 'To\u00a0hire', noun: 'hiring', close: 'You came to hire. Start with' },
   {
     id: 'talk',
-    label: 'To book a talk',
+    label: 'To\u00a0book\u00a0a talk',
     noun: 'a talk',
     close: 'You came to book a talk. Start with',
   },
-  { id: 'read', label: 'To read', noun: 'reading', close: 'You came to read. Start with' },
+  { id: 'read', label: 'To\u00a0read', noun: 'reading', close: 'You came to read. Start with' },
 ];
 
 /** One reason a record fits a lens, in a few fixed words: 18 letters at most, so they stand on a card's rim on one line. */

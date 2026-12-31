@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bandFits, LENSES } from '../lens';
-import { MANIFEST, SOURCES, STYLES } from './harness';
+import { MANIFEST, SOURCES, STYLES } from './harness.test';
 
 // What the stylesheet promises: a choice works with no script, moves nothing
 // and stays off paper, and motion only where the reader allows it.
@@ -255,6 +255,35 @@ test('paper has no question on it, and nothing on it is lit', () => {
   );
   assert.ok(lights.length > 1);
   for (const { at, selector } of lights) assert.ok(at.includes('@media not print'), selector);
+});
+
+test("paper keeps what a wide window shows: the opening's card, and what each lit card says on its rim", () => {
+  const paper = RULES.filter(({ at }) => at.includes('@media print'));
+  for (const part of ['.lens-hero > .lens-lead', '.lens-lit > .lens-rec__why']) {
+    const shown = paper.filter(({ selector }) => selector.includes(part));
+    const display = shown.map((rule) => valueOf(rule, 'display')).filter(Boolean);
+    assert.deepEqual(new Set(display.map((value) => value !== 'none')), new Set([true]), part);
+  }
+  // The owner's own way to that work is on the card, so not under the headline too.
+  assert.ok(
+    paper.some(
+      (rule) => rule.selector.includes('.lens-hero__told') && valueOf(rule, 'display') === 'none',
+    ),
+  );
+});
+
+test("each radio and each Keep draws its button's rim itself, so the focus ring stands off the rim", () => {
+  const drawn = RULES.filter((rule) => valueOf(rule, 'border') === 'var(--ui-border-control)');
+  for (const part of ['.lens-reason', '.lens-keep']) {
+    assert.ok(
+      drawn.some(({ selector }) => selector.includes(`${part}__input`)),
+      part,
+    );
+    assert.ok(
+      drawn.every(({ selector }) => !new RegExp(`\\${part}(?![\\w-])`).test(selector)),
+      `${part} has no rim of its own`,
+    );
+  }
 });
 
 test("the bar's controls count as in view while it's docked: their scroll margin is the room the manifest reserves", () => {

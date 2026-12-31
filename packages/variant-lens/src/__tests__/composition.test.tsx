@@ -15,7 +15,7 @@ import {
   studyOf,
   STYLES,
   wordsOf,
-} from './harness';
+} from './harness.test';
 
 // Lens's pages over the bundled sample and every contract fixture, as the
 // server sends them to a browser with no script.
@@ -80,6 +80,9 @@ test('the question is a native form: a radio a reason, and each count the cards 
     // Each lit card says why, once.
     assert.equal(count(html, new RegExp(`lens-rec__why" data-for="${value}"`, 'g')), fit.length);
   }
+  // The question is its group's label, a control's words, which paper leaves out with the controls.
+  const question = /<span id="([^"]+)" class="lens-ask__question"/.exec(form)?.[1];
+  assert.ok(question && form.includes(`role="radiogroup" aria-labelledby="${question}"`));
   // Clear hides itself, so the next Tab from it lands on the reasons after it.
   assert.ok(form.indexOf('type="reset"') < form.indexOf('type="radio"'));
 });

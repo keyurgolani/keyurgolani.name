@@ -5,8 +5,8 @@ import { Directed, uiDirOf } from './parts';
 import { wholeWords } from './whole';
 
 /**
- * The lens question and its reasons, which dock under the top of the window
- * as the page scrolls. Choosing one stages a path: the records that fit
+ * The lens question, the label of its group of reasons, which dock under the
+ * top of the window as the page scrolls. Choosing one stages a path: the records that fit
  * light where they stand, and the stage line, how many lit, Keep and Clear,
  * takes the question's place, so the bar keeps its size and stays docked.
  * The stage comes before the reasons in the markup as it does on screen, so
@@ -42,9 +42,9 @@ export function Ask({
        * page's layout and its reasons run in the page's direction.
        */}
       <div className="lens-ask__lead">
-        <p id={question} className="lens-ask__question" data-type-role="title">
+        <span id={question} className="lens-ask__question" data-type-role="title">
           <Directed dir={dir}>What brings you here?</Directed>
-        </p>
+        </span>
         <div className="lens-stage">
           <div className="lens-stage__notes" aria-live="polite">
             {reasons.map((lens) => (

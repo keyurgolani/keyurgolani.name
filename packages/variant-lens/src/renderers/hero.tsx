@@ -45,8 +45,9 @@ interface Action {
 }
 
 /**
- * The work the page leads with, beside the headline on a wide window: its
- * record's card, lit as it is once a path is on, with the way to its page.
+ * The work the page leads with, beside the headline on a wide window and
+ * under it on paper: its record's card, lit as it is once a path is on, with
+ * the way to its page.
  */
 function LeadCard({
   lead: { work, why },
@@ -109,7 +110,7 @@ function LeadCard({
  * The opening: the name small, the tagline large, the owner's calls to
  * action, and beside them, where the page asks why the reader came, the work
  * it leads with. An action that leads to that work's page moves to its card
- * on a wide window, so it isn't there twice.
+ * where the card shows, so it isn't there twice.
  */
 export function Hero({
   section,
