@@ -34,6 +34,7 @@ export const COMPOSITION_IDS = [
   'flux',
   'chapters',
   'pull-request',
+  'lens',
 ] as const;
 
 /** Ids only `@portfolio/*` packages may take. */
@@ -114,6 +115,7 @@ export const FIRST_PARTY_PINS: Readonly<
   flux: { performanceTier: 'medium', motionIntent: 'kinetic' },
   chapters: { performanceTier: 'light', motionIntent: 'directed' },
   'pull-request': { performanceTier: 'light', motionIntent: 'subtle' },
+  lens: { performanceTier: 'light', motionIntent: 'adaptive' },
 };
 
 /**

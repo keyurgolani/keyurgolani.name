@@ -48,6 +48,7 @@
     "@portfolio/variant-flux": "workspace:*",
     "@portfolio/variant-horizontal-cinema": "workspace:*",
     "@portfolio/variant-kinetic-cosmos": "workspace:*",
+    "@portfolio/variant-lens": "workspace:*",
     "@portfolio/variant-mission-control": "workspace:*",
     "@portfolio/variant-obsidian-atelier": "workspace:*",
     "@portfolio/variant-pull-request": "workspace:*",

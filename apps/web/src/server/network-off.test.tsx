@@ -352,7 +352,10 @@ test('with no adapter and no network, every fixture and the sample render comple
           assert.ok(work, where);
           const headings = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)];
           assert.equal(headings.length, 1, where);
-          assert.ok(headings[0]![1]!.includes(escaped(work.title)), where);
+          // Its words, whatever elements a composition keeps them in: Lens holds a short
+          // hyphenated word on one line in a span.
+          const words = headings[0]![1]!.replace(/<[^>]*>/g, '');
+          assert.ok(words.includes(escaped(work.title)), where);
           if (manifest.routes.work === 'shared') {
             assert.ok(html.includes(`data-work-id="${work.id}"`), where);
             assert.match(headings[0]![0], /pf-case-study__title/, where);

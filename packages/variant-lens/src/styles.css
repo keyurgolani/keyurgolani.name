@@ -1,0 +1,2211 @@
+/*
+ * Lens's layout and the design of its parts, from the appearance packs'
+ * tokens. Every rule sits under [data-variant='lens'], and every property is
+ * logical. The kit's own layout for its pf- parts comes first, at no weight,
+ * so a rule here for one of them wins.
+ */
+
+[data-variant='lens'] {
+  display: block;
+  box-sizing: border-box;
+  padding-block: var(--space-m) var(--rhythm-section);
+  padding-inline: var(--layout-grid-margin);
+  /* A word too long for the line, such as a name or a URL, breaks rather than widening the page. */
+  overflow-wrap: anywhere;
+  /* The narrowest a record of the grid gets before the grid drops a column: 17rem, or more in a face with wide letters. */
+  --layout-cell-size: max(17rem, 23ch);
+  /* How thick a lit card's rim and a lit band's rule are, and a kept path's. */
+  --layout-rim-size: 1px;
+  --layout-rim-kept-size: 2px;
+  /* What a chosen reason, a pressed Keep and a kept card's reason are set on, and in. */
+  --layout-chosen-ground: var(--color-accent);
+  --layout-chosen-ink: var(--color-on-accent);
+}
+
+/* A small heading in the owner's own text keeps the text's size, and a control scrolls into view with room for its focus ring. */
+[data-variant='lens'] :where(h5, h6) {
+  font-size: inherit;
+}
+
+[data-variant='lens'] :where(a, button, summary, input, select, [tabindex]) {
+  scroll-margin-block: calc(var(--ui-focus-width) + var(--ui-focus-offset));
+}
+
+/* On paper no heading ends a sheet or breaks across two, the closing block prints whole, and no blank sheet follows the last words. */
+@media print {
+  [data-variant='lens'] {
+    padding-block-end: 0;
+  }
+
+  [data-variant='lens'] :is(h1, h2, h3, h4, h5, h6, summary, .pf-section__header) {
+    break-inside: avoid;
+    break-after: avoid;
+  }
+
+  [data-variant='lens'] .lens-closing {
+    break-inside: avoid;
+  }
+}
+
+/* On a page with no hero the name stands in this heading. */
+[data-variant='lens'] :where(.lens-name) {
+  font-size: var(--type-step-2);
+}
+
+@media (width >= 30rem) {
+  [data-variant='lens'] :where(.lens-name) {
+    font-size: var(--type-step-3);
+  }
+}
+
+/* The page's width, centred: the grid needs it, and the header and the footer start on its edge. */
+[data-variant='lens'] > * {
+  max-inline-size: var(--layout-width-page);
+  margin-inline: auto;
+}
+
+/*
+ * The chrome: the name, then the destinations as one short run beside it,
+ * then the visitor control. On a narrow screen the destinations give way to
+ * the Menu, on the content's end edge, and the control moves into it.
+ */
+[data-variant='lens'] .lens-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-l);
+  margin-block-end: var(--space-xl);
+}
+
+/* An empty control slot, as on a page with no control or once the Menu holds it, takes no room. */
+[data-variant='lens'] .lens-header > [data-visitor-control-slot]:empty {
+  display: none;
+}
+
+/* In the bar the control is one more item on its line, unruled: its chevron says it opens. */
+[data-variant='lens'] .lens-header > [data-visitor-control-slot] [data-ui-slot='disclosure'] {
+  border-block: none;
+  padding-block: 0;
+}
+
+[data-variant='lens'] .lens-nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-l);
+}
+
+/* The name leads the chrome: a step up, a title's weight, the primary ink, underlined only on hover. */
+[data-variant='lens'] .lens-home {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--type-step-1);
+  font-weight: var(--type-title-font-weight);
+  color: var(--color-text-primary);
+}
+
+/*
+ * The links it designs, the closing block's primary action among them: no
+ * underline at rest, one on hover, on focus, and on the Menu's current
+ * destination.
+ */
+[data-variant='lens']
+  :is(
+    .lens-home,
+    .lens-menu__destinations a,
+    .lens-index__head,
+    .lens-index__links a,
+    .lens-closing li:first-child > .pf-action
+  ) {
+  text-decoration-line: none;
+}
+
+[data-variant='lens']
+  :is(
+    .lens-home,
+    .lens-menu__destinations a,
+    .lens-index__head,
+    .lens-index__links a,
+    .lens-closing li:first-child > .pf-action
+  ):is(:hover, :focus-visible, [aria-current]) {
+  text-decoration-line: underline;
+}
+
+/* Its own lists are bare. */
+[data-variant='lens'] :is(.lens-menu__destinations, .lens-index__groups, .lens-index__links) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The destinations are the platform's navigation primitive, whose stylesheet sizes each link's target: only the list's spacing is set here. */
+[data-variant='lens'] .lens-destinations {
+  gap: var(--space-3xs) var(--space-m);
+}
+
+/*
+ * The Menu is the kit's NavigationMenuSlot: the host's Dialog, or a plain
+ * link to the index where no host fills it or no script runs.
+ */
+[data-variant='lens'] .lens-menu {
+  display: none;
+}
+
+/*
+ * Whether the link shows is the slot's: until the page's script runs, and
+ * where none does, a plain link to the index stands where the host's Menu
+ * button goes. It takes that button's box, the control's height, padding and
+ * border width and the label's type, with the platform's touch-target floors,
+ * so when the button takes its place nothing in the header or under it moves.
+ */
+[data-variant='lens'] .lens-menu [data-navigation-menu-link] {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  min-block-size: max(24px, var(--ui-control-height, 0px));
+  min-inline-size: 24px;
+  padding-block: var(--ui-space-control-block);
+  padding-inline: var(--ui-space-control-inline);
+  border: var(--ui-border-control);
+  border-color: transparent;
+  font-family: var(--type-label-font-family);
+  font-size: var(--type-label-font-size);
+  font-weight: var(--type-label-font-weight);
+  line-height: var(--type-label-line-height);
+  letter-spacing: var(--type-label-letter-spacing);
+  font-variation-settings: var(--type-label-font-variation-settings);
+}
+
+@media (width <= 768px) {
+  [data-variant='lens'] .lens-menu [data-navigation-menu-link] {
+    min-block-size: max(32px, var(--ui-control-height, 0px));
+    min-inline-size: 32px;
+  }
+}
+
+/* A touch screen makes the host's button a 44 px target: the link too. */
+@media (pointer: coarse) {
+  [data-variant='lens'] .lens-menu [data-navigation-menu-link] {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
+@media (width < 48rem) {
+  [data-variant='lens'] .lens-destinations {
+    display: none;
+  }
+
+  [data-variant='lens'] .lens-menu {
+    display: block;
+    margin-inline-start: auto;
+  }
+}
+
+/* In the Menu: the five destinations first, as large targets, then every section behind one disclosure. */
+[data-variant='lens'] .lens-menu__destinations {
+  display: grid;
+}
+
+[data-variant='lens'] .lens-menu__destinations a {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding-block: var(--space-2xs);
+  color: var(--color-text-primary);
+}
+
+[data-variant='lens'] .lens-menu__all {
+  margin-block-start: var(--space-m);
+}
+
+/* The visitor's control follows it in the Menu with a rule of its own, so the two rows share one. */
+[data-variant='lens'] .lens-menu__all:has(+ [data-navigation-menu-control]) {
+  border-block-end: none;
+}
+
+/* The page's end: the index, then the one closing block, so the invitation is the last thing. Each at the body measure, on the page's start edge. */
+[data-variant='lens'] .lens-footer {
+  display: grid;
+  gap: var(--space-2xl);
+  margin-block-start: var(--space-2xl);
+}
+
+[data-variant='lens'] .lens-footer > *,
+[data-variant='lens'] .lens-close__line {
+  max-inline-size: var(--layout-width-text);
+}
+
+[data-variant='lens'] .lens-index__title {
+  margin-block: 0 var(--space-m);
+}
+
+/*
+ * Two columns at most: the groups run down in reading order, each whole in
+ * one column under its own head, so no group's tail opens the next column
+ * headless.
+ */
+[data-variant='lens'] .lens-index__groups {
+  columns: 2 11rem;
+  column-gap: var(--space-s);
+}
+
+[data-variant='lens'] .lens-index__group {
+  break-inside: avoid;
+}
+
+[data-variant='lens'] .lens-index__group + .lens-index__group {
+  margin-block-start: var(--space-m);
+}
+
+/* Each head links where its destination does, in the primary ink; its entries follow, quieter. */
+[data-variant='lens'] .lens-index__head {
+  display: block;
+  break-after: avoid;
+  padding-block: var(--space-3xs);
+  color: var(--color-text-primary);
+}
+
+[data-variant='lens'] .lens-index__links li {
+  break-inside: avoid;
+}
+
+/* The quieter links, the index's entries and the closing block's other ways in: centred in a target a touch screen grows. */
+[data-variant='lens'] :is(.lens-index__links a, .lens-closing .pf-links a) {
+  display: inline-flex;
+  align-items: center;
+  padding-block: var(--space-3xs);
+  color: var(--color-text-secondary);
+}
+
+/* A short hyphenated word in a title keeps to one line, and breaks only where the line can't hold it, as at a large text size. */
+[data-variant='lens'] .lens-whole {
+  display: inline-block;
+}
+
+/* A link's line runs on under it. */
+[data-variant='lens'] :is(.lens-whole, .lens-index__links a > span) {
+  text-decoration: inherit;
+}
+
+/* At a case study's end the destinations are one line, over the list of all work. */
+[data-variant='lens'] .lens-index__groups--short {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s) var(--space-l);
+}
+
+[data-variant='lens'] .lens-index__groups--short > .lens-index__group {
+  margin: 0;
+}
+
+[data-variant='lens'] .lens-index__groups--short > .lens-index__group:has(> .lens-index__links) {
+  flex-basis: 100%;
+}
+
+[data-variant='lens'] .lens-index .lens-index__groups--short .lens-index__links a {
+  text-decoration: underline var(--color-border-strong);
+  text-wrap: balance;
+}
+
+/* Heads with nothing under them, as at a case study's end: one run of links at the body's size. */
+[data-variant='lens'] .lens-index__groups--flat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-l);
+}
+
+/*
+ * The closing block: one heading, one message, the actions with the address
+ * beside them, then the other ways to get in touch, a quieter row last. One
+ * spacing step runs through it; the only larger gap is the footer's, above it.
+ * It is a card of the grid's, with the grid's padding.
+ */
+[data-variant='lens'] .lens-closing {
+  display: grid;
+  gap: var(--space-s);
+  justify-items: start;
+  padding: var(--space-m);
+  border: var(--ui-border-card);
+  border-radius: var(--ui-radius-card);
+  background: var(--color-surface-default);
+  container: lens-closing / inline-size;
+}
+
+/* On a screen the page's end keeps this room under the card, as under any last section. */
+@media not print {
+  [data-variant='lens'] .lens-closing {
+    margin-block-end: 3rem;
+  }
+}
+
+/* The other ways in are a step under the text, so the address leads them. */
+[data-variant='lens'] .lens-closing .pf-links a {
+  font-size: var(--type-step--1);
+}
+
+/* The address leads the ways in: a line of its own, as large as the card holds whole. */
+[data-variant='lens'] .lens-closing .pf-links > li:has([data-platform='email']) {
+  flex-basis: 100%;
+}
+
+[data-variant='lens'] .lens-closing .pf-links [data-platform='email'] {
+  font-size: var(--type-step-0);
+  font-weight: var(--type-title-font-weight);
+  color: var(--color-text-primary);
+
+  @container lens-closing (inline-size >= 21.5rem) {
+    font-size: var(--type-step-1);
+  }
+
+  @container lens-closing (inline-size >= 28rem) {
+    font-size: var(--type-step-2);
+  }
+}
+
+[data-variant='lens'] .lens-closing[data-address] .pf-links [data-platform='email'] {
+  @container lens-closing (19.5rem <= inline-size < 21.5rem) {
+    font-size: var(--type-step-1);
+  }
+
+  @container lens-closing (inline-size >= 35rem) {
+    font-size: var(--type-step-3);
+  }
+}
+
+/* In the narrowest card every way in steps down, so the address keeps to one line and leads the rest. */
+@container lens-closing (inline-size < 16.5rem) {
+  [data-variant='lens'] .lens-closing .pf-links :is(a, [data-platform='email']) {
+    font-size: var(--type-step--1);
+  }
+}
+
+@media (width >= 48rem) {
+  [data-variant='lens'] .lens-footer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-s);
+    align-items: start;
+  }
+
+  [data-variant='lens'] .lens-footer > * {
+    max-inline-size: none;
+  }
+
+  [data-variant='lens'] .lens-close__line {
+    grid-column: 1 / -1;
+    max-inline-size: none;
+  }
+}
+
+/* Its parts step down to the block's one gap. */
+[data-variant='lens'] .lens-closing :is(p, ul, header, .lens-closing__ask) {
+  margin: 0;
+}
+
+/* The call to action leads: its heading and message whole lines, its actions and the address one wrapping row. */
+[data-variant='lens'] .lens-closing__ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+/* The call to action's title opens the message on a line of its own, at the message's size and line gap. */
+[data-variant='lens'] .lens-closing__ask > :is(header, .pf-message) {
+  flex-basis: 100%;
+  white-space: pre-line;
+}
+
+[data-variant='lens'] :is(.lens-closing__address, .lens-closing .pf-action--quiet) {
+  color: var(--color-text-secondary);
+}
+
+[data-variant='lens'] .lens-closing .pf-actions {
+  align-items: center;
+}
+
+[data-variant='lens'] .lens-closing li:first-child > .pf-action {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding-inline: var(--space-m);
+  font-weight: var(--type-label-font-weight);
+  color: var(--color-text-primary);
+  border: var(--ui-border-control);
+  border-radius: var(--ui-radius-control);
+}
+
+/* On a touch screen, every link the composition designs is a 44 px target at least. */
+@media (pointer: coarse) {
+  [data-variant='lens']
+    :is(.lens-home, .lens-index__head, .lens-index__links a, .lens-closing .pf-links a) {
+    min-block-size: 44px;
+  }
+}
+
+/* On paper: the destinations in full, and no Menu. */
+@media print {
+  [data-variant='lens'] .lens-destinations {
+    display: flex;
+  }
+
+  [data-variant='lens'] .lens-menu {
+    display: none;
+  }
+}
+
+/*
+ * The lens. The page is the chrome, then the main (the hero, the docking
+ * question, the one grid), then the footer. The main is block flow, not a grid,
+ * so the question's sticky box docks across the whole of it.
+ */
+[data-variant='lens'] .lens-main {
+  container: lens-main / inline-size;
+}
+
+[data-variant='lens'] .lens-main > * + * {
+  margin-block-start: var(--space-xl);
+}
+
+/* On a phone set to very large text the bar would take a third of the window, so it scrolls away with the page. */
+@container lens-main (inline-size < 14rem) {
+  [data-variant='lens'] .lens-ask:nth-child(n) {
+    position: relative;
+  }
+}
+
+/* The question belongs to the hero: close under it, so the first screen holds both. */
+[data-variant='lens'] .lens-main > .lens-ask {
+  margin-block-start: var(--space-xs);
+}
+
+/* The manifest's scrollReserve lands a link clear of the docked bar. A record's own link leaves room for its card's rim too. */
+[data-variant='lens'] .lens-rec .pf-item {
+  scroll-margin-block-start: var(--space-s);
+}
+
+/* The hero: the owner's name small, the tagline as the page's display line. */
+[data-variant='lens'] .lens-hero__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-s);
+  justify-items: start;
+  padding-block: var(--space-m) var(--space-s);
+}
+
+[data-variant='lens'] .lens-hero__inner > * {
+  margin: 0;
+}
+
+[data-variant='lens'] :is(.lens-hero__name, .lens-hero__label, .lens-hero__details) {
+  color: var(--color-text-secondary);
+}
+
+[data-variant='lens'] .lens-hero__name {
+  font-size: var(--type-step-0);
+}
+
+[data-variant='lens'] .lens-hero__tagline {
+  --layout-fit-next: var(--type-step-4);
+  --layout-fit-last: var(--type-step-3);
+
+  max-inline-size: 26ch;
+  font-size: var(--type-step-5);
+  color: var(--color-text-primary);
+  text-wrap: balance;
+}
+
+/*
+ * The tagline's fit (long-words.tsx), only around one with a word a phone may
+ * not hold: a nest of two rows, one for each size it is measured at. Each row
+ * is the line's width and 100000px more, set back by 100000px; the line clips
+ * what lies past its start, but for a little room for the letters' ink. A hidden copy of the words, one over another,
+ * takes its width at that size, and the size container beside it takes the
+ * rest, so the container is under 100000px exactly where the longest word, in
+ * the face as the browser draws it, is wider than the line. Inside it the
+ * text spans the container and a second copy, from 100000px in: the line's
+ * own width whatever the words.
+ */
+[data-variant='lens'] .lens-hero__tagline:has(> .lens-fit) {
+  align-self: start;
+  justify-self: stretch;
+  margin-inline: -0.1em;
+  padding-inline: 0.1em;
+  overflow-x: clip;
+}
+
+[data-variant='lens'] .lens-fit {
+  display: flex;
+  align-items: start;
+  inline-size: calc(100% + 100000px);
+  margin-inline-start: -100000px;
+}
+
+[data-variant='lens'] .lens-fit__room {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: 100% min-content;
+  align-items: start;
+  min-inline-size: 0;
+  container: lens-fit-own / inline-size;
+}
+
+[data-variant='lens'] .lens-fit__line {
+  display: block;
+  grid-area: 1 / 1 / 2 / -1;
+  min-inline-size: 0;
+  margin-inline-start: 100000px;
+  contain: inline-size;
+}
+
+[data-variant='lens'] .lens-fit__text {
+  display: block;
+}
+
+[data-variant='lens'] .lens-fit__probe {
+  display: block;
+  flex: none;
+  grid-area: 1 / 2;
+  overflow: hidden;
+  block-size: 0;
+  visibility: hidden;
+  white-space: pre;
+}
+
+[data-variant='lens'] .lens-fit__probe::before {
+  content: attr(data-parts);
+}
+
+[data-variant='lens'] .lens-fit__probe[data-size='next'] {
+  font-size: var(--layout-fit-next);
+}
+
+[data-variant='lens'] .lens-fit[data-size='next'] > .lens-fit__room {
+  container-name: lens-fit-next;
+}
+
+@container lens-fit-own (width < 100000px) {
+  [data-variant='lens'] .lens-fit__text {
+    font-size: var(--layout-fit-next);
+  }
+}
+
+@container lens-fit-next (width < 100000px) {
+  [data-variant='lens'] .lens-fit__text {
+    font-size: var(--layout-fit-last);
+  }
+}
+
+[data-variant='lens'] .lens-hero__subtagline {
+  max-inline-size: var(--type-measure-body);
+  font-size: var(--type-step-1);
+  color: var(--color-text-secondary);
+}
+
+/*
+ * The opening's card: the work the owner puts first, lit as its record is once
+ * a path is on, so the page shows what an answer does before one is given. It
+ * stands beside the headline, which is a step smaller there, on a wide window
+ * alone: narrower, the headline has the window to itself. Paper keeps what a
+ * wide window shows, so there it stands under the headline, unlit.
+ */
+[data-variant='lens'] .lens-lead {
+  display: none;
+}
+
+@media screen and (width >= 72rem) {
+  [data-variant='lens'] .lens-header:has(+ .lens-main .lens-lead) {
+    margin-block-end: var(--space-l);
+  }
+
+  [data-variant='lens'] .lens-hero:has(> .lens-lead) {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    column-gap: var(--space-s);
+    align-items: start;
+  }
+
+  [data-variant='lens'] .lens-hero:has(> .lens-lead) .lens-hero__tagline {
+    --layout-fit-next: var(--type-step-3);
+    --layout-fit-last: var(--type-step-2);
+
+    max-inline-size: none;
+    font-size: var(--type-step-4);
+  }
+
+  [data-variant='lens'] .lens-hero:has(> .lens-lead) .lens-hero__subtagline {
+    text-wrap: balance;
+  }
+
+  [data-variant='lens'] .lens-hero > .lens-lead {
+    display: grid;
+    gap: var(--space-xs);
+    box-sizing: border-box;
+    margin-block-start: var(--space-m);
+    padding: var(--space-m);
+    border: var(--ui-border-card);
+    border-radius: var(--ui-radius-card);
+  }
+
+  /* The owner's own way to that work's page stands on the card, not beside the headline too. */
+  [data-variant='lens'] .lens-hero__told {
+    display: none;
+  }
+}
+
+[data-variant='lens'] :is(.lens-lead__title, .lens-lead__on) {
+  margin: 0;
+}
+
+[data-variant='lens'] .lens-lead__title {
+  font-size: var(--type-step-1);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+[data-variant='lens'] .lens-lead .pf-meta {
+  margin-block: var(--space-2xs) var(--space-xs);
+}
+
+[data-variant='lens'] .lens-lead .pf-summary {
+  margin: 0;
+}
+
+/*
+ * The question and its reasons, docked to the top of the window while the
+ * main scrolls under it, before a choice and after it. The reasons are radios
+ * drawn as a row of buttons, each with its own rim: each radio covers its own
+ * label and draws that rim, so the platform's focus ring stands off it.
+ * The bar ends inside
+ * the manifest's scrollReserve, 8rem, at every width and in every state.
+ */
+[data-variant='lens'] .lens-ask {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-l);
+  padding-block: var(--space-s);
+  border-block: 1px solid var(--color-border-default);
+  background: var(--color-canvas);
+}
+
+/* Its ground runs a little past the page's edges, so a list's bullets and a lit card's rim go under it whole. */
+[data-variant='lens'] .lens-ask::before,
+[data-variant='lens'] .lens-ask::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-block: -1px;
+  inset-inline-end: 100%;
+  inline-size: var(--space-2xs);
+  background: inherit;
+}
+
+[data-variant='lens'] .lens-ask::after {
+  inset-inline: 100% auto;
+}
+
+/*
+ * Docked, the bar's controls stand inside the scroll reserve, where the
+ * browser takes them for hidden and scrolls the page up at every key press.
+ * What it scrolls into view is therefore moved down by the reserve: a docked
+ * control counts as in view, and one that isn't in view still comes into it.
+ */
+[data-variant='lens'] .lens-ask :is(input, a, button) {
+  scroll-margin-block: -8rem 8rem;
+}
+
+/* The question, and in its place once a reason is chosen, the stage line. */
+[data-variant='lens'] .lens-ask__lead {
+  display: grid;
+  flex: none;
+  align-items: center;
+}
+
+[data-variant='lens'] .lens-ask__lead > * {
+  grid-area: 1 / 1;
+}
+
+[data-variant='lens'] .lens-ask__question {
+  margin: 0;
+  font-size: var(--type-step-2);
+}
+
+/*
+ * Equal columns, each as wide as its reason's longest line at least. A reader
+ * may set text so large that they don't fit beside the question, and then
+ * they take a row of their own, or on a phone a row each.
+ */
+[data-variant='lens'] .lens-ask__reasons {
+  display: grid;
+  flex: 1 1 0;
+  grid-auto-columns: minmax(min-content, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-2xs);
+  min-inline-size: min-content;
+
+  @container lens-main (inline-size < 15rem) {
+    grid-auto-flow: row;
+  }
+}
+
+[data-variant='lens'] .lens-reason {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-block-size: calc(46px + 2 * var(--space-3xs));
+  /* The radio's rim takes no room of its own: this is the thickest a design language draws. */
+  padding-block: 3px;
+  padding-inline: var(--space-xs);
+  border-radius: var(--ui-radius-control);
+  background: var(--color-surface-prominent);
+  color: var(--color-text-primary);
+  text-align: center;
+  cursor: pointer;
+}
+
+[data-variant='lens'] :is(.lens-reason, .lens-reason__input) {
+  transition-property: background-color, border-color, color;
+  transition-duration: var(--ui-motion-fast);
+  transition-timing-function: var(--ui-motion-easing);
+}
+
+[data-variant='lens'] :is(.lens-reason__input, .lens-keep__input) {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  border: var(--ui-border-control);
+  border-radius: inherit;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+[data-variant='lens'] :is(.lens-reason__text, .lens-keep__off, .lens-keep__on) {
+  position: relative;
+  pointer-events: none;
+}
+
+/* It breaks where its words say, before the last alone, so its longest line is what its column holds at least. */
+[data-variant='lens'] .lens-reason__text {
+  overflow-wrap: normal;
+  font-size: var(--type-step-0);
+}
+
+/* How many records the reason lights, quieter than the reason. */
+[data-variant='lens'] .lens-reason__count {
+  padding-inline-start: 0.4em;
+  font-weight: var(--type-body-font-weight);
+  color: var(--color-text-secondary);
+}
+
+[data-variant='lens'] .lens-reason:has(:checked) .lens-reason__count {
+  color: inherit;
+}
+
+[data-variant='lens'] .lens-reason:hover .lens-reason__input,
+[data-variant='lens'] :is(.lens-reason__input, .lens-keep__input):checked {
+  border-color: var(--color-accent);
+}
+
+[data-variant='lens'] .lens-reason:has(:checked) {
+  background: var(--layout-chosen-ground);
+  color: var(--layout-chosen-ink);
+}
+
+/*
+ * The stage line: how many records the path lit, which is also the way to
+ * them, Keep this path, and Clear. It stands over the question, centred on
+ * it, and has no height of its own, so the bar is the same size with it and
+ * without it and the reasons stay under the pointer that chose one. Before a
+ * choice its parts are hidden but keep their width, which the question's
+ * column holds from the start; the note takes what they leave.
+ */
+[data-variant='lens'] .lens-stage {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  align-items: center;
+  justify-items: start;
+  gap: var(--space-2xs) var(--space-xs);
+  block-size: 0;
+}
+
+[data-variant='lens'] .lens-stage__notes {
+  display: grid;
+  grid-column: 1 / -1;
+  align-items: center;
+  inline-size: 0;
+  min-inline-size: 100%;
+}
+
+[data-variant='lens'] .lens-stage__keeps {
+  display: grid;
+}
+
+/* Keep's own box is laid over the whole button, not over the cell of its words, so its ring draws around the button. */
+[data-variant='lens']
+  :is(.lens-stage__notes, .lens-stage__keeps, .lens-keep)
+  > :not(.lens-keep__input) {
+  grid-area: 1 / 1;
+}
+
+[data-variant='lens'] :is(.lens-stage__note, .lens-keep, .lens-clear) {
+  visibility: hidden;
+}
+
+[data-variant='lens'] .lens-ask:has(.lens-reason__input:checked) .lens-ask__question {
+  visibility: hidden;
+}
+
+[data-variant='lens'] .lens-ask:has(.lens-reason__input:checked) .lens-clear,
+[data-variant='lens']
+  .lens-ask:has(.lens-reason__input[value='hire']:checked)
+  .lens-stage
+  [data-for='hire'],
+[data-variant='lens']
+  .lens-ask:has(.lens-reason__input[value='talk']:checked)
+  .lens-stage
+  [data-for='talk'],
+[data-variant='lens']
+  .lens-ask:has(.lens-reason__input[value='read']:checked)
+  .lens-stage
+  [data-for='read'] {
+  visibility: visible;
+}
+
+[data-variant='lens'] :is(.lens-stage__note, .lens-keep, .lens-clear) {
+  margin: 0;
+  font-size: var(--type-label-font-size);
+  line-height: 1.25;
+}
+
+[data-variant='lens'] .lens-stage__go {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 24px;
+  color: var(--color-text-secondary);
+}
+
+[data-variant='lens'] .lens-stage__count {
+  white-space: pre;
+  color: var(--color-accent-text);
+}
+
+[data-variant='lens'] :is(.lens-keep, .lens-clear) {
+  box-sizing: border-box;
+  min-block-size: 32px;
+  padding-block: 0;
+  padding-inline: var(--space-2xs);
+  white-space: nowrap;
+}
+
+[data-variant='lens'] .lens-keep {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ui-radius-control);
+  font-weight: var(--type-label-font-weight);
+  color: var(--color-text-primary);
+}
+
+[data-variant='lens'] .lens-keep:has(:checked) {
+  background: var(--layout-chosen-ground);
+  color: var(--layout-chosen-ink);
+}
+
+/* Both of its labels hold their place, so it keeps its size when pressed. */
+[data-variant='lens'] :is(.lens-keep__on, .lens-keep:has(:checked) .lens-keep__off) {
+  visibility: hidden;
+}
+
+[data-variant='lens'] .lens-keep:has(:checked) .lens-keep__on {
+  visibility: inherit;
+}
+
+/*
+ * A finger gets 44 px on each. What would push its neighbours apart at that
+ * height keeps its own, and takes the touch over what is round it: Keep and
+ * Clear, whose rims stay clear of the reasons under them, and the page's own
+ * ways on, each a line among others.
+ */
+@media (pointer: coarse) {
+  [data-variant='lens'] .lens-stage__go {
+    min-block-size: 44px;
+  }
+
+  [data-variant='lens']
+    :is(
+      .lens-keep,
+      .lens-clear,
+      .lens-hero__actions a,
+      .lens-lead__on a,
+      .lens-open__line a,
+      .lens-close__line a,
+      .lens-next__title a,
+      .lens-closing .pf-action--quiet
+    ) {
+    position: relative;
+  }
+
+  [data-variant='lens']
+    :is(
+      .lens-keep,
+      .lens-clear,
+      .lens-hero__actions a,
+      .lens-lead__on a,
+      .lens-open__line a,
+      .lens-close__line a,
+      .lens-next__title a,
+      .lens-closing .pf-action--quiet
+    )::before {
+    content: '';
+    position: absolute;
+    inset-block: min(0px, (100% - 44px) / 2);
+    inset-inline: 0;
+  }
+}
+
+/*
+ * Under the question, once a reason is chosen: where its path starts, so the
+ * answer is on the screen the question is on. Its room is held before a
+ * choice, so nothing under it moves.
+ */
+[data-variant='lens'] .lens-main > .lens-open {
+  display: grid;
+  margin-block-start: var(--space-s);
+}
+
+[data-variant='lens'] .lens-open + .lens-field {
+  margin-block-start: var(--space-m);
+}
+
+[data-variant='lens'] .lens-open__line {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  margin: 0;
+  font-size: var(--type-step-1);
+  color: var(--color-text-secondary);
+}
+
+[data-variant='lens']:has(.lens-reason__input[value='hire']:checked)
+  .lens-open__line[data-for='hire'],
+[data-variant='lens']:has(.lens-reason__input[value='talk']:checked)
+  .lens-open__line[data-for='talk'],
+[data-variant='lens']:has(.lens-reason__input[value='read']:checked)
+  .lens-open__line[data-for='read'] {
+  visibility: visible;
+}
+
+/* Words for a screen reader alone. */
+[data-variant='lens'] .lens-spoken {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/*
+ * The one grid. Every list of records is a run of it under its own heading,
+ * and every other section a band across it. A run keeps its records in its
+ * own rows, filled in order with no packing back into earlier gaps, under a
+ * lens too, so what is shown, the reading order and the tab order stay one
+ * order. A short record takes one column and a long one two, and what a row
+ * has left is shared the same way, so the cards end on the page's edge.
+ */
+[data-variant='lens'] .lens-field {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--layout-cell-size)), 1fr));
+  gap: var(--space-s);
+  align-items: start;
+}
+
+[data-variant='lens'] .lens-field > * {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+[data-variant='lens'] .lens-set__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+  margin: 0;
+}
+
+/* One gap over every section, records or words; the first stands under the question's own line. */
+[data-variant='lens'] :is(.lens-set, .lens-band) {
+  padding-block-start: var(--space-xl);
+}
+
+[data-variant='lens'] .lens-field > :first-child:not([data-fit]) {
+  padding-block-start: 0;
+}
+
+[data-variant='lens'] .lens-set > .pf-section__header {
+  margin-block-end: var(--space-m);
+}
+
+[data-variant='lens'] :is(.lens-set, .lens-band) > .pf-section__header .pf-section__title {
+  font-size: var(--type-step-2);
+  line-height: 1.2;
+}
+
+@media (width >= 48rem) {
+  [data-variant='lens'] :is(.lens-set, .lens-band) > .pf-section__header .pf-section__title {
+    font-size: var(--type-step-3);
+  }
+}
+
+[data-variant='lens'] .lens-set__list,
+[data-variant='lens'] .lens-rec__entry {
+  padding: 0;
+  list-style: none;
+}
+
+[data-variant='lens'] .lens-band > * {
+  max-inline-size: var(--layout-width-text);
+}
+
+/* From 60rem each card takes the place the server planned for it (rows.ts): twelve columns, so halves, thirds and quarters all end on the page's edge. */
+@media (width >= 60rem) {
+  [data-variant='lens'] .lens-set__list {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+}
+
+/* A tablet on its side, or a small laptop: halves and thirds. */
+@media (60rem <= width < 78rem) {
+  [data-variant='lens'] .lens-rec[data-middle='4'] {
+    grid-column: span 4;
+  }
+
+  [data-variant='lens'] .lens-rec[data-middle='6'] {
+    grid-column: span 6;
+  }
+
+  [data-variant='lens'] .lens-rec[data-middle='12'] {
+    grid-column: 1 / -1;
+  }
+
+  [data-variant='lens'] .lens-rec[data-middle-rows='2'] {
+    grid-row: span 2;
+  }
+
+  [data-variant='lens'] .lens-rec[data-middle-rows='3'] {
+    grid-row: span 3;
+  }
+}
+
+@media (width >= 78rem) {
+  [data-variant='lens'] .lens-rec[data-span='3'] {
+    grid-column: span 3;
+  }
+
+  [data-variant='lens'] .lens-rec[data-span='4'] {
+    grid-column: span 4;
+  }
+
+  [data-variant='lens'] .lens-rec[data-span='6'] {
+    grid-column: span 6;
+  }
+
+  [data-variant='lens'] .lens-rec[data-span='12'] {
+    grid-column: 1 / -1;
+  }
+
+  [data-variant='lens'] .lens-rec[data-rows='2'] {
+    grid-row: span 2;
+  }
+}
+
+/*
+ * A card the page's width stands in the grid's two halves: what the record is
+ * in the first, its list or its figures in the second, their first lines
+ * level. The last row takes what those have over, so the first half keeps its
+ * own spacing.
+ */
+@media screen and (width >= 60rem) {
+  [data-variant='lens']
+    .lens-rec:is([data-span='12'], [data-middle='12'])
+    > .lens-rec__entry
+    > .pf-item {
+    grid-template-rows: repeat(11, auto) 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: calc(2 * var(--space-m) + var(--space-s));
+    align-items: baseline;
+  }
+
+  [data-variant='lens'] .lens-rec__entry > .pf-item > * {
+    grid-column: 1;
+  }
+
+  [data-variant='lens'] .lens-rec__entry > .pf-item > :is(.pf-highlights, .pf-facts) {
+    grid-column: 2;
+    grid-row: 1 / -1;
+  }
+}
+
+@media screen and (60rem <= width < 78rem) {
+  [data-variant='lens'] .lens-rec[data-middle='12'] > .lens-rec__entry > .pf-item {
+    display: grid;
+  }
+
+  [data-variant='lens']
+    .lens-rec[data-middle='12']
+    > .lens-rec__entry
+    > .pf-item
+    > :is(.pf-highlights, .pf-facts) {
+    margin-block-start: 0;
+  }
+}
+
+@media screen and (width >= 78rem) {
+  [data-variant='lens'] .lens-rec[data-span='12'] > .lens-rec__entry > .pf-item {
+    display: grid;
+  }
+
+  [data-variant='lens']
+    .lens-rec[data-span='12']
+    > .lens-rec__entry
+    > .pf-item
+    > :is(.pf-highlights, .pf-facts) {
+    margin-block-start: 0;
+  }
+}
+
+/* On an upright tablet skills stand two across. */
+@media (48rem <= width < 60rem) {
+  [data-variant='lens'] .lens-band .pf-groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-m) var(--space-l);
+    max-inline-size: none;
+  }
+}
+
+/* On a wide window a band's heading stands in the grid's first column and its words in the rest, the first line of each level. */
+@media (width >= 60rem) {
+  [data-variant='lens'] .lens-band {
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    row-gap: 0;
+  }
+
+  [data-variant='lens'] .lens-band > * {
+    grid-column: 2 / -1;
+    max-inline-size: none;
+  }
+
+  [data-variant='lens'] .lens-band > .pf-section__header {
+    grid-column: 1;
+    grid-row: 1 / span 12;
+    margin: 0;
+  }
+
+  /* Its groups and figures stand in the grid's own columns, as the cards do. */
+  [data-variant='lens'] .lens-band :is(.pf-groups, .pf-stats) {
+    display: grid;
+    grid-template-columns: subgrid;
+    gap: var(--space-l) var(--space-s);
+  }
+
+  [data-variant='lens'] .lens-band .pf-group {
+    padding-inline-end: var(--space-s);
+  }
+}
+
+/* A record alone in its run stands in the end half, its heading in the start half. */
+@media screen and (width >= 60rem) {
+  [data-variant='lens'] .lens-set:has(> .lens-set__list > :only-child) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-s);
+  }
+
+  [data-variant='lens'] .lens-set:has(> .lens-set__list > :only-child) > .lens-set__list {
+    display: block;
+  }
+}
+
+/* Two inks and two sizes: what a record is and says leads, its facts and its list follow. */
+[data-variant='lens']
+  :is(.pf-meta, .pf-as-of, .pf-section__subtitle, .pf-highlights, .pf-labels, .pf-stat > dt) {
+  color: var(--color-text-secondary);
+}
+
+[data-variant='lens'] :is(.pf-meta, .pf-as-of, .pf-stat > dt, .lens-rec .pf-tags) {
+  font-size: var(--type-caption-font-size);
+  line-height: var(--type-caption-line-height);
+}
+
+[data-variant='lens'] .pf-stat__value {
+  font-size: var(--type-step-3);
+  font-weight: var(--type-title-font-weight);
+  line-height: 1.2;
+}
+
+/* A band's figures, and a card's, stand side by side where two fit. */
+[data-variant='lens'] .pf-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-s);
+}
+
+/* Every figure reads its number first, then what it counts. */
+[data-variant='lens'] .pf-stat {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+
+/* A record: its entry on a card, and on the head of its rim why it fits the lens that's on. */
+[data-variant='lens'] .lens-rec {
+  position: relative;
+  box-sizing: border-box;
+  flex: 1 1 min(100%, var(--layout-cell-size));
+  min-inline-size: 0;
+  padding: var(--space-m);
+  border: var(--ui-border-card);
+  border-radius: var(--ui-radius-card);
+  background: var(--color-surface-default);
+  transition-property: background-color, color;
+  transition-duration: var(--ui-motion-standard);
+  transition-timing-function: var(--ui-motion-easing);
+}
+
+/* The last card ends at its own words beside one with a picture. */
+[data-variant='lens'] .lens-rec:has(figure) + .lens-rec:last-child:not(:has(figure)) {
+  align-self: start;
+}
+
+[data-variant='lens'] .lens-rec__entry {
+  margin: 0;
+}
+
+[data-variant='lens'] .lens-rec__entry > .pf-item {
+  margin: 0;
+}
+
+/* A figure's unit goes to a line of its own where the two don't fit side by side, before a long one breaks. */
+[data-variant='lens'] .lens-rec .pf-metric {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-size: var(--type-step-1);
+  line-height: 1.2;
+}
+
+[data-variant='lens'] .lens-rec .pf-metric__value {
+  font-size: var(--layout-figure, var(--type-step-5));
+  font-weight: var(--type-display-font-weight);
+  line-height: 1;
+}
+
+/* The figures of a run share one size and one line, so what they count starts level. */
+[data-variant='lens']
+  .pf-item[data-evidence-type='metric']
+  > :first-child:is(.pf-metric, .pf-item__title) {
+  display: flex;
+  align-items: last baseline;
+  min-block-size: calc(1.2 * var(--layout-figure, var(--type-step-5)));
+}
+
+/* A record of the figures that is words alone. */
+[data-variant='lens'] .pf-item[data-evidence-type='metric'] > .pf-statement:first-child {
+  font-size: var(--type-step-1);
+  line-height: 1.35;
+}
+
+/* What a figure counts leads; its note follows, quieter. */
+[data-variant='lens'] .pf-item[data-evidence-type='metric'] > :nth-child(2) {
+  margin-block-start: var(--space-2xs);
+}
+
+[data-variant='lens']
+  .pf-item[data-evidence-type='metric']
+  > :last-child:not(.pf-metric, .pf-item__title, :first-child, :nth-child(2)) {
+  margin-block-start: var(--space-3xs);
+  font-size: var(--type-caption-font-size);
+  line-height: var(--type-caption-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* A figure given as words is its title. */
+[data-variant='lens'] .pf-item[data-evidence-type='metric']:not(:has(.pf-metric)) .pf-item__title {
+  font-size: var(--type-step-3);
+  font-weight: var(--type-display-font-weight);
+  line-height: 1.15;
+}
+
+/* A short one is set as the numbers are, and every figure of its run at the one size its card holds the words at on a line. */
+[data-variant='lens']
+  .lens-rec[data-figure='words']
+  .pf-item[data-evidence-type='metric']:not(:has(.pf-metric))
+  .pf-item__title {
+  font-size: var(--layout-figure, var(--type-step-5));
+  line-height: 1;
+}
+
+@media (width < 60rem) {
+  [data-variant='lens'] .lens-rec[data-figure] > .lens-rec__entry {
+    container-type: inline-size;
+  }
+
+  [data-variant='lens'] .lens-rec[data-figure] .pf-item {
+    --layout-figure: var(--type-step-3);
+
+    @media (width < 48rem) {
+      @container (inline-size >= 16rem) {
+        --layout-figure: var(--type-step-5);
+      }
+    }
+
+    @container (inline-size >= 18rem) {
+      --layout-figure: var(--type-step-5);
+    }
+  }
+}
+
+/* Up to four figures are one row on a wide window, and the one in words has the room it needs. */
+@media screen and (width >= 78rem) {
+  [data-variant='lens'] .lens-set__list[data-figures='row'] {
+    display: flex;
+  }
+
+  [data-variant='lens'] .lens-set__list[data-figures='row'] > .lens-rec {
+    flex: 1 1 10rem;
+    min-inline-size: min-content;
+  }
+
+  [data-variant='lens'] .lens-set__list[data-figures='row'] [data-figure='words'] .pf-item__title {
+    white-space: nowrap;
+  }
+}
+
+/* A long list takes two columns in a card that would leave half of itself empty beside it; on paper, one. */
+@media screen {
+  [data-variant='lens'] .lens-rec .pf-highlights {
+    columns: 2 22rem;
+    column-gap: var(--space-l);
+  }
+}
+
+[data-variant='lens'] .lens-rec .pf-highlights > li {
+  break-inside: avoid;
+}
+
+/* What a work cites stands under a rule, at the text's size. */
+[data-variant='lens'] .lens-rec .pf-item .pf-evidence {
+  margin-block-start: var(--space-s);
+  padding-block-start: var(--space-s);
+  border-block-start: 1px solid var(--color-border-default);
+}
+
+[data-variant='lens'] .pf-item__title {
+  line-height: 1.3;
+}
+
+/* A title that is a link keeps the page's ink over a quiet line until it is reached, and the works a role names are quieter still, so the accent is left for the ways on and the path a reason lights. */
+[data-variant='lens'] .lens-rec .pf-item__title a {
+  color: inherit;
+  text-decoration-color: var(--color-border-strong);
+}
+
+[data-variant='lens'] .lens-rec .pf-item__title a:is(:hover, :focus-visible) {
+  text-decoration-color: var(--color-accent);
+}
+
+[data-variant='lens'] .lens-rec .pf-tags {
+  text-wrap: balance;
+}
+
+[data-variant='lens'] .lens-rec .pf-tags a:not(:hover, :focus-visible) {
+  color: var(--color-text-secondary);
+}
+
+/* The signature work, testimonials, a long record and one with a long word (long-words.tsx) take two columns where there are two, the first three with a title to match; every other card's title is one size. */
+@media (width >= 48rem) {
+  [data-variant='lens'] .lens-rec--wide {
+    flex: 2 1 min(100%, calc(2 * var(--layout-cell-size) + var(--space-s)));
+  }
+}
+
+/* On a large phone or a small tablet, what is short stands two across, and a list or a long record takes the row. */
+@media (37.5rem <= width < 48rem) {
+  [data-variant='lens'] .lens-rec {
+    flex-basis: 14rem;
+  }
+
+  [data-variant='lens'] .lens-rec:is(.lens-rec--wide, :has(.pf-highlights)) {
+    flex-basis: 100%;
+  }
+}
+
+@media (48rem <= width < 60rem) {
+  [data-variant='lens']
+    .lens-rec--wide:not([data-wide='word'])
+    .lens-rec__entry
+    > .pf-item
+    > .pf-item__title {
+    font-size: var(--type-step-2);
+  }
+}
+
+@media (width >= 78rem) {
+  [data-variant='lens']
+    .lens-rec--wide:is([data-span='6'], [data-span='12']):not([data-wide='word'])
+    .lens-rec__entry
+    > .pf-item
+    > .pf-item__title {
+    font-size: var(--type-step-2);
+  }
+}
+
+/*
+ * Why it fits stands across the head of the rim, half in the card's padding
+ * and half in the grid's gap, so a choice adds nothing to a card's height and
+ * the records under it stay where they are.
+ */
+[data-variant='lens'] .lens-rec__why {
+  position: absolute;
+  inset-block-end: calc(100% - 0.7rem);
+  inset-inline-start: var(--space-s);
+  display: none;
+  gap: var(--space-3xs);
+  box-sizing: border-box;
+  max-inline-size: calc(100% - 2 * var(--space-2xs));
+  margin: 0;
+  padding-block: 0.1rem;
+  padding-inline: var(--space-2xs);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--ui-radius-control);
+  background: var(--color-canvas);
+  color: var(--color-accent-text);
+}
+
+[data-variant='lens'] .lens-rec__tag {
+  display: none;
+}
+
+[data-variant='lens'] .lens-rec__tag::after {
+  content: ' ·';
+}
+
+/* A band that fits is lit by a rule across the grid over its heading. */
+[data-variant='lens'] .lens-band[data-fit] {
+  position: relative;
+}
+
+[data-variant='lens'] .lens-band[data-fit]::before {
+  content: '';
+  position: absolute;
+  inset-block-start: var(--space-s);
+  inset-inline: 0;
+  display: none;
+  border-block-start: var(--layout-rim-size) solid var(--color-accent);
+}
+
+/*
+ * What a choice shows, on a screen: paper has no question on it, so it prints
+ * every record unlit. None of it takes room or moves anything.
+ */
+@media not print {
+  /* A reason is chosen: every record steps back until it's lit, each run still under its own heading. */
+  [data-variant='lens']:has(.lens-reason__input:checked) .lens-rec {
+    background: transparent;
+  }
+
+  [data-variant='lens']:has(.lens-reason__input:checked) .lens-rec img {
+    filter: grayscale(1);
+  }
+
+  /*
+   * The records and bands that fit the chosen reason: lit, and saying why. They
+   * keep their place, so what is shown, the reading order and the tab order
+   * stay one order.
+   */
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked) .lens-rec[data-fit~='hire'],
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked) .lens-rec[data-fit~='talk'],
+  [data-variant='lens']:has(.lens-reason__input[value='read']:checked) .lens-rec[data-fit~='read'] {
+    outline: var(--layout-rim-size) solid var(--color-accent);
+    outline-offset: -1px;
+    background: light-dark(var(--color-surface-lit), var(--color-surface-prominent));
+  }
+
+  /* The rest keep their words, all in the quiet ink. */
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked)
+    .lens-rec:not([data-fit~='hire'])
+    :is(*),
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked)
+    .lens-rec:not([data-fit~='talk'])
+    :is(*),
+  [data-variant='lens']:has(.lens-reason__input[value='read']:checked)
+    .lens-rec:not([data-fit~='read'])
+    :is(*) {
+    color: var(--color-text-secondary);
+  }
+
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked)
+    .lens-band[data-fit~='hire']::before,
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked)
+    .lens-band[data-fit~='talk']::before {
+    display: block;
+  }
+
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked)
+    .lens-rec[data-fit~='hire']
+    img,
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked)
+    .lens-rec[data-fit~='talk']
+    img,
+  [data-variant='lens']:has(.lens-reason__input[value='read']:checked)
+    .lens-rec[data-fit~='read']
+    img {
+    filter: none;
+  }
+
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked)
+    .lens-rec__why[data-for='hire'],
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked)
+    .lens-rec__why[data-for='talk'],
+  [data-variant='lens']:has(.lens-reason__input[value='read']:checked)
+    .lens-rec__why[data-for='read'] {
+    display: flex;
+  }
+
+  /* A kept path: its cards' rims and its bands' rules double, each lit record says For you, and the page ends on that path's line. */
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked):has(
+      .lens-keep__input[value='hire']:checked
+    )
+    .lens-rec[data-fit~='hire'],
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked):has(
+      .lens-keep__input[value='talk']:checked
+    )
+    .lens-rec[data-fit~='talk'],
+  [data-variant='lens']:has(.lens-reason__input[value='read']:checked):has(
+      .lens-keep__input[value='read']:checked
+    )
+    .lens-rec[data-fit~='read'] {
+    outline-width: var(--layout-rim-kept-size);
+  }
+
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked):has(
+      .lens-keep__input[value='hire']:checked
+    )
+    .lens-band[data-fit~='hire']::before,
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked):has(
+      .lens-keep__input[value='talk']:checked
+    )
+    .lens-band[data-fit~='talk']::before {
+    border-block-start-width: var(--layout-rim-kept-size);
+  }
+
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked):has(
+      .lens-keep__input[value='hire']:checked
+    )
+    .lens-rec__why[data-for='hire'],
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked):has(
+      .lens-keep__input[value='talk']:checked
+    )
+    .lens-rec__why[data-for='talk'],
+  [data-variant='lens']:has(.lens-reason__input[value='read']:checked):has(
+      .lens-keep__input[value='read']:checked
+    )
+    .lens-rec__why[data-for='read'] {
+    background: var(--layout-chosen-ground);
+    color: var(--layout-chosen-ink);
+  }
+
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked):has(
+      .lens-keep__input[value='hire']:checked
+    )
+    .lens-rec__why[data-for='hire']
+    .lens-rec__tag,
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked):has(
+      .lens-keep__input[value='talk']:checked
+    )
+    .lens-rec__why[data-for='talk']
+    .lens-rec__tag,
+  [data-variant='lens']:has(.lens-reason__input[value='read']:checked):has(
+      .lens-keep__input[value='read']:checked
+    )
+    .lens-rec__why[data-for='read']
+    .lens-rec__tag {
+    display: inline;
+  }
+}
+
+/*
+ * Forced colours give the accent and its ink one system colour, so what is
+ * chosen takes the text's on the page's, with no plate laid behind its words,
+ * and what is lit is told by the weight of its rim or its rule. The selection
+ * colour is left to the focus ring.
+ */
+@media screen and (forced-colors: active) {
+  [data-variant='lens'] {
+    --layout-rim-size: 3px;
+    --layout-rim-kept-size: 5px;
+    --layout-chosen-ground: var(--color-text-primary);
+    --layout-chosen-ink: var(--color-canvas);
+  }
+
+  [data-variant='lens'] :is(.lens-reason, .lens-keep):has(:checked),
+  [data-variant='lens']:has(.lens-keep__input[value='hire']:checked)
+    .lens-rec__why[data-for='hire'],
+  [data-variant='lens']:has(.lens-keep__input[value='talk']:checked)
+    .lens-rec__why[data-for='talk'],
+  [data-variant='lens']:has(.lens-keep__input[value='read']:checked)
+    .lens-rec__why[data-for='read'] {
+    forced-color-adjust: none;
+  }
+}
+
+[data-variant='lens'] .lens-close {
+  display: contents;
+}
+
+[data-variant='lens'] .lens-close__line {
+  display: none;
+  margin-block: 0 var(--space-m);
+  margin-inline: 0;
+  padding-block: var(--space-m);
+  padding-inline: var(--space-m);
+  border: var(--ui-border-card);
+  border-color: var(--color-accent);
+  border-radius: var(--ui-radius-card);
+  background: var(--color-surface-lit);
+  font-size: var(--type-step-3);
+}
+
+@media not print {
+  [data-variant='lens']:has(.lens-reason__input[value='hire']:checked):has(
+      .lens-keep__input[value='hire']:checked
+    )
+    .lens-close__line[data-for='hire'],
+  [data-variant='lens']:has(.lens-reason__input[value='talk']:checked):has(
+      .lens-keep__input[value='talk']:checked
+    )
+    .lens-close__line[data-for='talk'],
+  [data-variant='lens']:has(.lens-reason__input[value='read']:checked):has(
+      .lens-keep__input[value='read']:checked
+    )
+    .lens-close__line[data-for='read'] {
+    display: block;
+  }
+}
+
+/*
+ * Lit records and a kept path's closing line rise into place once, and only
+ * where motion is allowed: the rise is written under the reader's
+ * no-preference and outside the boundary's reduced and static motion, so no
+ * stop has to beat these selectors. Elsewhere they're simply there.
+ */
+@keyframes lens-rise {
+  from {
+    opacity: 0;
+    translate: 0 var(--space-s);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-variant='lens']:not([data-motion='reduced'], [data-motion='static']):has(
+      .lens-reason__input[value='hire']:checked
+    )
+    :is(.lens-rec, .lens-band)[data-fit~='hire'],
+  [data-variant='lens']:not([data-motion='reduced'], [data-motion='static']):has(
+      .lens-reason__input[value='talk']:checked
+    )
+    :is(.lens-rec, .lens-band)[data-fit~='talk'],
+  [data-variant='lens']:not([data-motion='reduced'], [data-motion='static']):has(
+      .lens-reason__input[value='read']:checked
+    )
+    .lens-rec[data-fit~='read'],
+  [data-variant='lens']:not([data-motion='reduced'], [data-motion='static']):has(
+      .lens-reason__input[value='hire']:checked
+    ):has(.lens-keep__input[value='hire']:checked)
+    .lens-close__line[data-for='hire'],
+  [data-variant='lens']:not([data-motion='reduced'], [data-motion='static']):has(
+      .lens-reason__input[value='talk']:checked
+    ):has(.lens-keep__input[value='talk']:checked)
+    .lens-close__line[data-for='talk'],
+  [data-variant='lens']:not([data-motion='reduced'], [data-motion='static']):has(
+      .lens-reason__input[value='read']:checked
+    ):has(.lens-keep__input[value='read']:checked)
+    .lens-close__line[data-for='read'] {
+    animation: lens-rise var(--motion-scene) var(--motion-curve) both;
+  }
+}
+
+/*
+ * On a narrow or a short window the question docks flush to the top in less
+ * room, and the stage line is one row, over it: its words in full from 36rem
+ * up, short under that.
+ */
+@media (width < 52rem), (height < 30rem) {
+  [data-variant='lens'] .lens-ask {
+    padding-block: var(--space-xs);
+  }
+
+  [data-variant='lens'] .lens-ask__question {
+    font-size: var(--type-step-0);
+  }
+
+  [data-variant='lens'] .lens-stage {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  [data-variant='lens'] .lens-stage__notes {
+    grid-column: auto;
+    inline-size: auto;
+    min-inline-size: 0;
+  }
+}
+
+/* Under that width the question and the reasons are two rows, but for a phone on its side, whose window is too short for them. */
+@media (width < 40rem), (width < 52rem) and (height >= 30rem) {
+  [data-variant='lens'] :is(.lens-ask__lead, .lens-ask__reasons) {
+    flex-basis: 100%;
+  }
+}
+
+@media (width >= 40rem) and (height < 30rem) {
+  [data-variant='lens'] .lens-ask {
+    padding-block: var(--space-2xs);
+  }
+}
+
+@media (width < 36rem), (height < 30rem) {
+  [data-variant='lens'] .lens-long {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* On a phone the longest reason and its count take two lines, never three, in the widest face too. The page's own width in the reader's text size says so, since text set larger leaves as little room as a phone. */
+@container lens-main (inline-size < 24.5rem) {
+  [data-variant='lens'] .lens-reason {
+    padding-inline: var(--space-3xs);
+  }
+}
+
+@container lens-main (inline-size < 19.5rem) {
+  [data-variant='lens'] .lens-reason__text {
+    font-size: var(--type-step--1);
+  }
+}
+
+@media (width < 24rem) {
+  [data-variant='lens'] .lens-stage {
+    column-gap: var(--space-3xs);
+  }
+
+  [data-variant='lens'] :is(.lens-keep, .lens-clear) {
+    padding-inline: 0.4rem;
+  }
+}
+
+/* On a phone the hero closes up, so the whole question stands on the first screen. */
+@media (width < 48rem) {
+  [data-variant='lens'] .lens-header {
+    margin-block-end: var(--space-m);
+  }
+
+  [data-variant='lens'] .lens-hero__inner {
+    gap: var(--space-xs);
+  }
+
+  [data-variant='lens'] :is(.lens-hero__subtagline, .lens-open__line) {
+    font-size: var(--type-step-0);
+  }
+
+  [data-variant='lens'] .lens-hero__tagline {
+    --layout-fit-next: var(--type-step-2);
+    --layout-fit-last: var(--type-step-1);
+
+    font-size: var(--type-step-3);
+  }
+
+  [data-variant='lens'] .lens-close__line {
+    font-size: var(--type-step-1);
+  }
+
+  /* A little more room for the address. */
+  [data-variant='lens'] .lens-closing {
+    padding-inline: var(--space-s);
+  }
+}
+
+/* On an upright tablet it stands a step under a wide window's, so its lines are few and even. */
+@media (48rem <= width < 60rem) {
+  [data-variant='lens'] .lens-hero__tagline {
+    --layout-fit-next: var(--type-step-3);
+    --layout-fit-last: var(--type-step-2);
+
+    font-size: var(--type-step-4);
+  }
+}
+
+/* A work's own page: its title as the display line, then each part a band, ruled off, with its name in the first column on a wide window. */
+[data-variant='lens'] .pf-case-study__title {
+  max-inline-size: 26ch;
+  font-size: var(--type-step-2);
+  line-height: 1.15;
+}
+
+@media (width >= 22rem) {
+  [data-variant='lens'] .pf-case-study__title {
+    font-size: var(--type-step-3);
+  }
+}
+
+[data-variant='lens'] :is(.pf-case-study__label, .pf-decision__label) {
+  color: var(--color-text-secondary);
+}
+
+[data-variant='lens'] .lens-study__lead {
+  max-inline-size: 48ch;
+  font-size: var(--type-step-1);
+  color: var(--color-text-secondary);
+}
+
+[data-variant='lens'] .lens-study__lead > p {
+  max-inline-size: none;
+}
+
+[data-variant='lens'] .pf-case-study > .lens-study__lead {
+  margin-block-start: var(--space-s);
+}
+
+/* The record's own card: the owner's part leads, then where and when, then the tools. What the page holds as records stands on cards, as in the grid. */
+[data-variant='lens']
+  :where(.lens-study__facts, .pf-decision, .pf-case-study__field > .pf-evidence > .pf-item) {
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-m);
+  border: var(--ui-border-card);
+  border-radius: var(--ui-radius-card);
+  background: var(--color-surface-default);
+}
+
+[data-variant='lens'] .lens-study__facts {
+  display: grid;
+  gap: var(--space-xs) var(--space-l);
+  margin-block-start: var(--space-m);
+}
+
+[data-variant='lens'] .lens-study__facts p {
+  margin: 0;
+}
+
+[data-variant='lens'] .lens-study__facts .lens-study__role {
+  margin-block-end: var(--space-3xs);
+  font-size: var(--type-step-0);
+  text-wrap: balance;
+}
+
+[data-variant='lens'] .pf-decisions {
+  gap: var(--space-s);
+  padding: 0;
+  counter-reset: lens-decision;
+  list-style: none;
+}
+
+[data-variant='lens'] .pf-decision {
+  counter-increment: lens-decision;
+}
+
+[data-variant='lens'] .pf-decision__text > :first-child::before {
+  content: counter(lens-decision) '. ';
+  color: var(--color-text-secondary);
+}
+
+[data-variant='lens'] .pf-case-study__field {
+  padding-block-start: var(--space-m);
+  border-block-start: 1px solid var(--color-border-default);
+}
+
+[data-variant='lens'] .pf-case-study__heading {
+  font-size: var(--type-step-1);
+}
+
+/* A decision and what the work earned stand under their part's name, a step smaller. */
+[data-variant='lens'] .pf-case-study__field :is(.pf-decision__text, .pf-item__title) {
+  font-size: var(--type-step-0);
+}
+
+@media (width >= 48rem) {
+  [data-variant='lens'] .pf-case-study__title {
+    font-size: var(--type-step-4);
+  }
+
+  [data-variant='lens'] .lens-study__facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width >= 60rem) {
+  [data-variant='lens'] .pf-case-study__title {
+    font-size: var(--type-step-5);
+  }
+}
+
+/*
+ * A card that is lit whatever was chosen, since it answers every reason: the
+ * contact block, and on its own page the work's own card. Its rim, its
+ * surface and the words on its head are a lit record's.
+ */
+[data-variant='lens'] .lens-lit {
+  position: relative;
+}
+
+@media not print {
+  [data-variant='lens'] .lens-lit {
+    outline: var(--layout-rim-size) solid var(--color-accent);
+    outline-offset: -1px;
+    background: light-dark(var(--color-surface-lit), var(--color-surface-prominent));
+  }
+
+  [data-variant='lens'] .lens-lit > .lens-rec__why {
+    display: flex;
+  }
+}
+
+/* Where it leads: the next case study on a record's card, its title beside what it is. */
+[data-variant='lens'] .lens-next {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  border: var(--ui-border-card);
+  border-radius: var(--ui-radius-card);
+  background: var(--color-surface-default);
+}
+
+[data-variant='lens'] .lens-next :is(p, div) {
+  margin: 0;
+}
+
+[data-variant='lens'] .lens-next__title {
+  display: block;
+  margin-block-start: var(--space-3xs);
+  font-size: var(--type-step-1);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+[data-variant='lens'] .lens-next__title a {
+  color: var(--color-text-primary);
+  text-decoration: underline 2px var(--color-accent);
+  text-underline-offset: 0.2em;
+}
+
+[data-variant='lens'] :is(.lens-next__label, .lens-next .pf-rich-text) {
+  color: var(--color-text-secondary);
+}
+
+@media screen and (width >= 60rem) {
+  [data-variant='lens'] .lens-next {
+    grid-template-columns: 7fr 5fr;
+    column-gap: calc(2 * var(--space-m) + var(--space-s));
+    align-items: end;
+  }
+
+  [data-variant='lens'] .lens-next__title {
+    font-size: var(--type-step-2);
+  }
+}
+
+@media screen and (width >= 78rem) {
+  [data-variant='lens'] .lens-next__title {
+    font-size: var(--type-step-3);
+  }
+}
+
+@media (width >= 60rem) {
+  [data-variant='lens'] .pf-case-study__field {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: baseline;
+    column-gap: var(--space-s);
+  }
+
+  [data-variant='lens'] .pf-case-study__field > * {
+    grid-column: 2 / -1;
+    margin-block-start: 0;
+  }
+
+  [data-variant='lens'] .pf-case-study__field > .pf-case-study__heading {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+  }
+}
+
+/*
+ * On a wide window the title takes the page's width; under it the story keeps
+ * the grid's first three columns, and the record's card docks in the last
+ * one, beside it to the end.
+ */
+@media screen and (width >= 78rem) {
+  [data-variant='lens'] .pf-case-study {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: var(--space-s);
+  }
+
+  [data-variant='lens'] .pf-case-study > * {
+    grid-column: 1 / span 3;
+  }
+
+  [data-variant='lens'] .pf-case-study > .pf-case-study__header {
+    grid-column: 1 / -1;
+  }
+
+  [data-variant='lens'] .pf-case-study__field {
+    grid-template-columns: subgrid;
+  }
+
+  [data-variant='lens'] .pf-case-study > .lens-study__facts {
+    position: sticky;
+    inset-block-start: var(--space-m);
+    grid-template-columns: minmax(0, 1fr);
+    grid-column: 4;
+    grid-row: 2 / span 12;
+    align-self: start;
+    margin-block-start: var(--space-m);
+  }
+
+  [data-variant='lens'] .lens-study__facts .pf-meta {
+    flex-direction: column;
+  }
+}
+
+/* Right to left, a period keeps its years in order: one left-to-right run, as its month names already make it. */
+[data-variant='lens'] .pf-period {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Right to left, the kit's own English words in a work's meta line (its duration, "48 min") keep their order too. */
+[data-variant='lens'] .pf-meta__part > [lang='en']:not([dir]) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/*
+ * On paper every record shows in content order, unlit, and the question goes.
+ * A sheet can end inside any of these, and a row of a grid would then print
+ * over the end of the card above it, so each is a plain block, its gap a
+ * margin: the records are one column, each whole on its sheet, but one with a
+ * list may run on to the next between its points, its rim closed on both, so
+ * no sheet ends half empty.
+ */
+@media print {
+  [data-variant='lens'] :is(.lens-ask, .lens-main > .lens-open) {
+    display: none;
+  }
+
+  /* The opening's card says what it does on a screen: the work, and the owner's own way to it, which then isn't said twice. */
+  [data-variant='lens'] .lens-hero > .lens-lead {
+    margin-block-start: var(--space-m);
+    padding: var(--space-m);
+    border-radius: var(--ui-radius-card);
+  }
+
+  [data-variant='lens'] .lens-hero:has(> .lens-lead) .lens-hero__told {
+    display: none;
+  }
+
+  [data-variant='lens']
+    :is(
+      .lens-hero__inner,
+      .lens-field,
+      .lens-set,
+      .lens-set__list,
+      .lens-rec,
+      .lens-footer,
+      .lens-closing,
+      .lens-closing__ask
+    ) {
+    display: block;
+  }
+
+  [data-variant='lens'] .lens-main :is(.lens-hero__inner, .lens-set, .lens-set__list) > * + *,
+  [data-variant='lens'] .lens-footer :is(.lens-closing, .lens-closing__ask) > * + * {
+    margin-block-start: var(--space-s);
+  }
+
+  [data-variant='lens'] .lens-footer > * + * {
+    margin-block-start: var(--space-l);
+  }
+
+  /* What a lit card says on the head of its rim is the first line inside it. It never breaks across sheets, so it needn't be a plain block. */
+  [data-variant='lens'] :is(.lens-lit, .lens-hero > .lens-lead) {
+    display: flex;
+    flex-direction: column;
+    break-inside: avoid;
+  }
+
+  [data-variant='lens'] .lens-lit > .lens-rec__why {
+    position: static;
+    display: block;
+    order: -1;
+    max-inline-size: none;
+    margin-block: 0 var(--space-2xs);
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  [data-variant='lens'] .lens-lead > .lens-lead__on {
+    margin-block-start: var(--space-xs);
+  }
+
+  /* The closing block's parts stand apart by the margins above, not by its gap too. */
+  [data-variant='lens'] .lens-closing {
+    row-gap: 0;
+  }
+
+  /* Paper leaves a card's surface out, so each has a line round it, or its words stand in from their heading for no reason. */
+  [data-variant='lens']
+    :is(
+      .lens-rec,
+      .lens-lead,
+      .lens-study__facts,
+      .pf-decision,
+      .pf-case-study__field > .pf-evidence > .pf-item,
+      .lens-next,
+      .lens-closing
+    ) {
+    border: 1px solid var(--color-border-default);
+  }
+
+  [data-variant='lens'] .lens-rec {
+    box-decoration-break: clone;
+  }
+
+  [data-variant='lens']
+    :is(.lens-rec:not(:has(.pf-highlights)), .pf-section__header, .pf-decision) {
+    break-inside: avoid;
+  }
+
+  [data-variant='lens'] .lens-rec .pf-meta {
+    break-after: avoid;
+  }
+
+  [data-variant='lens'] :is(.pf-section__header, .lens-index__title) {
+    break-after: avoid;
+  }
+}

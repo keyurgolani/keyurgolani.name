@@ -57,6 +57,7 @@ test("every variant's compiled stylesheet, the kit's layout included, is inside 
     'flux',
     'horizontal-cinema',
     'kinetic-cosmos',
+    'lens',
     'mission-control',
     'obsidian-atelier',
     'pull-request',
