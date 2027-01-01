@@ -59,7 +59,7 @@
     "@portfolio/variant-spatial-bento": "workspace:*",
     "@portfolio/variant-swiss-signal": "workspace:*",
     "@portfolio/variant-terra-field": "workspace:*",
-    "next": "16.5.2",
+    "next": "16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "0.0.1",

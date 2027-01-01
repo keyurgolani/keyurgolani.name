@@ -871,8 +871,9 @@ jobs:
   # attempt's jobs, the failed shards' annotations and the run's verdict artifacts
   # (ci/release/lost-shards.mjs), and hands rc-quality-standin the shards GitHub
   # lost: each failed with its quality step never concluded, GitHub's lost-runner
-  # annotation its only failure annotation, and no verdict of it uploaded, in the
-  # run's first attempt, at most two of them. Any other red shard, one that ran and
+  # annotation its only failure annotation, or with its quality step skipped after
+  # its setup failed, and no verdict of it uploaded, in the run's first attempt, at
+  # most two of them. Any other red shard, one that ran and
   # failed, timed out or was cancelled, or evidence it can't read, fails it, and
   # the candidate fails as before. It holds actions: read and checks: read for
   # those reads and nothing else, and runs no install.

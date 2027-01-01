@@ -574,5 +574,179 @@
         "message": "The operation was canceled."
       }
     ]
+  },
+  "unstarted-547": {
+    "job": {
+      "id": 161230642450,
+      "run_id": 52140033814,
+      "run_attempt": 1,
+      "name": "rc-quality (547/640)",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-28T11:54:49Z",
+      "completed_at": "2026-12-28T12:20:25Z",
+      "runner_name": "GitHub Actions 1000065675",
+      "html_url": "https://github.com/keyurgolani/keyurgolani.name/actions/runs/52140033814/job/161230642450",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Initialize containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Wait before checking out again",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Check out again",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 5
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6
+        },
+        {
+          "name": "Wait before setting up Node again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7
+        },
+        {
+          "name": "Set up Node again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8
+        },
+        {
+          "name": "Install, with no cache",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 9
+        },
+        {
+          "name": "pnpm ci:quality-full --shard=547/640",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Scrub reports",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 11
+        },
+        {
+          "name": "Failure summary",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 12
+        },
+        {
+          "name": "Pack the verdict files",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 13
+        },
+        {
+          "name": "Upload the verdict files",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 14
+        },
+        {
+          "name": "Upload the verdict files again",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15
+        },
+        {
+          "name": "Upload reports",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 16
+        },
+        {
+          "name": "Post Check out again",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31
+        },
+        {
+          "name": "Stop containers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 32
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 33
+        }
+      ]
+    },
+    "annotations": [
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "Process completed with exit code 1."
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "Process completed with exit code 1."
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The action 'Check out again' has timed out after 10 minutes."
+      },
+      {
+        "path": ".github",
+        "annotation_level": "warning",
+        "title": "",
+        "message": "Unable to clean or reset the repository. The repository will be recreated instead."
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "ambiguous argument 'HEAD': unknown revision or path not in the working tree."
+      },
+      {
+        "path": ".github",
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The action 'Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' has timed out after 10 minutes."
+      }
+    ]
   }
 }
